@@ -1,0 +1,11 @@
+{
+  "title": "CG FPO & APU Mapping Dashboard",
+  "description": "Explore and analyze Farmer Producer Organizations and Agro Processing Units in Chhattisgarh with interactive maps, detailed profiles, and government insights.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

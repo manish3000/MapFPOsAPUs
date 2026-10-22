@@ -1,0 +1,487 @@
+import { useState } from "react"
+import Icon from "../common/Icon"
+import Toggle from "../common/Toggle"
+import type { AppFilters, MarkerItem } from "../../types"
+import { ALL_CROPS, ALL_DISTRICTS, ALL_STATES, CG_DIVISIONS, CG_DIVISION_NAMES } from "../../data/markers"
+
+interface FilterSidebarProps {
+  filters: AppFilters
+  setFilters: React.Dispatch<React.SetStateAction<AppFilters>>
+  totalResults: number
+  onReset: () => void
+  onOpenMatchmaker: () => void
+  onClose?: () => void
+  visibleMarkers?: MarkerItem[]
+  selectedId?: number | null
+  onSelectMarker?: (id: number) => void
+}
+
+export default function FilterSidebar({
+  filters,
+  setFilters,
+  totalResults,
+  onReset,
+  onOpenMatchmaker,
+  onClose,
+  visibleMarkers,
+  selectedId,
+  onSelectMarker,
+}: FilterSidebarProps) {
+  const [showMoreFilters, setShowMoreFilters] = useState(false)
+
+  const toggleCrop = (crop: string) => {
+    setFilters((prev) => {
+      const exists = prev.crops.includes(crop)
+      return {
+        ...prev,
+        crops: exists ? prev.crops.filter((c) => c !== crop) : [...prev.crops, crop],
+      }
+    })
+  }
+
+  const clearCrops = () => {
+    setFilters((prev) => ({ ...prev, crops: [] }))
+  }
+
+  const selectAllCrops = () => {
+    setFilters((prev) => ({ ...prev, crops: [...ALL_CROPS] }))
+  }
+
+  return (
+    <aside className="filter-sidebar">
+      {/* Header */}
+      <div className="filter-sidebar__head">
+        <div className="filter-sidebar__title">
+          <div className="filter-sidebar__icon">
+            <Icon name="filter" size={14} />
+          </div>
+          <div>
+            <p>Explore Network</p>
+            <span>Live Data · Chhattisgarh Agri Network</span>
+          </div>
+        </div>
+        {onClose && (
+          <button className="icon-btn" onClick={onClose} type="button" title="Close">
+            <Icon name="x" size={16} />
+          </button>
+        )}
+      </div>
+
+      {/* Quick Find supplier banner */}
+      <div
+        className="quick-find-card"
+        onClick={onOpenMatchmaker}
+        role="button"
+        tabIndex={0}
+        title="Open FPO ↔ APU Matchmaker"
+      >
+        <div className="quick-find-card__icon">
+          <Icon name="spark" size={15} />
+        </div>
+        <div className="quick-find-card__body">
+          <strong>FPO ↔ APU Matchmaker</strong>
+          <span>Match crop, volume & distance in 1 click</span>
+        </div>
+        <Icon name="arrow" size={16} />
+      </div>
+
+      {/* Grid Filters */}
+      <div className="filter-controls-stack">
+        {/* Entity Type Selector */}
+        <div className="filter-group">
+          <label className="filter-label">Organization Type</label>
+          <div className="segmented-control">
+            <button
+              type="button"
+              className={`segmented-btn ${filters.type === "all" ? "segmented-btn--active" : ""}`}
+              onClick={() => setFilters((f) => ({ ...f, type: "all" }))}
+            >
+              All Types
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${filters.type === "fpo" ? "segmented-btn--active" : ""}`}
+              onClick={() => setFilters((f) => ({ ...f, type: "fpo" }))}
+            >
+              🌾 FPOs
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${filters.type === "apu" ? "segmented-btn--active" : ""}`}
+              onClick={() => setFilters((f) => ({ ...f, type: "apu" }))}
+            >
+              🏭 APUs
+            </button>
+          </div>
+        </div>
+
+        {/* State Selection */}
+        <div className="filter-group">
+          <div className="filter-label-row">
+            <label className="filter-label">State Focus ({ALL_STATES.length})</label>
+            {filters.state && filters.state !== "all" && (
+              <button
+                type="button"
+                className="clear-link-sm"
+                onClick={() =>
+                  setFilters((f) => ({ ...f, state: "all", district: "all", division: "all" }))
+                }
+              >
+                All States
+              </button>
+            )}
+          </div>
+          <select
+            value={filters.state || "all"}
+            onChange={(e) => {
+              const newState = e.target.value
+              setFilters((f) => ({
+                ...f,
+                state: newState,
+                district: "all",
+                division: "all",
+              }))
+            }}
+            className="filter-input-select"
+          >
+            <option value="all">All States (CG & Neighbor Corridors)</option>
+            <option value="Chhattisgarh">🇮🇳 Chhattisgarh (State Core — 33 Districts)</option>
+            <optgroup label="Neighboring States (Supply Corridors)">
+              {ALL_STATES.filter((s) => s !== "Chhattisgarh").map((st) => (
+                <option key={st} value={st}>
+                  📍 {st} (Border Hubs)
+                </option>
+              ))}
+            </optgroup>
+          </select>
+        </div>
+
+        {/* District Selector */}
+        <div className="filter-group">
+          <div className="filter-label-row">
+            <label className="filter-label">
+              District Selection{" "}
+              {(!filters.state || filters.state === "all" || filters.state === "Chhattisgarh")
+                ? `(${ALL_DISTRICTS.length})`
+                : ""}
+            </label>
+            {filters.district !== "all" && (
+              <button
+                type="button"
+                className="clear-link-sm"
+                onClick={() => setFilters((f) => ({ ...f, district: "all", division: "all" }))}
+              >
+                Reset Zoom
+              </button>
+            )}
+          </div>
+          <select
+            value={filters.district}
+            onChange={(e) => {
+              const newDistrict = e.target.value
+              setFilters((f) => ({ ...f, district: newDistrict, division: "all" }))
+            }}
+            className="filter-input-select"
+          >
+            {(!filters.state || filters.state === "all" || filters.state === "Chhattisgarh") ? (
+              <>
+                <option value="all">All Districts (Entire CG — 33 Districts)</option>
+                {CG_DIVISION_NAMES.map((divName) => (
+                  <optgroup key={divName} label={divName}>
+                    {CG_DIVISIONS[divName].map((d) => (
+                      <option key={d} value={d}>
+                        📍 {d}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+                {(!filters.state || filters.state === "all") && (
+                  <optgroup label="Neighboring Border Corridors">
+                    <option value="Koraput">📍 Koraput (Odisha)</option>
+                    <option value="Bargarh">📍 Bargarh (Odisha)</option>
+                    <option value="Gadchiroli">📍 Gadchiroli (Maharashtra)</option>
+                    <option value="Gondia">📍 Gondia (Maharashtra)</option>
+                    <option value="Balaghat">📍 Balaghat (Madhya Pradesh)</option>
+                    <option value="Anuppur">📍 Anuppur (Madhya Pradesh)</option>
+                    <option value="Simdega">📍 Simdega (Jharkhand)</option>
+                    <option value="Garhwa">📍 Garhwa (Jharkhand)</option>
+                    <option value="Bhadradri Kothagudem">📍 Bhadradri Kothagudem (Telangana)</option>
+                    <option value="Alluri Sitharama Raju">📍 Alluri Sitharama Raju (Andhra Pradesh)</option>
+                    <option value="Sonbhadra">📍 Sonbhadra (Uttar Pradesh)</option>
+                  </optgroup>
+                )}
+              </>
+            ) : (
+              <>
+                <option value="all">All Districts in {filters.state}</option>
+                {filters.state === "Odisha" && (
+                  <>
+                    <option value="Koraput">📍 Koraput</option>
+                    <option value="Bargarh">📍 Bargarh</option>
+                  </>
+                )}
+                {filters.state === "Maharashtra" && (
+                  <>
+                    <option value="Gadchiroli">📍 Gadchiroli</option>
+                    <option value="Gondia">📍 Gondia</option>
+                  </>
+                )}
+                {filters.state === "Madhya Pradesh" && (
+                  <>
+                    <option value="Balaghat">📍 Balaghat</option>
+                    <option value="Anuppur">📍 Anuppur</option>
+                  </>
+                )}
+                {filters.state === "Jharkhand" && (
+                  <>
+                    <option value="Simdega">📍 Simdega</option>
+                    <option value="Garhwa">📍 Garhwa</option>
+                  </>
+                )}
+                {filters.state === "Telangana" && (
+                  <option value="Bhadradri Kothagudem">📍 Bhadradri Kothagudem</option>
+                )}
+                {filters.state === "Andhra Pradesh" && (
+                  <option value="Alluri Sitharama Raju">📍 Alluri Sitharama Raju</option>
+                )}
+                {filters.state === "Uttar Pradesh" && (
+                  <option value="Sonbhadra">📍 Sonbhadra</option>
+                )}
+              </>
+            )}
+          </select>
+        </div>
+
+        {/* Multi-Select Crops */}
+        <div className="filter-group">
+          <div className="filter-label-row">
+            <label className="filter-label">
+              Commodity / Crops {filters.crops.length > 0 && `(${filters.crops.length})`}
+            </label>
+            <div className="crop-filter-actions">
+              {filters.crops.length > 0 ? (
+                <button type="button" className="clear-link-sm" onClick={clearCrops}>
+                  Clear
+                </button>
+              ) : (
+                <button type="button" className="clear-link-sm" onClick={selectAllCrops}>
+                  Select All
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="crops-chips-container">
+            {ALL_CROPS.map((crop) => {
+              const active = filters.crops.includes(crop)
+              return (
+                <button
+                  key={crop}
+                  type="button"
+                  onClick={() => toggleCrop(crop)}
+                  className={`crop-chip ${active ? "crop-chip--active" : ""}`}
+                >
+                  {crop} {active && "✓"}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        {/* Health Score Slider */}
+        <div className="filter-group">
+          <div className="filter-label-row">
+            <label className="filter-label">Min Health Score</label>
+            <strong className="filter-val-badge">{filters.healthMin} – 100</strong>
+          </div>
+          <input
+            type="range"
+            min={40}
+            max={95}
+            step={5}
+            value={filters.healthMin}
+            onChange={(e) => setFilters((f) => ({ ...f, healthMin: Number(e.target.value) }))}
+            className="interactive-slider"
+          />
+          <div className="slider-ticks">
+            <span>Critical (40)</span>
+            <span>Fair (60)</span>
+            <span>Good (75)</span>
+            <span>Strong (90+)</span>
+          </div>
+        </div>
+
+        {/* Border Distance Slider */}
+        <div className="filter-group">
+          <div className="filter-label-row">
+            <label className="filter-label">Border Proximity Radius</label>
+            <strong className="filter-val-badge">{filters.maxDistance} km</strong>
+          </div>
+          <input
+            type="range"
+            min={20}
+            max={200}
+            step={10}
+            value={filters.maxDistance}
+            onChange={(e) => setFilters((f) => ({ ...f, maxDistance: Number(e.target.value) }))}
+            className="interactive-slider"
+          />
+        </div>
+
+        {/* Verified Only Toggle */}
+        <div className="verified-toggle">
+          <div className="verified-toggle__label">
+            <span className="verified-check">
+              <Icon name="check" size={13} />
+            </span>
+            <span>
+              <strong>Government-Verified only</strong>
+              <small>Display vetted official registry records</small>
+            </span>
+          </div>
+          <Toggle
+            on={filters.verifiedOnly}
+            onClick={() => setFilters((f) => ({ ...f, verifiedOnly: !f.verifiedOnly }))}
+          />
+        </div>
+
+        {/* More filters dropdown (Lifecycle, Availability) */}
+        <button
+          className="more-filters-btn"
+          type="button"
+          onClick={() => setShowMoreFilters((v) => !v)}
+        >
+          <Icon name={showMoreFilters ? "minus" : "plus"} size={14} />
+          <span>{showMoreFilters ? "Hide extra filters" : "More filters"}</span>
+          <em>Lifecycle & Availability</em>
+        </button>
+
+        {showMoreFilters && (
+          <div className="extra-filters-dropdown">
+            <div className="filter-group">
+              <label className="filter-label">Lifecycle Stage</label>
+              <select
+                value={filters.lifecycle}
+                onChange={(e) => setFilters((f) => ({ ...f, lifecycle: e.target.value }))}
+                className="filter-input-select"
+              >
+                <option value="all">All Stages</option>
+                <option value="New">New</option>
+                <option value="Growing">Growing</option>
+                <option value="Active">Active</option>
+                <option value="Established">Established</option>
+              </select>
+            </div>
+
+            <div className="filter-group">
+              <label className="filter-label">Harvest / Demand Availability</label>
+              <select
+                value={filters.availability}
+                onChange={(e) => setFilters((f) => ({ ...f, availability: e.target.value }))}
+                className="filter-input-select"
+              >
+                <option value="all">All Availability States</option>
+                <option value="Available">Available Now</option>
+                <option value="Seasonal">Seasonal Supply</option>
+                <option value="Pre-season">Pre-season Booking</option>
+                <option value="At capacity">At Capacity</option>
+              </select>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Entity Directory Results */}
+      {visibleMarkers && visibleMarkers.length > 0 && (
+        <div style={{ marginTop: "12px", borderTop: "1px solid var(--border)", paddingTop: "12px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+            <label className="filter-label" style={{ margin: 0 }}>
+              Entities ({visibleMarkers.length})
+            </label>
+            <span style={{ fontSize: "11px", color: "var(--slate-500)" }}>Click to focus map</span>
+          </div>
+          <div style={{ maxHeight: "200px", overflowY: "auto", display: "flex", flexDirection: "column", gap: "6px" }}>
+            {visibleMarkers.slice(0, 30).map((m) => (
+              <div
+                key={m.id}
+                onClick={() => onSelectMarker?.(m.id)}
+                style={{
+                  padding: "7px 10px",
+                  borderRadius: "7px",
+                  background: m.id === selectedId ? "#f0fdf4" : "#ffffff",
+                  border: m.id === selectedId ? "1.5px solid var(--primary)" : "1px solid var(--border)",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  transition: "all 0.15s ease",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "7px", overflow: "hidden" }}>
+                  <span
+                    style={{
+                      width: "20px",
+                      height: "20px",
+                      borderRadius: "5px",
+                      background: m.type === "fpo" ? "#1b6b3a" : "#e8710a",
+                      color: "white",
+                      display: "grid",
+                      placeItems: "center",
+                      fontSize: "9px",
+                      fontWeight: 800,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {m.type === "fpo" ? "F" : "A"}
+                  </span>
+                  <div style={{ overflow: "hidden" }}>
+                    <div
+                      style={{
+                        fontSize: "11px",
+                        fontWeight: 700,
+                        color: "var(--text)",
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {m.name}
+                    </div>
+                    <div style={{ fontSize: "9.5px", color: "var(--slate-500)" }}>
+                      📍 {m.district} · {m.crops.slice(0, 2).join(", ")}
+                    </div>
+                  </div>
+                </div>
+                <span
+                  style={{
+                    fontSize: "11px",
+                    fontWeight: 800,
+                    color: m.score >= 80 ? "#16a34a" : m.score >= 60 ? "#d97706" : "#b91c1c",
+                    flexShrink: 0,
+                  }}
+                >
+                  {m.score}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Bottom Action Buttons */}
+      <div className="filter-actions">
+        <button className="filter-btn filter-btn--ghost" type="button" onClick={onReset}>
+          Reset All
+        </button>
+        <button
+          className="filter-btn filter-btn--primary"
+          type="button"
+          onClick={() => {
+            onClose?.()
+          }}
+        >
+          Showing {totalResults} results
+        </button>
+      </div>
+    </aside>
+  )
+}
