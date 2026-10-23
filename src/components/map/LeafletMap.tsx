@@ -82,15 +82,16 @@ function buildPopupHtml(m: MarkerItem) {
   const bg = isFpo ? "#f0fdf4" : "#fff7ed"
   const typeLabel = isFpo ? "🌾 FPO (Farmer Collective)" : "🏭 APU (Processing Unit)"
 
-  return `<div style="padding:12px 14px;min-width:210px;font-family:Inter,sans-serif;">
+  return `<div style="padding:12px 14px;min-width:215px;font-family:Inter,sans-serif;">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;">
       <span style="padding:2px 7px;border-radius:4px;background:${bg};color:${color};font-size:9.5px;font-weight:800;letter-spacing:.4px;">${typeLabel}</span>
       ${m.verified ? `<span style="padding:2px 6px;border-radius:4px;background:#dcfce7;color:#14532d;font-size:9px;font-weight:700;">✓ Verified</span>` : ""}
     </div>
     <strong style="font-size:12.5px;font-weight:700;color:#0f172a;line-height:1.3;display:block;margin-bottom:3px;">${m.name}</strong>
-    <span style="font-size:10.5px;color:#64748b;display:block;margin-bottom:8px;">📍 ${m.district}, ${m.state}</span>
+    <span style="font-size:10.5px;color:#64748b;display:block;margin-bottom:6px;">📍 ${m.district}, ${m.state}</span>
+    ${m.cin ? `<div style="font-family:ui-monospace,SFMono-Regular,monospace;font-size:9.5px;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;padding:2px 6px;border-radius:4px;margin-bottom:8px;font-weight:600;">CIN: ${m.cin}</div>` : ""}
     
-    <div style="display:flex;gap:4px;margin-bottom:10px;flex-wrap:wrap;">
+    <div style="display:flex;gap:4px;margin-bottom:8px;flex-wrap:wrap;">
       ${m.crops.map((c: string) => `<span style="padding:2px 7px;border-radius:10px;background:#f1f5f9;color:#334155;font-size:9.5px;font-weight:600;">${c}</span>`).join("")}
     </div>
 
@@ -102,6 +103,10 @@ function buildPopupHtml(m: MarkerItem) {
     <div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px;font-size:11px;">
       <span style="color:#64748b;">Health Score</span>
       <strong style="color:${scoreColor(m.score)};font-weight:800;">${m.score} / 100</strong>
+    </div>
+
+    <div style="margin-top:8px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:10px;color:#15803d;font-weight:600;">
+      📋 Full MCA & Registry Details in Side Panel →
     </div>
   </div>`
 }

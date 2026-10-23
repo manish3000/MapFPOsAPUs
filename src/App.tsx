@@ -2,12 +2,27 @@ import { useMemo, useState, useEffect } from "react"
 import Icon from "./components/common/Icon"
 import LeafletMap from "./components/map/LeafletMap"
 import ProfileDrawer from "./components/profile/ProfileDrawer"
+import DistrictUnitsDrawer from "./components/profile/DistrictUnitsDrawer"
 import FilterSidebar from "./components/filters/FilterSidebar"
 import MatchingModal from "./components/matching/MatchingModal"
 import InsightsModal from "./components/common/InsightsModal"
 import HelpModal from "./components/common/HelpModal"
+import AdminDashboard from "./admin/AdminDashboard"
+import AdminLoginPage from "./admin/AdminLoginPage"
+import ViewerIPLimitModal from "./admin/ViewerIPLimitModal"
+import {
+  subscribeViewerIP,
+  getViewerIPSnapshot,
+  evaluateViewerAccess,
+  releaseViewerSession,
+} from "./admin/viewerIpGuard"
+import type { ViewerIPStatus } from "./admin/viewerIpGuard"
+import { useAuthStore, initAuth, logout } from "./admin/authStore"
+import { useAdminStore, getIntegratedMarkers } from "./admin/adminStore"
+import { ROLE_LABELS } from "./admin/authTypes"
+import "./admin/admin.css"
 import { markers, ALL_DISTRICTS } from "./data/markers"
-import { findCanonicalDistrict } from "./data/cgBoundary"
+import { findCanonicalDistrict, matchDistrictName } from "./data/cgBoundary"
 import type { AppFilters, MarkerItem } from "./types"
 import { formatKm, haversineKm } from "./utils/distance"
 import { sharedCrops } from "./utils/matching"
@@ -15,6 +30,7 @@ import { sharedCrops } from "./utils/matching"
 export default function App() {
   // ── States ────────────────────────────────────────────────────────
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [activeDistrict, setActiveDistrict] = useState<string | null>(null)
   const [partnerId, setPartnerId] = useState<number | null>(null)
   const [showRoute, setShowRoute] = useState<boolean>(true)
   const [borderMode, setBorderMode] = useState<boolean>(true)
@@ -23,6 +39,38 @@ export default function App() {
   const [matchmakerOpen, setMatchmakerOpen] = useState<boolean>(false)
   const [insightsOpen, setInsightsOpen] = useState<boolean>(false)
   const [helpOpen, setHelpOpen] = useState<boolean>(false)
+  const [adminView, setAdminView] = useState<"closed" | "login" | "dashboard">("closed")
+  const auth = useAuthStore()
+  const { fpos, apus } = useAdminStore()
+
+  // Live integrated markers synced from admin database
+  const activeMarkers = useMemo(() => {
+    const live = getIntegratedMarkers()
+    return live.length > 0 ? live : markers
+  }, [fpos, apus])
+
+  // Viewer IP access limit tracking (1 active viewer per IP)
+  const [viewerStatus, setViewerStatus] = useState<ViewerIPStatus>(() => getViewerIPSnapshot())
+
+  // Initialize auth on mount
+  useEffect(() => { initAuth() }, [])
+
+  // Manage viewer IP lease: evaluate on mount/auth change, sync cross-tab
+  useEffect(() => {
+    if (!auth.currentUser) {
+      evaluateViewerAccess()
+    } else {
+      releaseViewerSession()
+    }
+
+    const unsub = subscribeViewerIP(() => {
+      setViewerStatus({ ...getViewerIPSnapshot() })
+    })
+
+    return () => {
+      unsub()
+    }
+  }, [auth.currentUser])
   const [lang, setLang] = useState<"en" | "hi">("en")
   const [layersOpen, setLayersOpen] = useState<boolean>(false)
   const [osmScope, setOsmScope] = useState<"cg" | "india">("cg")
@@ -51,6 +99,28 @@ export default function App() {
     maxDistance: 200,
   })
 
+  // Markers located in the active district
+  const districtMarkers = useMemo(() => {
+    if (!activeDistrict || activeDistrict === "all") return []
+    return activeMarkers.filter((m) => {
+      if (m.district === activeDistrict) return true
+      const target = activeDistrict.toLowerCase().replace(/[^a-z]/g, "")
+      const mDist = m.district.toLowerCase().replace(/[^a-z]/g, "")
+      if (mDist === target) return true
+      if (mDist.includes(target) || target.includes(mDist)) return true
+      return matchDistrictName(activeDistrict, m.district)
+    })
+  }, [activeMarkers, activeDistrict])
+
+  // Sync activeDistrict if filters.district changes externally (e.g. from sidebar dropdown)
+  useEffect(() => {
+    if (filters.district && filters.district !== "all") {
+      setActiveDistrict(filters.district)
+    } else if (filters.district === "all" && activeDistrict) {
+      setActiveDistrict(null)
+    }
+  }, [filters.district])
+
   // ── Reset all filters ─────────────────────────────────────────────
   const handleResetFilters = () => {
     setFilters({
@@ -67,11 +137,12 @@ export default function App() {
       maxDistance: 200,
     })
     setSearchQuery("")
+    setActiveDistrict(null)
   }
 
   // ── Filter markers ────────────────────────────────────────────────
   const visibleMarkers = useMemo(() => {
-    return markers.filter((m) => {
+    return activeMarkers.filter((m) => {
       // Border mode filter
       if (!borderMode && m.border) return false
 
@@ -82,7 +153,9 @@ export default function App() {
         const matchesDistrict = m.district.toLowerCase().includes(q)
         const matchesCrop = m.crops.some((c) => c.toLowerCase().includes(q))
         const matchesOfficer = m.officer?.toLowerCase().includes(q)
-        if (!matchesName && !matchesDistrict && !matchesCrop && !matchesOfficer) {
+        const matchesPincode = m.pincode?.includes(q)
+        const matchesAddress = m.address?.toLowerCase().includes(q)
+        if (!matchesName && !matchesDistrict && !matchesCrop && !matchesOfficer && !matchesPincode && !matchesAddress) {
           return false
         }
       }
@@ -123,11 +196,11 @@ export default function App() {
 
       return true
     })
-  }, [borderMode, searchQuery, filters])
+  }, [borderMode, searchQuery, filters, activeMarkers])
 
   // ── Selected entity objects ───────────────────────────────────────
-  const selected = useMemo(() => markers.find((m) => m.id === selectedId) || null, [selectedId])
-  const partner = useMemo(() => markers.find((m) => m.id === partnerId) || null, [partnerId])
+  const selected = useMemo(() => activeMarkers.find((m) => m.id === selectedId) || null, [selectedId, activeMarkers])
+  const partner = useMemo(() => activeMarkers.find((m) => m.id === partnerId) || null, [partnerId, activeMarkers])
 
   // Route calculation between selected and partner
   const routeStats = useMemo(() => {
@@ -144,7 +217,7 @@ export default function App() {
       return `https://www.openstreetmap.in/?geolocate=false#11/${selected.y}/${selected.x}`
     }
     if (filters.district !== "all") {
-      const distMarkers = markers.filter(
+      const distMarkers = activeMarkers.filter(
         (m) => m.district.toLowerCase() === filters.district.toLowerCase()
       )
       if (distMarkers.length > 0) {
@@ -157,7 +230,7 @@ export default function App() {
       return "https://www.openstreetmap.in/?geolocate=false#5/22.5/82.5"
     }
     return "https://www.openstreetmap.in/?geolocate=false#7/21.2/81.8"
-  }, [selected, filters.district, osmScope])
+  }, [selected, filters.district, osmScope, activeMarkers])
 
   // ── Connect partner from matching modal or profile ────────────────
   const handleConnect = (source: MarkerItem, target: MarkerItem) => {
@@ -188,10 +261,10 @@ export default function App() {
   }, [])
 
   // Dynamic counts for KPI strip
-  const cgFposCount = markers.filter((m) => m.type === "fpo" && !m.border).length
-  const cgApusCount = markers.filter((m) => m.type === "apu" && !m.border).length
-  const borderFposCount = markers.filter((m) => m.type === "fpo" && m.border).length
-  const borderApusCount = markers.filter((m) => m.type === "apu" && m.border).length
+  const cgFposCount = activeMarkers.filter((m) => m.type === "fpo" && !m.border).length
+  const cgApusCount = activeMarkers.filter((m) => m.type === "apu" && !m.border).length
+  const borderFposCount = activeMarkers.filter((m) => m.type === "fpo" && m.border).length
+  const borderApusCount = activeMarkers.filter((m) => m.type === "apu" && m.border).length
 
   return (
     <div className="app-shell">
@@ -281,13 +354,58 @@ export default function App() {
             <Icon name="help" size={15} />
           </button>
 
-          <div className="nav-btn nav-btn--user" title="Current session: Public Viewer">
-            <span className="user-avatar">CG</span>
-            <span className="user-info">
-              <small>Govt. Agri Portal</small>
-              <strong>Portal Viewer</strong>
-            </span>
-          </div>
+          {auth.currentUser ? (
+            <>
+              <button
+                type="button"
+                className="nav-btn nav-btn--highlight"
+                onClick={() => setAdminView("dashboard")}
+                title="Open Admin Dashboard"
+                style={{ background: 'linear-gradient(135deg, #14532d, #15803d)', color: 'white', borderRadius: 8, padding: '4px 12px' }}
+              >
+                <Icon name="lock" size={13} />
+                <span>Dashboard</span>
+              </button>
+              <div className="nav-btn nav-btn--user" title={`Logged in as ${auth.currentUser.fullName}`}>
+                <span className="user-avatar" style={{ background: '#15803d', color: 'white' }}>
+                  {auth.currentUser.fullName.split(' ').map(n => n[0]).join('').slice(0, 2)}
+                </span>
+                <span className="user-info">
+                  <small>{ROLE_LABELS[auth.currentUser.role]}</small>
+                  <strong>{auth.currentUser.fullName}</strong>
+                </span>
+              </div>
+              <button
+                type="button"
+                className="nav-btn nav-btn--icon"
+                onClick={() => { logout(); }}
+                title="Sign out"
+                style={{ color: '#ef4444' }}
+              >
+                <Icon name="x" size={14} />
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="nav-btn nav-btn--highlight"
+                onClick={() => setAdminView("login")}
+                title="Admin Login"
+                style={{ background: 'linear-gradient(135deg, #14532d, #15803d)', color: 'white', borderRadius: 8, padding: '4px 12px' }}
+              >
+                <Icon name="lock" size={13} />
+                <span>Admin</span>
+              </button>
+              <div className="nav-btn nav-btn--user" title="Current session: Public Viewer">
+                <span className="user-avatar">CG</span>
+                <span className="user-info">
+                  <small>Govt. Agri Portal</small>
+                  <strong>Portal Viewer</strong>
+                </span>
+              </div>
+            </>
+          )}
 
           {/* Mobile Filter Toggle */}
           <button
@@ -380,7 +498,7 @@ export default function App() {
 
         <div className="kpi-showing">
           <span className="pulse-dot" />
-          Showing <strong>{visibleMarkers.length}</strong> of {markers.length} Entities
+          Showing <strong>{visibleMarkers.length}</strong> of {activeMarkers.length} Entities
         </div>
       </div>
 
@@ -422,7 +540,10 @@ export default function App() {
                 District: {filters.district}
                 <button
                   type="button"
-                  onClick={() => setFilters((f) => ({ ...f, district: "all", division: "all" }))}
+                  onClick={() => {
+                    setFilters((f) => ({ ...f, district: "all", division: "all" }))
+                    setActiveDistrict(null)
+                  }}
                 >
                   ×
                 </button>
@@ -551,17 +672,17 @@ export default function App() {
           {/* Interactive OpenStreetMap Leaflet Canvas */}
           <LeafletMap
             visibleMarkers={visibleMarkers}
-            allMarkers={markers}
+            allMarkers={activeMarkers}
             selectedId={selectedId}
             partnerId={partnerId}
             showRoute={showRoute}
-            highlightDistrict={filters.district !== "all" ? filters.district : ""}
+            highlightDistrict={activeDistrict || (filters.district !== "all" ? filters.district : "")}
             highlightState={filters.state}
             osmScope={osmScope}
             onSelect={(id) => {
               if (selectedId && selectedId !== id) {
-                const first = markers.find((m) => m.id === selectedId)
-                const second = markers.find((m) => m.id === id)
+                const first = activeMarkers.find((m) => m.id === selectedId)
+                const second = activeMarkers.find((m) => m.id === id)
                 if (first && second && first.type !== second.type) {
                   setPartnerId(id)
                   setShowRoute(true)
@@ -572,16 +693,15 @@ export default function App() {
             }}
             onSelectDistrict={(featureName) => {
               if (featureName === "all") {
+                setActiveDistrict(null)
                 setFilters((f) => ({ ...f, district: "all", division: "all" }))
                 return
               }
-              const canonical = findCanonicalDistrict(featureName, ALL_DISTRICTS)
-              setFilters((f) => {
-                if (f.district === canonical) {
-                  return { ...f, district: "all", division: "all" }
-                }
-                return { ...f, district: canonical, division: "all" }
-              })
+              const canonical = findCanonicalDistrict(featureName, ALL_DISTRICTS) || featureName
+              setActiveDistrict(canonical)
+              setSelectedId(null)
+              setPartnerId(null)
+              setFilters((f) => ({ ...f, district: canonical, division: "all" }))
             }}
           />
 
@@ -696,7 +816,7 @@ export default function App() {
         {selected && (
           <ProfileDrawer
             marker={selected}
-            allMarkers={markers}
+            allMarkers={activeMarkers}
             onClose={() => {
               setSelectedId(null)
               setPartnerId(null)
@@ -706,6 +826,25 @@ export default function App() {
               setShowRoute(true)
             }}
             currentPartnerId={partnerId}
+            activeDistrict={activeDistrict}
+            onBackToDistrict={() => setSelectedId(null)}
+          />
+        )}
+
+        {/* District FPOs & APUs List Drawer */}
+        {!selected && activeDistrict && (
+          <DistrictUnitsDrawer
+            districtName={activeDistrict}
+            divisionName={districtMarkers[0]?.division}
+            markers={districtMarkers}
+            onSelectMarker={(id) => {
+              setSelectedId(id)
+              setPartnerId(null)
+            }}
+            onClose={() => {
+              setActiveDistrict(null)
+              setFilters((f) => ({ ...f, district: "all", division: "all" }))
+            }}
           />
         )}
       </div>
@@ -715,7 +854,7 @@ export default function App() {
       <MatchingModal
         isOpen={matchmakerOpen}
         onClose={() => setMatchmakerOpen(false)}
-        allMarkers={markers}
+        allMarkers={activeMarkers}
         onConnect={handleConnect}
         initialSelectedId={selectedId}
       />
@@ -729,6 +868,29 @@ export default function App() {
 
       {/* 3. User Guide & Help Modal */}
       <HelpModal isOpen={helpOpen} onClose={() => setHelpOpen(false)} />
+
+      {/* 4. Admin Login Page */}
+      {adminView === "login" && !auth.currentUser && (
+        <div className="admin-overlay">
+          <AdminLoginPage
+            onBackToMap={() => setAdminView("closed")}
+            onLoginSuccess={() => setAdminView("dashboard")}
+          />
+        </div>
+      )}
+
+      {/* 5. Admin Dashboard (auth-gated) */}
+      {adminView === "dashboard" && auth.currentUser && (
+        <AdminDashboard onClose={() => setAdminView("closed")} />
+      )}
+
+      {/* 6. Viewer Single-IP Access Limiter Modal (active when second viewer opens from same IP) */}
+      {!auth.currentUser && viewerStatus.isBlocked && adminView !== "login" && (
+        <ViewerIPLimitModal
+          status={viewerStatus}
+          onAdminLoginClick={() => setAdminView("login")}
+        />
+      )}
 
       {/* ── Mobile Filter Drawer ───────────────────────────────────── */}
       {mobileFilters && (

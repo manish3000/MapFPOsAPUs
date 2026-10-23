@@ -4,6 +4,7 @@ import Tag from "../common/Tag"
 import type { MarkerItem } from "../../types"
 import { findMatches } from "../../utils/matching"
 import { formatKm, haversineKm } from "../../utils/distance"
+import OfficialRegistryDetails from "./OfficialRegistryDetails"
 
 interface ProfileDrawerProps {
   marker: MarkerItem
@@ -11,9 +12,11 @@ interface ProfileDrawerProps {
   onClose: () => void
   onSelectPartner?: (partner: MarkerItem) => void
   currentPartnerId?: number | null
+  activeDistrict?: string | null
+  onBackToDistrict?: () => void
 }
 
-const tabs = ["Overview", "Products & Capacity", "Partner Matches", "Contact & Logistics"]
+const tabs = ["Overview", "MCA & Registry", "Products & Capacity", "Partner Matches", "Contact & Logistics"]
 
 function scoreColor(score: number) {
   if (score >= 85) return "#16a34a"
@@ -57,6 +60,8 @@ export default function ProfileDrawer({
   onClose,
   onSelectPartner,
   currentPartnerId,
+  activeDistrict,
+  onBackToDistrict,
 }: ProfileDrawerProps) {
   const [tab, setTab] = useState("Overview")
   const [copied, setCopied] = useState(false)
@@ -79,6 +84,18 @@ export default function ProfileDrawer({
   return (
     <aside className="profile-drawer">
       <div className="sheet-grabber" />
+
+      {activeDistrict && onBackToDistrict && (
+        <button
+          type="button"
+          className="back-to-district-btn"
+          onClick={onBackToDistrict}
+          title={`Return to ${activeDistrict} directory`}
+        >
+          <span style={{ fontSize: 13 }}>←</span>
+          <span>Back to {activeDistrict} List</span>
+        </button>
+      )}
 
       <div className="drawer-top">
         <div className={`profile-symbol profile-symbol--${marker.type}`}>
@@ -114,7 +131,7 @@ export default function ProfileDrawer({
         <h2>{marker.name}</h2>
         <p>
           <Icon name="location" size={13} />
-          {marker.district}, {marker.state}
+          {marker.district}, {marker.state} {marker.pincode ? `· PIN: ${marker.pincode}` : ""}
           <span style={{ color: "#cbd5e1" }}>·</span>
           <span>Lat: {marker.y.toFixed(2)}°, Lng: {marker.x.toFixed(2)}°</span>
         </p>
@@ -248,6 +265,9 @@ export default function ProfileDrawer({
               </div>
             </div>
 
+            {/* Official MCA & Agricultural Registry Details (All available fields displayed) */}
+            <OfficialRegistryDetails marker={marker} />
+
             {/* Quick Match Highlight */}
             {matches.length > 0 && (
               <div className="quick-match-promo">
@@ -273,7 +293,14 @@ export default function ProfileDrawer({
           </>
         )}
 
-        {/* Tab 2: PRODUCTS & CAPACITY */}
+        {/* Tab: MCA & REGISTRY */}
+        {tab === "MCA & Registry" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <OfficialRegistryDetails marker={marker} fullView />
+          </div>
+        )}
+
+        {/* Tab: PRODUCTS & CAPACITY */}
         {tab === "Products & Capacity" && (
           <div className="supply-card">
             <div className="supply-head">

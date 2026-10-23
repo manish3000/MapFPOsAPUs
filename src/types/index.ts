@@ -65,6 +65,35 @@ export interface MarkerItem {
   border?: boolean
   phone?: string
   officer?: string
+  pincode?: string
+  address?: string
+
+  // Official MCA & Registry Fields
+  activityOrProductFocus?: string
+  authorizedCapital?: string
+  cin?: string
+  companyStatus?: string
+  dateOfIncorporation?: string
+  emailAddress?: string
+  fpoAge?: string
+  registeredAddress?: string
+  fpoRegisteredAddress?: string
+  paidUpCapital?: string
+  roc?: string
+  stateName?: string
+  lastYearTurnoverLakhs?: string
+  ceoName?: string
+  ceoPhone?: string
+  districtName?: string
+  contactNumber?: string
+  officeAddress?: string
+  fpoOfficeAddress?: string
+  involvedInInputs?: string | boolean
+  womenMembers?: number
+  otherBusinessActivities?: string
+  supportingAgencies?: string
+  totalLandCoverage?: string
+  commodities?: string[]
 }
 
 export type ButtonKind = "primary" | "secondary" | "ghost" | "icon"
