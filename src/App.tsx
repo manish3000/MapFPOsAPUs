@@ -26,6 +26,7 @@ import { findCanonicalDistrict, matchDistrictName } from "./data/cgBoundary"
 import type { AppFilters, MarkerItem } from "./types"
 import { formatKm, haversineKm } from "./utils/distance"
 import { sharedCrops } from "./utils/matching"
+import { openDashboardInNewTab, isDashboardRoute, closeOrReturnToMap } from "./utils/navigation"
 
 export default function App() {
   // ── States ────────────────────────────────────────────────────────
@@ -33,7 +34,8 @@ export default function App() {
   const [activeDistrict, setActiveDistrict] = useState<string | null>(null)
   const [partnerId, setPartnerId] = useState<number | null>(null)
   const [showRoute, setShowRoute] = useState<boolean>(true)
-  const [borderMode, setBorderMode] = useState<boolean>(true)
+  const [borderMode] = useState<boolean>(true)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false)
   const [mobileFilters, setMobileFilters] = useState<boolean>(false)
   const [searchQuery, setSearchQuery] = useState<string>("")
   const [matchmakerOpen, setMatchmakerOpen] = useState<boolean>(false)
@@ -42,6 +44,15 @@ export default function App() {
   const [adminView, setAdminView] = useState<"closed" | "login" | "dashboard">("closed")
   const auth = useAuthStore()
   const { fpos, apus } = useAdminStore()
+
+  // Invalidate map size when sidebar collapses or expands
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      window.dispatchEvent(new Event("resize"))
+    }, 260)
+    return () => clearTimeout(timer)
+  }, [sidebarCollapsed])
+  const isDedicatedTab = isDashboardRoute()
 
   // Live integrated markers synced from admin database
   const activeMarkers = useMemo(() => {
@@ -57,6 +68,10 @@ export default function App() {
 
   // Manage viewer IP lease: evaluate on mount/auth change, sync cross-tab
   useEffect(() => {
+    if (isDedicatedTab) {
+      // In dedicated dashboard/login tab, we don't hold the public map viewer lease
+      return
+    }
     if (!auth.currentUser) {
       evaluateViewerAccess()
     } else {
@@ -70,10 +85,10 @@ export default function App() {
     return () => {
       unsub()
     }
-  }, [auth.currentUser])
+  }, [auth.currentUser, isDedicatedTab])
   const [lang, setLang] = useState<"en" | "hi">("en")
   const [layersOpen, setLayersOpen] = useState<boolean>(false)
-  const [osmScope, setOsmScope] = useState<"cg" | "india">("cg")
+  const osmScope = "cg"
 
   // Map layer toggle states
   const [layers, setLayers] = useState([
@@ -198,6 +213,22 @@ export default function App() {
     })
   }, [borderMode, searchQuery, filters, activeMarkers])
 
+  // Active filter status check for HUD chip bar
+  const hasActiveFilters = useMemo(() => {
+    return Boolean(
+      filters.type !== "all" ||
+      filters.district !== "all" ||
+      filters.crops.length > 0 ||
+      filters.healthMin > 40 ||
+      (filters.division && filters.division !== "all") ||
+      (filters.state && filters.state !== "all") ||
+      filters.lifecycle !== "all" ||
+      filters.availability !== "all" ||
+      filters.verifiedOnly ||
+      searchQuery.trim()
+    )
+  }, [filters, searchQuery])
+
   // ── Selected entity objects ───────────────────────────────────────
   const selected = useMemo(() => activeMarkers.find((m) => m.id === selectedId) || null, [selectedId, activeMarkers])
   const partner = useMemo(() => activeMarkers.find((m) => m.id === partnerId) || null, [partnerId, activeMarkers])
@@ -266,13 +297,30 @@ export default function App() {
   const borderFposCount = activeMarkers.filter((m) => m.type === "fpo" && m.border).length
   const borderApusCount = activeMarkers.filter((m) => m.type === "apu" && m.border).length
 
+  // ── Dedicated Dashboard / Login Route (New Tab / Window) ───────────
+  if (isDedicatedTab) {
+    if (auth.currentUser) {
+      return <AdminDashboard onClose={closeOrReturnToMap} />
+    }
+    return (
+      <div className="admin-overlay">
+        <AdminLoginPage
+          onBackToMap={closeOrReturnToMap}
+          onLoginSuccess={() => {
+            // authStore updates session, triggering immediate render of AdminDashboard
+          }}
+        />
+      </div>
+    )
+  }
+
   return (
     <div className="app-shell">
       {/* ── Topbar (Slim Height: 46px) ─────────────────────────────── */}
       <header className="topbar">
         <div className="topbar__brand">
           <div className="brand-logo" title="Chhattisgarh Agriculture Department">
-            <Icon name="leaf" size={17} />
+            <Icon name="leaf" size={13} />
           </div>
           <div className="brand-text">
             <strong>
@@ -286,7 +334,7 @@ export default function App() {
 
         {/* Global Search Bar */}
         <div className="topbar__search">
-          <Icon name="search" size={14} />
+          <Icon name="search" size={13} />
           <input
             id="main-search-input"
             aria-label="Search"
@@ -305,7 +353,7 @@ export default function App() {
               onClick={() => setSearchQuery("")}
               title="Clear search"
             >
-              <Icon name="close" size={13} />
+              <Icon name="close" size={12} />
             </button>
           ) : (
             <kbd>⌘ K</kbd>
@@ -320,7 +368,7 @@ export default function App() {
             onClick={() => setMatchmakerOpen(true)}
             title="Open FPO ↔ APU Smart Matchmaker"
           >
-            <Icon name="spark" size={14} />
+            <Icon name="spark" size={13} />
             <span>{lang === "en" ? "FPO–APU Matcher" : "स्मार्ट मिलान"}</span>
           </button>
 
@@ -330,7 +378,7 @@ export default function App() {
             onClick={() => setInsightsOpen(true)}
             title="View Statewide Production & Capacity Insights"
           >
-            <Icon name="map" size={14} />
+            <Icon name="map" size={13} />
             <span>{lang === "en" ? "Insights" : "आंकड़े"}</span>
           </button>
 
@@ -340,7 +388,7 @@ export default function App() {
             onClick={() => setLang((l) => (l === "en" ? "hi" : "en"))}
             title="Toggle Language / भाषा बदलें"
           >
-            <Icon name="globe" size={13} />
+            <Icon name="globe" size={12} />
             <span>{lang === "en" ? "हिंदी" : "English"}</span>
           </button>
 
@@ -351,23 +399,29 @@ export default function App() {
             aria-label="Dashboard Guide & Help"
             title="Dashboard Guide & Help"
           >
-            <Icon name="help" size={15} />
+            <Icon name="help" size={13} />
           </button>
 
           {auth.currentUser ? (
             <>
               <button
                 type="button"
-                className="nav-btn nav-btn--highlight"
-                onClick={() => setAdminView("dashboard")}
-                title="Open Admin Dashboard"
-                style={{ background: 'linear-gradient(135deg, #14532d, #15803d)', color: 'white', borderRadius: 8, padding: '4px 12px' }}
+                className="nav-btn nav-btn--dashboard"
+                onClick={() => openDashboardInNewTab("dashboard")}
+                title="Open Dashboard (opens in new browser tab / window)"
               >
-                <Icon name="lock" size={13} />
-                <span>Dashboard</span>
+                <Icon name="lock" size={12} />
+                <span className="full-text">Open Dashboard</span>
+                <span className="short-text">Dashboard</span>
+                <Icon name="external" size={11} className="ext-icon" />
               </button>
-              <div className="nav-btn nav-btn--user" title={`Logged in as ${auth.currentUser.fullName}`}>
-                <span className="user-avatar" style={{ background: '#15803d', color: 'white' }}>
+              <div
+                className="nav-btn nav-btn--user"
+                title={`Logged in as ${auth.currentUser.fullName} (${ROLE_LABELS[auth.currentUser.role]}) · Click to open Dashboard in new tab`}
+                onClick={() => openDashboardInNewTab("dashboard")}
+                style={{ cursor: "pointer" }}
+              >
+                <span className="user-avatar" style={{ background: auth.currentUser.role === 'admin' ? '#15803d' : '#0284c7', color: 'white' }}>
                   {auth.currentUser.fullName.split(' ').map(n => n[0]).join('').slice(0, 2)}
                 </span>
                 <span className="user-info">
@@ -382,29 +436,21 @@ export default function App() {
                 title="Sign out"
                 style={{ color: '#ef4444' }}
               >
-                <Icon name="x" size={14} />
+                <Icon name="x" size={13} />
               </button>
             </>
           ) : (
-            <>
-              <button
-                type="button"
-                className="nav-btn nav-btn--highlight"
-                onClick={() => setAdminView("login")}
-                title="Admin Login"
-                style={{ background: 'linear-gradient(135deg, #14532d, #15803d)', color: 'white', borderRadius: 8, padding: '4px 12px' }}
-              >
-                <Icon name="lock" size={13} />
-                <span>Admin</span>
-              </button>
-              <div className="nav-btn nav-btn--user" title="Current session: Public Viewer">
-                <span className="user-avatar">CG</span>
-                <span className="user-info">
-                  <small>Govt. Agri Portal</small>
-                  <strong>Portal Viewer</strong>
-                </span>
-              </div>
-            </>
+            <button
+              type="button"
+              className="nav-btn nav-btn--dashboard"
+              onClick={() => openDashboardInNewTab("login")}
+              title="Login / Open Dashboard (opens in new browser tab / window)"
+            >
+              <Icon name="lock" size={12} />
+              <span className="full-text">Login / Open Dashboard</span>
+              <span className="short-text">Login</span>
+              <Icon name="external" size={11} className="ext-icon" />
+            </button>
           )}
 
           {/* Mobile Filter Toggle */}
@@ -418,32 +464,11 @@ export default function App() {
         </nav>
       </header>
 
-      {/* ── KPI Strip (Slim Height: 38px) ──────────────────────────── */}
+      {/* ── KPI Strip (Ultra-slim: 26px) ──────────────────────────── */}
       <div className="kpi-strip">
-        <div className="scope-pills">
-          <button
-            className={`scope-pill ${!borderMode ? "scope-pill--active" : ""}`}
-            onClick={() => setBorderMode(false)}
-            type="button"
-            title="View Chhattisgarh State Only"
-          >
-            Chhattisgarh Only
-          </button>
-          <button
-            className={`scope-pill ${borderMode ? "scope-pill--active" : ""}`}
-            onClick={() => setBorderMode(true)}
-            type="button"
-            title="Include Border District Hubs (Odisha, Maharashtra)"
-          >
-            + Border Districts
-          </button>
-        </div>
-
-        <div className="kpi-strip__divider" />
-
         <div className="kpi-item">
           <span className="kpi-badge kpi-badge--fpo">
-            <Icon name="leaf" size={11} />
+            <Icon name="leaf" size={10} />
           </span>
           <div>
             <small>Chhattisgarh</small>
@@ -464,7 +489,7 @@ export default function App() {
             <div className="kpi-strip__divider" />
             <div className="kpi-item">
               <span className="kpi-badge kpi-badge--border">
-                <Icon name="building" size={11} />
+                <Icon name="building" size={10} />
               </span>
               <div>
                 <small>Border Hubs</small>
@@ -506,8 +531,11 @@ export default function App() {
       <div className="workspace">
         {/* Desktop Filter Sidebar */}
         <FilterSidebar
+          className={sidebarCollapsed ? "filter-sidebar--collapsed" : ""}
           filters={filters}
           setFilters={setFilters}
+          searchQuery={searchQuery}
+          setSearchQuery={setSearchQuery}
           totalResults={visibleMarkers.length}
           onReset={handleResetFilters}
           onOpenMatchmaker={() => setMatchmakerOpen(true)}
@@ -521,96 +549,123 @@ export default function App() {
 
         {/* Map Canvas */}
         <div className="map-canvas">
-          {/* Active Filter Chips Bar */}
-          <div className="active-filter-bar">
-            <Icon name="filter" size={13} />
-            {filters.type !== "all" && (
-              <span className="active-filter-chip">
-                Type: {filters.type.toUpperCase()}
-                <button
-                  type="button"
-                  onClick={() => setFilters((f) => ({ ...f, type: "all" }))}
-                >
-                  ×
-                </button>
-              </span>
-            )}
-            {filters.district !== "all" && (
-              <span className="active-filter-chip">
-                District: {filters.district}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFilters((f) => ({ ...f, district: "all", division: "all" }))
-                    setActiveDistrict(null)
-                  }}
-                >
-                  ×
-                </button>
-              </span>
-            )}
-            {filters.crops.map((c) => (
-              <span key={c} className="active-filter-chip active-filter-chip--crop">
-                Crop: {c}
-                <button
-                  type="button"
-                  onClick={() =>
-                    setFilters((f) => ({
-                      ...f,
-                      crops: f.crops.filter((item) => item !== c),
-                    }))
-                  }
-                >
-                  ×
-                </button>
-              </span>
-            ))}
-            {filters.healthMin > 40 && (
-              <span className="active-filter-chip">
-                Score ≥ {filters.healthMin}
-                <button
-                  type="button"
-                  onClick={() => setFilters((f) => ({ ...f, healthMin: 40 }))}
-                >
-                  ×
-                </button>
-              </span>
-            )}
-            {filters.verifiedOnly && (
-              <span className="active-filter-chip">
-                ✓ Verified
-                <button
-                  type="button"
-                  onClick={() => setFilters((f) => ({ ...f, verifiedOnly: false }))}
-                >
-                  ×
-                </button>
-              </span>
-            )}
-            {searchQuery && (
-              <span className="active-filter-chip">
-                Search: &quot;{searchQuery}&quot;
-                <button type="button" onClick={() => setSearchQuery("")}>
-                  ×
-                </button>
-              </span>
-            )}
+          {/* Docked Edge Tab Toggle on the border between Sidebar and Map */}
+          <button
+            type="button"
+            className={`sidebar-edge-tab ${sidebarCollapsed ? "sidebar-edge-tab--collapsed" : ""}`}
+            onClick={() => setSidebarCollapsed((v) => !v)}
+            title={sidebarCollapsed ? "Open Filters Panel" : "Collapse Filters Panel (Maximize Map)"}
+            aria-label={sidebarCollapsed ? "Open Filters" : "Collapse Filters"}
+          >
+            <Icon name={sidebarCollapsed ? "chevronRight" : "chevronLeft"} size={13} />
+          </button>
 
-            {(filters.type !== "all" ||
-              filters.district !== "all" ||
-              filters.crops.length > 0 ||
-              filters.healthMin > 40 ||
-              filters.verifiedOnly ||
-              searchQuery) && (
-                <button
-                  className="clear-all-filters-btn"
-                  type="button"
-                  onClick={handleResetFilters}
-                >
-                  Clear all filters
-                </button>
+          {/* When sidebar is collapsed, show sleek "Show Filters" Pill on Map */}
+          {sidebarCollapsed && (
+            <button
+              type="button"
+              className="sidebar-expand-pill"
+              onClick={() => setSidebarCollapsed(false)}
+              title="Open Filter Panel"
+            >
+              <Icon name="sidebarOpen" size={15} />
+              <span>Show Filters</span>
+              <span className="sidebar-expand-badge">{visibleMarkers.length}</span>
+            </button>
+          )}
+
+          {/* Active Filter Chips Bar (rendered only when active filters exist) */}
+          {hasActiveFilters && (
+            <div className={`active-filter-bar ${sidebarCollapsed ? "active-filter-bar--collapsed-offset" : ""}`}>
+              <Icon name="filter" size={13} />
+              {filters.type !== "all" && (
+                <span className="active-filter-chip">
+                  Type: {filters.type.toUpperCase()}
+                  <button
+                    type="button"
+                    onClick={() => setFilters((f) => ({ ...f, type: "all" }))}
+                  >
+                    ×
+                  </button>
+                </span>
               )}
-          </div>
+              {filters.district !== "all" && (
+                <span className="active-filter-chip">
+                  District: {filters.district}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilters((f) => ({ ...f, district: "all", division: "all" }))
+                      setActiveDistrict(null)
+                    }}
+                  >
+                    ×
+                  </button>
+                </span>
+              )}
+              {filters.crops.map((c) => (
+                <span key={c} className="active-filter-chip active-filter-chip--crop">
+                  Crop: {c}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFilters((f) => ({
+                        ...f,
+                        crops: f.crops.filter((item) => item !== c),
+                      }))
+                    }
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+              {filters.healthMin > 40 && (
+                <span className="active-filter-chip">
+                  Score ≥ {filters.healthMin}
+                  <button
+                    type="button"
+                    onClick={() => setFilters((f) => ({ ...f, healthMin: 40 }))}
+                  >
+                    ×
+                  </button>
+                </span>
+              )}
+              {filters.verifiedOnly && (
+                <span className="active-filter-chip">
+                  ✓ Verified
+                  <button
+                    type="button"
+                    onClick={() => setFilters((f) => ({ ...f, verifiedOnly: false }))}
+                  >
+                    ×
+                  </button>
+                </span>
+              )}
+              {searchQuery && (
+                <span className="active-filter-chip">
+                  Search: &quot;{searchQuery}&quot;
+                  <button type="button" onClick={() => setSearchQuery("")}>
+                    ×
+                  </button>
+                </span>
+              )}
+
+              {(filters.type !== "all" ||
+                filters.district !== "all" ||
+                filters.crops.length > 0 ||
+                filters.healthMin > 40 ||
+                filters.verifiedOnly ||
+                searchQuery) && (
+                  <button
+                    className="clear-all-filters-btn"
+                    type="button"
+                    onClick={handleResetFilters}
+                  >
+                    Clear all filters
+                  </button>
+                )}
+            </div>
+          )}
 
           {/* Interactive Route Corridor HUD (when FPO and APU are connected) */}
           {selected && partner && routeStats && (
@@ -749,61 +804,25 @@ export default function App() {
             )}
           </div>
 
-          {/* Map Controls */}
-          <div className="map-overlay map-overlay--zoom-home">
-            <button
-              type="button"
-              className="overlay-btn"
-              onClick={() => {
-                setSelectedId(null)
-                setPartnerId(null)
-                setOsmScope((s) => (s === "cg" ? "india" : "cg"))
-              }}
-              title="Toggle between All India view and Chhattisgarh state focus on OpenStreetMap"
-            >
-              <Icon name="expand" size={13} />
-              <span>{osmScope === "cg" ? "View All India (SOI)" : "Chhattisgarh Focus"}</span>
-            </button>
-            {(filters.district !== "all" || filters.state !== "all" || selectedId !== null) && (
+          {/* Focus Chhattisgarh Button (shown when filtered or focused on a district/entity) */}
+          {(filters.district !== "all" || filters.state !== "all" || selectedId !== null || activeDistrict !== null) && (
+            <div className="map-overlay map-overlay--zoom-home">
               <button
                 type="button"
                 className="overlay-btn"
                 onClick={() => {
                   setFilters((f) => ({ ...f, district: "all", state: "all", division: "all" }))
+                  setActiveDistrict(null)
                   setSelectedId(null)
                   setPartnerId(null)
-                  setOsmScope("cg")
                 }}
-                title="Reset View to Chhattisgarh State"
+                title="Focus view strictly on Chhattisgarh State (≥40% map area)"
               >
-                <Icon name="close" size={12} />
-                <span>Reset View</span>
+                <Icon name="target" size={13} />
+                <span>Focus Chhattisgarh</span>
               </button>
-            )}
-          </div>
-
-          {/* Legend */}
-          <div className="map-overlay map-overlay--legend">
-            <div className="mini-legend">
-              <span className="legend-dot legend-dot--fpo">
-                <Icon name="leaf" size={9} />
-              </span>{" "}
-              FPO (Farmer Collective)
-              <span className="legend-dot legend-dot--apu" style={{ marginLeft: 10 }}>
-                <Icon name="factory" size={9} />
-              </span>{" "}
-              APU (Processing Unit)
             </div>
-            <div className="mini-legend" style={{ marginTop: 4 }}>
-              <span className="score-pill" style={{ background: "#16a34a" }} /> Strong (85+)
-              <span className="score-pill" style={{ background: "#15803d" }} /> Good (70+)
-              <span className="score-pill" style={{ background: "#d97706" }} /> Fair (55+)
-              <span style={{ marginLeft: 8, display: "inline-flex", alignItems: "center", gap: 3, fontSize: "10px", color: "var(--slate-600)" }}>
-                <span style={{ width: 10, height: 3, background: "#f59e0b", borderRadius: 2 }} />
-                🇮🇳 Sovereign Boundary
-              </span>
-            </div>
-          </div>
+          )}
 
           {/* Attribution */}
           <div className="map-overlay map-overlay--attr">
@@ -885,10 +904,10 @@ export default function App() {
       )}
 
       {/* 6. Viewer Single-IP Access Limiter Modal (active when second viewer opens from same IP) */}
-      {!auth.currentUser && viewerStatus.isBlocked && adminView !== "login" && (
+      {!auth.currentUser && viewerStatus.isBlocked && adminView !== "login" && !isDedicatedTab && (
         <ViewerIPLimitModal
           status={viewerStatus}
-          onAdminLoginClick={() => setAdminView("login")}
+          onAdminLoginClick={() => openDashboardInNewTab("login")}
         />
       )}
 
@@ -900,6 +919,8 @@ export default function App() {
             <FilterSidebar
               filters={filters}
               setFilters={setFilters}
+              searchQuery={searchQuery}
+              setSearchQuery={setSearchQuery}
               totalResults={visibleMarkers.length}
               onReset={handleResetFilters}
               onOpenMatchmaker={() => {

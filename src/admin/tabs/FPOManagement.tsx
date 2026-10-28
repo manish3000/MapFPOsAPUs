@@ -9,8 +9,6 @@ import {
   updateFPO,
   deleteFPO,
   verifyFPO,
-  bulkDeleteFPOs,
-  bulkVerifyFPOs,
   exportFPOsCSV,
 } from "../adminStore"
 import { useAuthStore, hasPermission } from "../authStore"
@@ -36,8 +34,6 @@ import {
   type PincodeInfo,
 } from "../components/geoData"
 
-const PAGE_SIZE = 15
-
 export default function FPOManagement() {
   const { fpos } = useAdminStore()
   const auth = useAuthStore()
@@ -55,12 +51,10 @@ export default function FPOManagement() {
   const [search, setSearch] = useState("")
   const [sort, setSort] = useState<TableSort>({ column: "fpoName", direction: "asc" })
   const [page, setPage] = useState(0)
+  const [pageSize, setPageSize] = useState<number>(15)
   const [filterDistrict, setFilterDistrict] = useState(canViewOwnDistrictOnly && userDistrict ? userDistrict : "all")
   const [filterVerified, setFilterVerified] = useState("all")
   const [statusNotice, setStatusNotice] = useState<string | null>(null)
-
-  // Selection states for bulk actions
-  const [selectedIds, setSelectedIds] = useState<string[]>([])
 
   // Modal states
   const [showForm, setShowForm] = useState(false)
@@ -73,7 +67,6 @@ export default function FPOManagement() {
 
   const [viewRecord, setViewRecord] = useState<FPORecord | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null)
-  const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false)
   const [pincodeStatus, setPincodeStatus] = useState<{
     loading: boolean
     isFound: boolean
@@ -136,44 +129,33 @@ export default function FPOManagement() {
     }
 
     result.sort((a, b) => {
-      const aVal = String((a as unknown as Record<string, unknown>)[sort.column] ?? "")
-      const bVal = String((b as unknown as Record<string, unknown>)[sort.column] ?? "")
-      const cmp = aVal.localeCompare(bVal)
+      const aVal = (a as unknown as Record<string, unknown>)[sort.column]
+      const bVal = (b as unknown as Record<string, unknown>)[sort.column]
+      if (typeof aVal === "number" && typeof bVal === "number") {
+        return sort.direction === "asc" ? aVal - bVal : bVal - aVal
+      }
+      if (typeof aVal === "boolean" && typeof bVal === "boolean") {
+        return sort.direction === "asc"
+          ? aVal === bVal ? 0 : aVal ? 1 : -1
+          : aVal === bVal ? 0 : aVal ? -1 : 1
+      }
+      const aStr = String(aVal ?? "")
+      const bStr = String(bVal ?? "")
+      const cmp = aStr.localeCompare(bStr, undefined, { numeric: true, sensitivity: "base" })
       return sort.direction === "asc" ? cmp : -cmp
     })
 
     return result
   }, [fpos, search, sort, filterDistrict, filterVerified, canViewOwnDistrictOnly, userDistrict])
 
-  const totalPages = Math.ceil(filtered.length / PAGE_SIZE)
-  const paged = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
+  const totalPages = Math.ceil(filtered.length / pageSize) || 1
+  const paged = filtered.slice(page * pageSize, (page + 1) * pageSize)
   const districts = useMemo(() => [...new Set(fpos.map((f) => f.district))].sort(), [fpos])
 
   // Districts for current form state
   const availableDistrictsForForm = useMemo(() => {
     return getDistrictsForState(formData.stateName || "Chhattisgarh")
   }, [formData.stateName])
-
-  // ── Selection Handlers ──────────────────────────────────────────────
-  const allPageIds = paged.map((r) => r.id)
-  const isAllPageSelected = allPageIds.length > 0 && allPageIds.every((id) => selectedIds.includes(id))
-
-  const toggleSelectAllPage = () => {
-    if (isAllPageSelected) {
-      setSelectedIds(selectedIds.filter((id) => !allPageIds.includes(id)))
-    } else {
-      const set = new Set([...selectedIds, ...allPageIds])
-      setSelectedIds(Array.from(set))
-    }
-  }
-
-  const toggleSelectRow = (id: string) => {
-    if (selectedIds.includes(id)) {
-      setSelectedIds(selectedIds.filter((item) => item !== id))
-    } else {
-      setSelectedIds([...selectedIds, id])
-    }
-  }
 
   const handleSort = (column: string) => {
     setSort((s) =>
@@ -450,27 +432,9 @@ export default function FPOManagement() {
   const handleExecuteDeleteSingle = () => {
     if (!deleteTarget) return
     deleteFPO(deleteTarget.id)
-    setSelectedIds((prev) => prev.filter((id) => id !== deleteTarget.id))
     setStatusNotice(`FPO "${deleteTarget.name}" deleted successfully.`)
     setDeleteTarget(null)
     setTimeout(() => setStatusNotice(null), 3000)
-  }
-
-  const handleExecuteBulkDelete = () => {
-    if (selectedIds.length === 0) return
-    const count = bulkDeleteFPOs(selectedIds)
-    setStatusNotice(`Bulk deleted ${count} FPO records.`)
-    setSelectedIds([])
-    setShowBulkDeleteConfirm(false)
-    setTimeout(() => setStatusNotice(null), 3500)
-  }
-
-  const handleBulkVerify = (verified: boolean) => {
-    if (selectedIds.length === 0 || !canVerify) return
-    const count = bulkVerifyFPOs(selectedIds, verified)
-    setStatusNotice(`Bulk ${verified ? "verified" : "marked pending"} ${count} FPO records.`)
-    setSelectedIds([])
-    setTimeout(() => setStatusNotice(null), 3500)
   }
 
   const handleExport = () => {
@@ -920,55 +884,6 @@ export default function FPOManagement() {
         </div>
       </div>
 
-      {/* Sticky Bulk Action Bar */}
-      {selectedIds.length > 0 && (
-        <div className="admin-bulk-bar">
-          <div className="admin-bulk-bar__info">
-            <span className="admin-bulk-badge">{selectedIds.length}</span>
-            <span>FPO record{selectedIds.length > 1 ? "s" : ""} selected</span>
-          </div>
-
-          <div className="admin-bulk-bar__actions">
-            {canVerify && (
-              <>
-                <button
-                  type="button"
-                  className="admin-btn admin-btn--sm admin-btn--secondary"
-                  onClick={() => handleBulkVerify(true)}
-                >
-                  ✓ Verify Selected
-                </button>
-                <button
-                  type="button"
-                  className="admin-btn admin-btn--sm admin-btn--ghost"
-                  onClick={() => handleBulkVerify(false)}
-                >
-                  ⏳ Set as Pending
-                </button>
-              </>
-            )}
-
-            {canDelete && (
-              <button
-                type="button"
-                className="admin-btn admin-btn--sm admin-btn--danger"
-                onClick={() => setShowBulkDeleteConfirm(true)}
-              >
-                🗑️ Delete Selected ({selectedIds.length})
-              </button>
-            )}
-
-            <button
-              type="button"
-              className="admin-btn admin-btn--sm admin-btn--ghost"
-              onClick={() => setSelectedIds([])}
-            >
-              ✕ Deselect
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Results info */}
       <div className="admin-results-info">
         Showing <strong>{paged.length}</strong> of <strong>{filtered.length}</strong> FPO records
@@ -984,14 +899,6 @@ export default function FPOManagement() {
         <table className="admin-table">
           <thead>
             <tr>
-              <th style={{ width: 40, textAlign: "center" }}>
-                <input
-                  type="checkbox"
-                  checked={isAllPageSelected}
-                  onChange={toggleSelectAllPage}
-                  title="Select all records on this page"
-                />
-              </th>
               <th onClick={() => handleSort("fpoName")} className="admin-th--sortable">
                 FPO Name <SortIcon col="fpoName" />
               </th>
@@ -1015,27 +922,17 @@ export default function FPOManagement() {
           <tbody>
             {paged.length === 0 ? (
               <tr>
-                <td colSpan={9} className="admin-empty">
+                <td colSpan={8} className="admin-empty">
                   No FPO records found
                 </td>
               </tr>
             ) : (
               paged.map((record) => {
-                const isSelected = selectedIds.includes(record.id)
                 return (
                   <tr
                     key={record.id}
-                    className={`${record.verified ? "" : "admin-row--unverified"} ${
-                      isSelected ? "admin-row--selected" : ""
-                    }`}
+                    className={record.verified ? "" : "admin-row--unverified"}
                   >
-                    <td style={{ textAlign: "center" }}>
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={() => toggleSelectRow(record.id)}
-                      />
-                    </td>
                     <td className="admin-td--name">
                       <button
                         type="button"
@@ -1140,34 +1037,88 @@ export default function FPOManagement() {
         </table>
       </div>
 
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="admin-pagination">
-          <button className="admin-page-btn" disabled={page === 0} onClick={() => setPage(0)}>
+      {/* Pagination Bar */}
+      <div className="admin-pagination-bar">
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <span>Show</span>
+          <select
+            className="admin-page-size-select"
+            value={pageSize}
+            onChange={(e) => {
+              setPageSize(Number(e.target.value))
+              setPage(0)
+            }}
+          >
+            <option value={10}>10</option>
+            <option value={15}>15</option>
+            <option value={25}>25</option>
+            <option value={50}>50</option>
+            <option value={100}>100</option>
+          </select>
+          <span>per page</span>
+          <span style={{ color: "var(--slate-400)", margin: "0 2px" }}>•</span>
+          <span>
+            Showing <strong>{filtered.length === 0 ? 0 : page * pageSize + 1}</strong>–
+            <strong>{Math.min((page + 1) * pageSize, filtered.length)}</strong> of{" "}
+            <strong>{filtered.length}</strong> records
+          </span>
+        </div>
+
+        <div className="admin-pagination-pages">
+          <button
+            type="button"
+            className="admin-page-btn"
+            disabled={page === 0}
+            onClick={() => setPage(0)}
+            title="First page"
+          >
             «
           </button>
-          <button className="admin-page-btn" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>
+          <button
+            type="button"
+            className="admin-page-btn"
+            disabled={page === 0}
+            onClick={() => setPage((p) => Math.max(0, p - 1))}
+            title="Previous page"
+          >
             ‹
           </button>
-          <span className="admin-page-info">
-            Page {page + 1} of {totalPages}
-          </span>
+          {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+            let pageNum = page - 2 + i
+            if (page < 2) pageNum = i
+            else if (page > totalPages - 3) pageNum = totalPages - 5 + i
+            if (pageNum < 0 || pageNum >= totalPages) return null
+            return (
+              <button
+                key={pageNum}
+                type="button"
+                className={`admin-page-btn ${pageNum === page ? "admin-page-btn--active" : ""}`}
+                onClick={() => setPage(pageNum)}
+              >
+                {pageNum + 1}
+              </button>
+            )
+          })}
           <button
+            type="button"
             className="admin-page-btn"
             disabled={page >= totalPages - 1}
-            onClick={() => setPage((p) => p + 1)}
+            onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+            title="Next page"
           >
             ›
           </button>
           <button
+            type="button"
             className="admin-page-btn"
             disabled={page >= totalPages - 1}
             onClick={() => setPage(totalPages - 1)}
+            title="Last page"
           >
             »
           </button>
         </div>
-      )}
+      </div>
 
       {/* Record Details Modal */}
       <RecordDetailsModal
@@ -1189,17 +1140,6 @@ export default function FPOManagement() {
         count={1}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleExecuteDeleteSingle}
-      />
-
-      {/* Bulk Delete Confirmation Modal */}
-      <DeleteConfirmModal
-        isOpen={showBulkDeleteConfirm}
-        title="Confirm Bulk FPO Deletion"
-        entityType="FPO"
-        count={selectedIds.length}
-        names={fpos.filter((f) => selectedIds.includes(f.id)).map((f) => f.fpoName)}
-        onClose={() => setShowBulkDeleteConfirm(false)}
-        onConfirm={handleExecuteBulkDelete}
       />
     </div>
   )

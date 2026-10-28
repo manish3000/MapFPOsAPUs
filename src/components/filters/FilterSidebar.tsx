@@ -14,6 +14,9 @@ interface FilterSidebarProps {
   visibleMarkers?: MarkerItem[]
   selectedId?: number | null
   onSelectMarker?: (id: number) => void
+  className?: string
+  searchQuery?: string
+  setSearchQuery?: (query: string) => void
 }
 
 export default function FilterSidebar({
@@ -26,6 +29,9 @@ export default function FilterSidebar({
   visibleMarkers,
   selectedId,
   onSelectMarker,
+  className,
+  searchQuery,
+  setSearchQuery,
 }: FilterSidebarProps) {
   const [showMoreFilters, setShowMoreFilters] = useState(false)
 
@@ -48,41 +54,35 @@ export default function FilterSidebar({
   }
 
   return (
-    <aside className="filter-sidebar">
-      {/* Header */}
-      <div className="filter-sidebar__head">
-        <div className="filter-sidebar__title">
-          <div className="filter-sidebar__icon">
-            <Icon name="filter" size={14} />
-          </div>
-          <div>
-            <p>Explore Network</p>
-            <span>Live Data · Chhattisgarh Agri Network</span>
-          </div>
+    <aside className={`filter-sidebar ${className || ""}`}>
+      {/* Search Bar (Search by District, FPO, APU Name) */}
+      <div className="sidebar-search-box">
+        <div className="sidebar-search-input-wrapper">
+          <Icon name="search" size={14} className="sidebar-search-icon" />
+          <input
+            type="text"
+            className="sidebar-search-input"
+            value={searchQuery || ""}
+            onChange={(e) => setSearchQuery?.(e.target.value)}
+            placeholder="Search District, FPO, APU name…"
+            aria-label="Search by district and FPO and APU name"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              className="sidebar-search-clear"
+              onClick={() => setSearchQuery?.("")}
+              title="Clear search"
+            >
+              <Icon name="close" size={12} />
+            </button>
+          )}
         </div>
         {onClose && (
           <button className="icon-btn" onClick={onClose} type="button" title="Close">
             <Icon name="x" size={16} />
           </button>
         )}
-      </div>
-
-      {/* Quick Find supplier banner */}
-      <div
-        className="quick-find-card"
-        onClick={onOpenMatchmaker}
-        role="button"
-        tabIndex={0}
-        title="Open FPO ↔ APU Matchmaker"
-      >
-        <div className="quick-find-card__icon">
-          <Icon name="spark" size={15} />
-        </div>
-        <div className="quick-find-card__body">
-          <strong>FPO ↔ APU Matchmaker</strong>
-          <span>Match crop, volume & distance in 1 click</span>
-        </div>
-        <Icon name="arrow" size={16} />
       </div>
 
       {/* Grid Filters */}

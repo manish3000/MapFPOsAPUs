@@ -32,6 +32,12 @@ export type IconName =
   | "calendar"
   | "phone"
   | "star"
+  | "external"
+  | "menu"
+  | "chevronLeft"
+  | "chevronRight"
+  | "sidebarClose"
+  | "sidebarOpen"
 
 export type CgDivision =
   | "Surguja Division"

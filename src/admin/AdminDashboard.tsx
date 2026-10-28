@@ -97,32 +97,36 @@ export default function AdminDashboard({ onClose }: AdminDashboardProps) {
     <div className="admin-overlay">
       <div className="admin-backdrop" onClick={onClose} />
       <div className="admin-panel">
-        {/* Header */}
+        {/* Compact Admin Header */}
         <header className="admin-header">
           <div className="admin-header__brand">
             <div className="admin-header__logo">
               <span>🛡️</span>
             </div>
             <div>
-              <h1 className="admin-header__title">Admin Dashboard</h1>
-              <p className="admin-header__sub">CG FPO & APU Mapping — Data Management</p>
+              <h1 className="admin-header__title">CG FPO & APU Admin Portal</h1>
+              <p className="admin-header__sub">State Agriculture Registry · Operations & Matching Hub</p>
             </div>
           </div>
 
           <div className="admin-header__stats">
-            <div className="admin-stat">
+            <div className="admin-stat" title="Total Farmer Producer Organizations">
+              <span style={{ fontSize: 11 }}>🌿</span>
               <span className="admin-stat__value">{stats.totalFPOs}</span>
               <span className="admin-stat__label">FPOs</span>
             </div>
-            <div className="admin-stat">
+            <div className="admin-stat" title="Total Agro Processing Units">
+              <span style={{ fontSize: 11 }}>🏭</span>
               <span className="admin-stat__value">{stats.totalAPUs}</span>
               <span className="admin-stat__label">APUs</span>
             </div>
-            <div className="admin-stat">
+            <div className="admin-stat" title="Total Verified Records">
+              <span style={{ fontSize: 11, color: "#86efac" }}>✓</span>
               <span className="admin-stat__value">{stats.verifiedFPOs + stats.verifiedAPUs}</span>
               <span className="admin-stat__label">Verified</span>
             </div>
-            <div className="admin-stat">
+            <div className="admin-stat" title="Registered Admin Users">
+              <span style={{ fontSize: 11 }}>👥</span>
               <span className="admin-stat__value">{stats.totalUsers}</span>
               <span className="admin-stat__label">Users</span>
             </div>
@@ -139,14 +143,26 @@ export default function AdminDashboard({ onClose }: AdminDashboardProps) {
             </div>
             <button
               className="admin-logout-btn"
-              onClick={handleLogout}
-              title="Sign out"
+              onClick={onClose}
+              title="Return to Public Map / Close tab"
+              style={{
+                background: "rgba(255, 255, 255, 0.16)",
+                borderColor: "rgba(255, 255, 255, 0.28)",
+                color: "white",
+              }}
             >
-              🚪 Logout
+              🗺️ Public Map
+            </button>
+            <button
+              className="admin-logout-btn"
+              onClick={handleLogout}
+              title="Sign out of Session"
+            >
+              Sign Out
             </button>
           </div>
 
-          <button className="admin-close-btn" onClick={onClose} title="Close Admin Panel">
+          <button className="admin-close-btn" onClick={onClose} title="Close Dashboard / Return to Map (Esc)">
             ✕
           </button>
         </header>

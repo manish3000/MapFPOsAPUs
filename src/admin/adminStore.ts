@@ -13,6 +13,7 @@ import type {
 import { markers as publicMarkers } from "../data/markers"
 import type { MarkerItem } from "../types"
 import { getAuthState } from "./authStore"
+import { resolveMarkerCoordinates } from "../utils/geolocation"
 
 export class AuthorizationError extends Error {
   status: number
@@ -697,12 +698,20 @@ export function getIntegratedMarkers(): MarkerItem[] {
     const authCap = f.authorizedCapital || `₹${Math.max(10, Math.round(mem * 0.02) * 5)}.00 Lakhs`
     const paidCap = f.paidUpCapital || `₹${Math.max(5, Math.round(mem * 0.012) * 5)}.00 Lakhs`
 
+    const coords = resolveMarkerCoordinates({
+      x: f.longitude,
+      y: f.latitude,
+      pincode: f.pincode,
+      district: f.district,
+      state: f.stateName,
+    })
+
     return {
       id: 10000 + i,
       name: f.fpoName,
       type: "fpo" as const,
-      x: f.longitude,
-      y: f.latitude,
+      x: coords.lng,
+      y: coords.lat,
       crops: f.majorCrops,
       score: f.healthScore || 70,
       division: f.programmeName,
@@ -752,13 +761,20 @@ export function getIntegratedMarkers(): MarkerItem[] {
   const fromApus: MarkerItem[] = state.apus.map((a, i) => {
     const incDate = a.dateOfIncorporation || "2019-06-20"
     const turnLakhs = a.lastYearTurnoverLakhs || (a.turnover ? (a.turnover.includes("Cr") ? `₹${Math.round(parseFloat(a.turnover.replace(/[^0-9.]/g, "") || "1") * 100)} Lakhs` : a.turnover) : undefined)
+    const coords = resolveMarkerCoordinates({
+      x: a.longitude,
+      y: a.latitude,
+      pincode: a.pincode,
+      district: a.district,
+      state: a.state,
+    })
 
     return {
       id: 20000 + i,
       name: a.apuName,
       type: "apu" as const,
-      x: a.longitude,
-      y: a.latitude,
+      x: coords.lng,
+      y: coords.lat,
       crops: a.majorCrops,
       score: a.healthScore || 70,
       district: a.district,

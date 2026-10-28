@@ -15,6 +15,7 @@ import {
   logout,
   checkPasswordStrength,
   initAuth,
+  quickLoginAsViewer,
 } from "./authStore"
 import type { PasswordStrength } from "./authTypes"
 import { AUTH_CONFIG } from "./authTypes"
@@ -103,6 +104,19 @@ export default function AdminLoginPage({ onBackToMap, onLoginSuccess }: AdminLog
     }
 
     // Direct redirect on successful login
+    onLoginSuccess()
+  }
+
+  // ── Quick Viewer Login ────────────────────────────────────────────
+  const handleViewerLogin = async () => {
+    setError(null)
+    setLoading(true)
+    const result = await quickLoginAsViewer(rememberMe)
+    setLoading(false)
+    if (!result.success) {
+      setError(result.error || "Viewer sign-in failed.")
+      return
+    }
     onLoginSuccess()
   }
 
@@ -403,17 +417,42 @@ export default function AdminLoginPage({ onBackToMap, onLoginSuccess }: AdminLog
                     <span className="login-role-tag login-role-tag--viewer">Viewer</span>
                     <strong>Public Read-Only</strong>
                   </div>
-                  <button
-                    type="button"
-                    className="login-public-btn"
-                    onClick={onBackToMap}
-                    title="Open public dashboard directly"
-                  >
-                    🌐 Open as Viewer
-                  </button>
+                  <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      className="login-autofill-btn"
+                      onClick={() => {
+                        setUsername("viewer@cgagri.gov.in")
+                        setPassword("Viewer@123")
+                        setError(null)
+                      }}
+                      title="Click to autofill Viewer credentials"
+                    >
+                      ⚡ Autofill Viewer
+                    </button>
+                    <button
+                      type="button"
+                      className="login-public-btn"
+                      onClick={handleViewerLogin}
+                      disabled={loading}
+                      title="Sign in directly as Viewer"
+                    >
+                      🔑 Quick Sign In
+                    </button>
+                  </div>
+                </div>
+                <div className="login-role-creds">
+                  <div>
+                    <small>User / Email:</small>
+                    <code>viewer@cgagri.gov.in</code>
+                  </div>
+                  <div>
+                    <small>Password:</small>
+                    <code>Viewer@123</code>
+                  </div>
                 </div>
                 <p className="login-role-desc">
-                  Open website directly without any account, login, or OTP. Limited to <strong>1 active session per public IP</strong>.
+                  Open dashboard with role-based read-only permissions across FPOs & APUs without edit/delete rights.
                 </p>
               </div>
             </div>

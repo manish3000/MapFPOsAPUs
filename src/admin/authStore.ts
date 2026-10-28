@@ -199,6 +199,67 @@ function setState(patch: Partial<AuthState>) {
   emit()
 }
 
+// ── Cross-Tab Sync via BroadcastChannel & Storage Event ─────────────
+let authBroadcast: BroadcastChannel | null = null
+try {
+  authBroadcast = new BroadcastChannel("cg_auth_channel")
+  authBroadcast.onmessage = (event) => {
+    if (event.data?.type === "AUTH_CHANGED") {
+      syncAuthFromStorage()
+    }
+  }
+} catch {
+  // BroadcastChannel unavailable in some environments
+}
+
+export function broadcastAuthChange(): void {
+  try {
+    authBroadcast?.postMessage({ type: "AUTH_CHANGED", timestamp: Date.now() })
+  } catch {
+    // Ignore
+  }
+}
+
+export function syncAuthFromStorage(): void {
+  const storedUsers = loadJson<AuthUser[]>(AUTH_KEYS.users, [])
+  const storedSession = loadJson<AuthSession | null>(AUTH_KEYS.session, null)
+  let session: AuthSession | null = null
+  let currentUser: AuthUser | null = null
+  let forcePasswordChange = false
+
+  if (storedSession) {
+    const sessionExpiry = new Date(storedSession.expiresAt).getTime()
+    const nowMs = Date.now()
+    if (nowMs < sessionExpiry) {
+      session = storedSession
+      const usersList = storedUsers.length > 0 ? storedUsers : state.users
+      currentUser = usersList.find((u) => u.id === storedSession.userId) || null
+      if (currentUser?.mustChangePassword) forcePasswordChange = true
+    }
+  }
+
+  setState({
+    users: storedUsers.length > 0 ? storedUsers : state.users,
+    session,
+    currentUser,
+    forcePasswordChange,
+  })
+
+  if (session && currentUser) {
+    startInactivityTimer()
+  } else {
+    stopInactivityTimer()
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (e.key === AUTH_KEYS.session || e.key === AUTH_KEYS.users) {
+      syncAuthFromStorage()
+    }
+  })
+}
+
 // ── Initialization ──────────────────────────────────────────────────
 let _initPromise: Promise<void> | null = null
 
@@ -214,6 +275,16 @@ export function initAuth(): Promise<void> {
         if ((u.role as string) === "super_admin") return { ...u, role: "admin" }
         return u
       })
+      // Ensure viewer role user is always present
+      const hasViewer = users.some((u) => u.username === "viewer" || u.email === "viewer@cgagri.gov.in")
+      if (!hasViewer) {
+        const defaultUsers = await seedDefaultUsers()
+        const viewerUser = defaultUsers.find((u) => u.username === "viewer")
+        if (viewerUser) {
+          users.push(viewerUser)
+          saveJson(AUTH_KEYS.users, users)
+        }
+      }
     } else {
       users = await seedDefaultUsers()
       saveJson(AUTH_KEYS.users, users)
@@ -510,6 +581,8 @@ async function completeLogin(
   // Start inactivity timer
   startInactivityTimer()
 
+  broadcastAuthChange()
+
   return { success: true }
 }
 
@@ -618,6 +691,7 @@ export function logout(): void {
     sessionWarningVisible: false,
     lastError: null,
   })
+  broadcastAuthChange()
 }
 
 // ── Change Password ─────────────────────────────────────────────────
@@ -652,6 +726,8 @@ export async function changePassword(
     currentUser: { ...user },
     forcePasswordChange: false,
   })
+
+  broadcastAuthChange()
 
   return { success: true }
 }
@@ -952,4 +1028,11 @@ export function useAuthStore(): AuthState {
 
 export function getAuthState(): AuthState {
   return state
+}
+
+/**
+ * Convenient 1-click login for Viewer testing credentials.
+ */
+export async function quickLoginAsViewer(rememberMe = false): Promise<{ success: boolean; error?: string }> {
+  return await login("viewer@cgagri.gov.in", "Viewer@123", rememberMe)
 }
