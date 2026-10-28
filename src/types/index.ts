@@ -74,6 +74,42 @@ export interface MarkerItem {
   pincode?: string
   address?: string
 
+  // New 38-column official schema & metadata fields
+  sNo?: number | string
+  block?: string
+  village?: string
+  legalForm?: string
+  registrationNumber?: string
+  registrationDate?: string
+  promotingAgency?: string
+  otherPromotingAgency?: string
+  fundName?: string
+  resourceInstitution?: string
+  cbboName?: string
+  cbboContact?: string
+  emailId?: string
+  ceoName?: string
+  ceoContact?: string
+  alternativeContact?: string
+  womenMembers?: number
+  licenses?: string
+  cropName?: string
+  availableQuantityForSale?: string
+  brandName?: string
+  workingProductName?: string
+  produceQuantity?: string
+  hasProcessingFacility?: "Yes" | "No" | boolean
+  willingForContractFarming?: "Yes" | "No" | boolean
+  mainMarkets?: string
+  turnoverFY1?: string | number
+  turnoverFY2?: string | number
+  turnoverFY3?: string | number
+  netProfitLossFY3?: string | number
+  turnoverGrowthPercent?: string | number
+  remarks?: string
+  isSample?: boolean
+  recordSource?: "official" | "sample" | "imported" | "manual"
+
   // Official MCA & Registry Fields
   activityOrProductFocus?: string
   authorizedCapital?: string
@@ -88,14 +124,12 @@ export interface MarkerItem {
   roc?: string
   stateName?: string
   lastYearTurnoverLakhs?: string
-  ceoName?: string
   ceoPhone?: string
   districtName?: string
   contactNumber?: string
   officeAddress?: string
   fpoOfficeAddress?: string
   involvedInInputs?: string | boolean
-  womenMembers?: number
   otherBusinessActivities?: string
   supportingAgencies?: string
   totalLandCoverage?: string
@@ -117,6 +151,7 @@ export interface AppFilters {
   state: string
   division: string
   district: string
+  block?: string
   crops: string[]
   healthMin: number
   healthMax: number
@@ -124,4 +159,8 @@ export interface AppFilters {
   availability: string
   verifiedOnly: boolean
   maxDistance: number
+  processingFacility?: "all" | "yes" | "no"
+  willingContractFarming?: "all" | "yes" | "no"
+  promotingAgency?: string
+  dataSource?: "all" | "official" | "sample"
 }

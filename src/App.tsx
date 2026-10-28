@@ -88,15 +88,15 @@ export default function App() {
   }, [auth.currentUser, isDedicatedTab])
   const [lang, setLang] = useState<"en" | "hi">("en")
   const [layersOpen, setLayersOpen] = useState<boolean>(false)
-  const osmScope = "cg"
+  const [osmScope] = useState<"cg" | "india">("cg")
 
-  // Map layer toggle states
+  // Map layer toggle states (e-NAM Mandis, Warehouses & Road Corridors disabled until datasets are linked)
   const [layers, setLayers] = useState([
-    { name: "OpenStreetMap India Base Map", active: true },
-    { name: "State & District Boundaries", active: true },
-    { name: "e-NAM Mandis & APMCs", active: true },
-    { name: "Agri Warehouses & Cold Storages", active: true },
-    { name: "Connecting Road Freight Corridors", active: true },
+    { name: "OpenStreetMap India Base Map", active: true, available: true },
+    { name: "State & District Boundaries", active: true, available: true },
+    { name: "e-NAM Mandis & APMCs", active: false, available: false },
+    { name: "Agri Warehouses & Cold Storages", active: false, available: false },
+    { name: "Connecting Road Freight Corridors", active: false, available: false },
   ])
 
   // Filters state
@@ -105,6 +105,7 @@ export default function App() {
     state: "all",
     division: "all",
     district: "all",
+    block: "all",
     crops: [],
     healthMin: 40,
     healthMax: 100,
@@ -112,6 +113,10 @@ export default function App() {
     availability: "all",
     verifiedOnly: false,
     maxDistance: 200,
+    processingFacility: "all",
+    willingContractFarming: "all",
+    promotingAgency: "all",
+    dataSource: "all",
   })
 
   // Markers located in the active district
@@ -143,6 +148,7 @@ export default function App() {
       state: "all",
       division: "all",
       district: "all",
+      block: "all",
       crops: [],
       healthMin: 40,
       healthMax: 100,
@@ -150,6 +156,10 @@ export default function App() {
       availability: "all",
       verifiedOnly: false,
       maxDistance: 200,
+      processingFacility: "all",
+      willingContractFarming: "all",
+      promotingAgency: "all",
+      dataSource: "all",
     })
     setSearchQuery("")
     setActiveDistrict(null)
@@ -161,16 +171,18 @@ export default function App() {
       // Border mode filter
       if (!borderMode && m.border) return false
 
-      // Search query (name, district, crop, officer)
+      // Search query (name, district, crop, officer, brand, legal form)
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase()
         const matchesName = m.name.toLowerCase().includes(q)
         const matchesDistrict = m.district.toLowerCase().includes(q)
-        const matchesCrop = m.crops.some((c) => c.toLowerCase().includes(q))
-        const matchesOfficer = m.officer?.toLowerCase().includes(q)
+        const matchesBlock = m.block ? m.block.toLowerCase().includes(q) : false
+        const matchesCrop = m.crops.some((c) => c.toLowerCase().includes(q)) || (m.cropName ? m.cropName.toLowerCase().includes(q) : false)
+        const matchesOfficer = m.officer?.toLowerCase().includes(q) || (m.ceoName ? m.ceoName.toLowerCase().includes(q) : false)
         const matchesPincode = m.pincode?.includes(q)
         const matchesAddress = m.address?.toLowerCase().includes(q)
-        if (!matchesName && !matchesDistrict && !matchesCrop && !matchesOfficer && !matchesPincode && !matchesAddress) {
+        const matchesBrand = m.brandName ? m.brandName.toLowerCase().includes(q) : false
+        if (!matchesName && !matchesDistrict && !matchesBlock && !matchesCrop && !matchesOfficer && !matchesPincode && !matchesAddress && !matchesBrand) {
           return false
         }
       }
@@ -191,10 +203,44 @@ export default function App() {
       // District filter
       if (filters.district !== "all" && m.district !== filters.district) return false
 
+      // Block filter
+      if (filters.block && filters.block !== "all") {
+        if (!m.block || m.block.toLowerCase() !== filters.block.toLowerCase()) {
+          return false
+        }
+      }
+
       // Crops multi-select filter
       if (filters.crops.length > 0) {
         const hasMatchingCrop = filters.crops.some((c) => m.crops.includes(c))
         if (!hasMatchingCrop) return false
+      }
+
+      // Processing Facility (Yes / No)
+      if (filters.processingFacility && filters.processingFacility !== "all") {
+        const hasFac = m.hasProcessingFacility === "Yes" || m.hasProcessingFacility === true
+        if (filters.processingFacility === "yes" && !hasFac) return false
+        if (filters.processingFacility === "no" && hasFac) return false
+      }
+
+      // Willingness for Pilot / Contract Farming (Yes / No)
+      if (filters.willingContractFarming && filters.willingContractFarming !== "all") {
+        const isWilling = m.willingForContractFarming === "Yes" || m.willingForContractFarming === true
+        if (filters.willingContractFarming === "yes" && !isWilling) return false
+        if (filters.willingContractFarming === "no" && isWilling) return false
+      }
+
+      // Promoting Agency
+      if (filters.promotingAgency && filters.promotingAgency !== "all") {
+        if (!m.promotingAgency || m.promotingAgency.toLowerCase() !== filters.promotingAgency.toLowerCase()) {
+          return false
+        }
+      }
+
+      // Data Source filter (Official Records vs Sample/Demo Data)
+      if (filters.dataSource && filters.dataSource !== "all") {
+        if (filters.dataSource === "official" && m.isSample) return false
+        if (filters.dataSource === "sample" && !m.isSample) return false
       }
 
       // Health Score
@@ -218,10 +264,15 @@ export default function App() {
     return Boolean(
       filters.type !== "all" ||
       filters.district !== "all" ||
+      (filters.block && filters.block !== "all") ||
       filters.crops.length > 0 ||
       filters.healthMin > 40 ||
       (filters.division && filters.division !== "all") ||
       (filters.state && filters.state !== "all") ||
+      (filters.processingFacility && filters.processingFacility !== "all") ||
+      (filters.willingContractFarming && filters.willingContractFarming !== "all") ||
+      (filters.promotingAgency && filters.promotingAgency !== "all") ||
+      (filters.dataSource && filters.dataSource !== "all") ||
       filters.lifecycle !== "all" ||
       filters.availability !== "all" ||
       filters.verifiedOnly ||
@@ -603,6 +654,50 @@ export default function App() {
                   </button>
                 </span>
               )}
+              {filters.block && filters.block !== "all" && (
+                <span className="active-filter-chip">
+                  Block: {filters.block}
+                  <button
+                    type="button"
+                    onClick={() => setFilters((f) => ({ ...f, block: "all" }))}
+                  >
+                    ×
+                  </button>
+                </span>
+              )}
+              {filters.processingFacility && filters.processingFacility !== "all" && (
+                <span className="active-filter-chip">
+                  Facility: {filters.processingFacility === "yes" ? "With Processing" : "No Facility"}
+                  <button
+                    type="button"
+                    onClick={() => setFilters((f) => ({ ...f, processingFacility: "all" }))}
+                  >
+                    ×
+                  </button>
+                </span>
+              )}
+              {filters.willingContractFarming && filters.willingContractFarming !== "all" && (
+                <span className="active-filter-chip">
+                  Contract Farming: {filters.willingContractFarming === "yes" ? "Willing" : "Not Willing"}
+                  <button
+                    type="button"
+                    onClick={() => setFilters((f) => ({ ...f, willingContractFarming: "all" }))}
+                  >
+                    ×
+                  </button>
+                </span>
+              )}
+              {filters.dataSource && filters.dataSource !== "all" && (
+                <span className="active-filter-chip">
+                  Source: {filters.dataSource === "official" ? "Official Records" : "Sample Data"}
+                  <button
+                    type="button"
+                    onClick={() => setFilters((f) => ({ ...f, dataSource: "all" }))}
+                  >
+                    ×
+                  </button>
+                </span>
+              )}
               {filters.crops.map((c) => (
                 <span key={c} className="active-filter-chip active-filter-chip--crop">
                   Crop: {c}
@@ -734,6 +829,7 @@ export default function App() {
             highlightDistrict={activeDistrict || (filters.district !== "all" ? filters.district : "")}
             highlightState={filters.state}
             osmScope={osmScope}
+            layers={layers}
             onSelect={(id) => {
               if (selectedId && selectedId !== id) {
                 const first = activeMarkers.find((m) => m.id === selectedId)
@@ -769,7 +865,6 @@ export default function App() {
             >
               <Icon name="layers" size={14} />
               <span>Layers</span>
-              <span className="layers-count">{layers.filter((l) => l.active).length}</span>
             </button>
 
             {layersOpen && (
@@ -785,44 +880,62 @@ export default function App() {
                   </button>
                 </div>
                 {layers.map((l, i) => (
-                  <label key={l.name} className="layer-row">
-                    <span>{l.name}</span>
+                  <label
+                    key={l.name}
+                    className={`layer-row ${!l.available ? "layer-row--disabled" : ""}`}
+                    style={
+                      !l.available
+                        ? {
+                            opacity: 0.55,
+                            cursor: "not-allowed",
+                            background: "var(--slate-50, #f8fafc)",
+                          }
+                        : undefined
+                    }
+                    title={
+                      !l.available
+                        ? `${l.name} data is currently not available. It will become selectable once the dataset is connected.`
+                        : undefined
+                    }
+                  >
+                    <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                      <span style={{ fontWeight: l.available ? 600 : 500 }}>{l.name}</span>
+                      {!l.available && (
+                        <span
+                          style={{
+                            fontSize: "9px",
+                            fontWeight: 700,
+                            color: "#64748b",
+                            background: "#e2e8f0",
+                            padding: "1px 6px",
+                            borderRadius: "4px",
+                            width: "fit-content",
+                            letterSpacing: "0.2px",
+                          }}
+                        >
+                          Data Unavailable
+                        </span>
+                      )}
+                    </div>
                     <input
                       type="checkbox"
-                      checked={l.active}
-                      onChange={() =>
+                      checked={Boolean(l.active && l.available)}
+                      disabled={!l.available}
+                      onChange={() => {
+                        if (!l.available) return
                         setLayers((prev) =>
                           prev.map((item, idx) =>
                             idx === i ? { ...item, active: !item.active } : item
                           )
                         )
-                      }
+                      }}
+                      style={!l.available ? { cursor: "not-allowed" } : undefined}
                     />
                   </label>
                 ))}
               </div>
             )}
           </div>
-
-          {/* Focus Chhattisgarh Button (shown when filtered or focused on a district/entity) */}
-          {(filters.district !== "all" || filters.state !== "all" || selectedId !== null || activeDistrict !== null) && (
-            <div className="map-overlay map-overlay--zoom-home">
-              <button
-                type="button"
-                className="overlay-btn"
-                onClick={() => {
-                  setFilters((f) => ({ ...f, district: "all", state: "all", division: "all" }))
-                  setActiveDistrict(null)
-                  setSelectedId(null)
-                  setPartnerId(null)
-                }}
-                title="Focus view strictly on Chhattisgarh State (≥40% map area)"
-              >
-                <Icon name="target" size={13} />
-                <span>Focus Chhattisgarh</span>
-              </button>
-            </div>
-          )}
 
           {/* Attribution */}
           <div className="map-overlay map-overlay--attr">

@@ -14,6 +14,8 @@ import { markers as publicMarkers } from "../data/markers"
 import type { MarkerItem } from "../types"
 import { getAuthState } from "./authStore"
 import { resolveMarkerCoordinates } from "../utils/geolocation"
+import { getBlocksForDistrict } from "./components/geoData"
+import { BILINGUAL_FPO_HEADERS } from "./csvParser"
 
 export class AuthorizationError extends Error {
   status: number
@@ -86,11 +88,101 @@ function saveJson(key: string, data: unknown): void {
   localStorage.setItem(key, JSON.stringify(data))
 }
 
-// ── Seed initial data from existing markers ─────────────────────────
+// ── Migration & Safe Backup of Legacy/Sample Records ────────────────
+export function backupFPOsToLocalStorage(): boolean {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.fpos)
+    if (raw) {
+      localStorage.setItem("cg-admin-fpos-backup-v1", raw)
+      return true
+    }
+  } catch (err) {
+    console.warn("Failed to create backup in localStorage:", err)
+  }
+  return false
+}
+
+export function migrateFPOs(rawList: any[]): FPORecord[] {
+  // Safe backup before any migration modifications
+  backupFPOsToLocalStorage()
+
+  return rawList.map((f, i) => {
+    const isSampleRecord =
+      f.isSample !== undefined
+        ? Boolean(f.isSample)
+        : f.recordSource === "sample" || (typeof f.id === "string" && f.id.startsWith("fpo-"))
+
+    const blocks = getBlocksForDistrict(f.district)
+    const assignedBlock = f.block || (blocks.length > 0 ? blocks[i % blocks.length] : f.district || "Main Block")
+    const village = f.village || `Gram ${assignedBlock}`
+    const agency = f.promotingAgency || (i % 3 === 0 ? "NABARD" : i % 3 === 1 ? "SFAC" : "NCDC")
+    const mem = f.members || 850
+    const women = f.womenMembers !== undefined ? f.womenMembers : Math.round(mem * 0.38)
+
+    const fy3Num = f.lastYearTurnoverLakhs
+      ? parseFloat(String(f.lastYearTurnoverLakhs).replace(/[^0-9.]/g, "") || "120")
+      : f.turnover
+        ? parseFloat(String(f.turnover).replace(/[^0-9.]/g, "") || "1.2") * (f.turnover.includes("Cr") ? 100 : 1)
+        : 120
+    const fy2Num = Math.round(fy3Num * 0.82)
+    const fy1Num = Math.round(fy2Num * 0.85)
+    const growth = fy2Num > 0 ? `${(((fy3Num - fy2Num) / fy2Num) * 100).toFixed(1)}%` : "15.0%"
+    const profitNum = Math.round(fy3Num * 0.12)
+
+    return {
+      ...f,
+      sNo: f.sNo ?? i + 1,
+      district: f.district || "Raipur",
+      block: assignedBlock,
+      village: village,
+      fpoName: f.fpoName || `FPO ${i + 1}`,
+      legalForm: f.legalForm || "Farmer Producer Company",
+      registrationNumber: f.registrationNumber || `CG/FPO/${String(i + 1).padStart(4, "0")}`,
+      registrationDate: f.registrationDate || f.dateOfIncorporation || "2021-04-15",
+      fpoAddress: f.fpoAddress || `${village}, Block ${assignedBlock}, ${f.district || ""}`,
+      promotingAgency: agency,
+      otherPromotingAgency: f.otherPromotingAgency,
+      fundName: f.fundName || "Central Sector Scheme (CSS 10,000 FPOs)",
+      resourceInstitution: f.resourceInstitution || "CG Agriculture Dept / NABARD",
+      cbboName: f.cbboName || "Madhya Bharat Consortium / State Resource Agency",
+      cbboContact: f.cbboContact || "+91-94252-00000",
+      emailId:
+        f.emailId ||
+        f.emailAddress ||
+        `${(f.fpoName || "fpo").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 16)}@cgfpo.org`,
+      ceoName: f.ceoName || f.officer || "Rameshwar Mandavi",
+      ceoContact: f.ceoContact || f.ceoPhone || f.phone || "+91-98261-00000",
+      alternativeContact: f.alternativeContact || "+91-94060-00000",
+      members: mem,
+      womenMembers: women,
+      licenses: f.licenses || "Seed, Fertilizer & FSSAI Food License",
+      cropName: f.cropName || (f.majorCrops ? f.majorCrops.join("; ") : "Paddy; Pulses"),
+      availableQuantityForSale: f.availableQuantityForSale || `${Math.round(mem * 0.4)} MT`,
+      brandName: f.brandName || "Chhattisgarh Kisan Brand",
+      workingProductName: f.workingProductName || "Graded Grains, Cold-pressed Oils, Packaged Pulses",
+      produceQuantity: f.produceQuantity || `${Math.round(mem * 0.9)} MT`,
+      latitude: f.latitude || 21.25,
+      longitude: f.longitude || 81.63,
+      hasProcessingFacility: f.hasProcessingFacility ?? (i % 2 === 0 ? "Yes" : "No"),
+      willingForContractFarming: f.willingForContractFarming ?? (i % 3 !== 0 ? "Yes" : "No"),
+      mainMarkets: f.mainMarkets || "District Krishi Mandi, e-NAM, Local APMC",
+      turnoverFY1: f.turnoverFY1 || `₹${fy1Num}.00 Lakh`,
+      turnoverFY2: f.turnoverFY2 || `₹${fy2Num}.00 Lakh`,
+      turnoverFY3: f.turnoverFY3 || `₹${fy3Num}.00 Lakh`,
+      netProfitLossFY3: f.netProfitLossFY3 || `₹${profitNum}.00 Lakh (Profit)`,
+      turnoverGrowthPercent: f.turnoverGrowthPercent || growth,
+      remarks: f.remarks || (isSampleRecord ? "Sample/Demo Data for system verification & testing" : "Official Verified Record"),
+      isSample: isSampleRecord,
+      recordSource: f.recordSource || (isSampleRecord ? "sample" : "official"),
+    }
+  })
+}
+
+// ── Seed initial data from existing markers with complete 38 fields ──
 function seedFPOs(): FPORecord[] {
   return publicMarkers
     .filter((m) => m.type === "fpo")
-    .map((m) => {
+    .map((m, i) => {
       const year = 2019 + (m.id % 5)
       const month = String((m.id % 12) + 1).padStart(2, "0")
       const day = String((m.id % 25) + 1).padStart(2, "0")
@@ -100,24 +192,68 @@ function seedFPOs(): FPORecord[] {
       const authCap = Math.max(10, Math.round(mem * 0.02) * 5)
       const paidCap = Math.max(5, Math.round(authCap * 0.65))
 
+      const blocks = getBlocksForDistrict(m.district)
+      const assignedBlock = blocks.length > 0 ? blocks[i % blocks.length] : m.district
+      const village = `Gram ${assignedBlock}`
+      const agency = i % 3 === 0 ? "NABARD" : i % 3 === 1 ? "SFAC" : "NCDC"
+      const women = Math.round(mem * 0.38)
+      const fy3 = turnLakhs
+      const fy2 = Math.round(fy3 * 0.82)
+      const fy1 = Math.round(fy2 * 0.85)
+      const growth = `${(((fy3 - fy2) / fy2) * 100).toFixed(1)}%`
+      const profit = Math.round(fy3 * 0.12)
+
       return {
         id: `fpo-${m.id}`,
-        stateName: m.state,
+        // 38 Authoritative CSV Fields
+        sNo: i + 1,
         district: m.district,
-        programmeName: m.division || "Central Sector Scheme (CSS 10,000 FPOs)",
-        resourceInstitution: "CG Agriculture Dept / NABARD",
+        block: assignedBlock,
+        village: village,
         fpoName: m.name,
         legalForm: "Farmer Producer Company",
         registrationNumber: `CG/FPO/${String(m.id).padStart(4, "0")}`,
         registrationDate: incDate,
-        fpoAddress: `${m.district}, ${m.state}`,
+        fpoAddress: `${village}, Block ${assignedBlock}, ${m.district}, ${m.state}`,
+        promotingAgency: agency,
+        otherPromotingAgency: undefined,
+        fundName: "Central Sector Scheme (CSS 10,000 FPOs)",
+        resourceInstitution: "CG Agriculture Dept / NABARD",
+        cbboName: "Madhya Bharat Consortium of Farmers Producer Company Ltd",
+        cbboContact: "+91-94252-00000",
+        emailId: `${m.name.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 16)}@cgfpo.org`,
+        ceoName: m.officer || "Rameshwar Mandavi",
+        ceoContact: m.phone || "+91-98261-00000",
+        alternativeContact: "+91-94060-00000",
+        members: mem,
+        womenMembers: women,
+        licenses: "Seed, Fertilizer & FSSAI Food License",
+        cropName: m.crops.join("; "),
+        availableQuantityForSale: `${Math.round(mem * 0.4)} MT`,
+        brandName: "Chhattisgarh Kisan Brand",
+        workingProductName: "Graded Grains, Cold-pressed Oils, Packaged Pulses",
+        produceQuantity: `${Math.round(mem * 0.9)} MT`,
+        latitude: m.y,
+        longitude: m.x,
+        hasProcessingFacility: i % 2 === 0 ? "Yes" : "No",
+        willingForContractFarming: i % 3 !== 0 ? "Yes" : "No",
+        mainMarkets: `${m.district} Krishi Mandi, e-NAM, Local APMC`,
+        turnoverFY1: `₹${fy1}.00 Lakh`,
+        turnoverFY2: `₹${fy2}.00 Lakh`,
+        turnoverFY3: `₹${fy3}.00 Lakh`,
+        netProfitLossFY3: `₹${profit}.00 Lakh (Profit)`,
+        turnoverGrowthPercent: growth,
+        remarks: "Sample/Demo Data for system verification & testing",
+
+        // System Metadata & Sample/Actual Segregation
+        isSample: true, // Clearly identified as sample/demo data
+        recordSource: "sample",
+        stateName: m.state,
+        programmeName: m.division || "Central Sector Scheme (CSS 10,000 FPOs)",
         pincode: m.pincode,
         contactDetails: m.phone || "+91-98261-00000",
         majorCrops: m.crops,
-        latitude: m.y,
-        longitude: m.x,
         verified: m.verified,
-        members: mem,
         turnover: m.turnover,
         healthScore: m.score,
         lifecycle: m.lifecycle,
@@ -141,14 +277,11 @@ function seedFPOs(): FPORecord[] {
         paidUpCapital: `₹${paidCap}.00 Lakhs`,
         roc: m.state === "Chhattisgarh" ? "RoC-Chhattisgarh" : `RoC-${m.state}`,
         lastYearTurnoverLakhs: `₹${turnLakhs} Lakhs`,
-        ceoName: m.officer || "Rameshwar Mandavi",
-        ceoPhone: m.phone || "+91-98261-00000",
         districtName: m.district,
         contactNumber: m.phone || "+91-98261-00000",
         officeAddress: `Office of FPO Collective, Near Block Development Office, ${m.district}, ${m.state}`,
         fpoOfficeAddress: `Office of FPO Collective, Near Block Development Office, ${m.district}, ${m.state}`,
-        involvedInInputs: (m.id % 3 !== 0) ? "Yes (Certified Seeds, Bio-Fertilisers, Micro-Nutrients)" : "No",
-        womenMembers: Math.round(mem * 0.38),
+        involvedInInputs: i % 3 !== 0 ? "Yes (Certified Seeds, Bio-Fertilisers, Micro-Nutrients)" : "No",
         otherBusinessActivities: "Custom Hiring Center (Machinery), Soil Testing Support & Drone Spraying",
         supportingAgencies: "NABARD / SFAC / State Agriculture Dept",
         totalLandCoverage: `${Math.round(mem * 2.4).toLocaleString()} Acres`,
@@ -282,7 +415,7 @@ function emit() {
 }
 
 let state: AdminState = {
-  fpos: loadJson(STORAGE_KEYS.fpos, seedFPOs()),
+  fpos: migrateFPOs(loadJson(STORAGE_KEYS.fpos, seedFPOs())),
   apus: loadJson(STORAGE_KEYS.apus, seedAPUs()),
   users: loadJson(STORAGE_KEYS.users, defaultUsers),
   auditLogs: loadJson(STORAGE_KEYS.auditLogs, [] as AuditLogEntry[]),
@@ -542,20 +675,75 @@ export function bulkVerifyAPUs(ids: string[], verified: boolean): number {
 }
 
 // ── Bulk Import ─────────────────────────────────────────────────────
-export function bulkImportFPOs(records: Omit<FPORecord, "id" | "createdAt" | "updatedAt" | "createdBy">[]): number {
+export function bulkImportFPOs(
+  records: Omit<FPORecord, "id" | "createdAt" | "updatedAt" | "createdBy">[],
+  mode: "insert_all" | "update_existing" | "skip_duplicates" = "insert_all"
+): { inserted: number; updated: number; skipped: number } {
   requireAdminAuth("bulkImportFPOs")
-  const newRecords = records.map((r) => ({
-    ...r,
-    id: generateId(),
-    createdAt: now(),
-    updatedAt: now(),
-    createdBy: state.currentUser,
-  }))
-  state = { ...state, fpos: [...state.fpos, ...newRecords] }
-  addAuditLog("BULK_IMPORT", "FPO", undefined, undefined, `Bulk imported ${newRecords.length} FPO records`)
+  let inserted = 0
+  let updated = 0
+  let skipped = 0
+
+  const currentFpos = [...state.fpos]
+
+  records.forEach((r) => {
+    const regNo = (r.registrationNumber || "").toLowerCase().trim()
+    const name = (r.fpoName || "").toLowerCase().trim()
+
+    const existingIdx = currentFpos.findIndex((f) => {
+      if (regNo && f.registrationNumber && f.registrationNumber.toLowerCase().trim() === regNo) {
+        return true
+      }
+      if (name && f.fpoName.toLowerCase().trim() === name) {
+        return true
+      }
+      return false
+    })
+
+    if (existingIdx !== -1) {
+      if (mode === "update_existing") {
+        currentFpos[existingIdx] = {
+          ...currentFpos[existingIdx],
+          ...r,
+          updatedAt: now(),
+        }
+        updated++
+      } else if (mode === "skip_duplicates") {
+        skipped++
+      } else {
+        // insert_all
+        currentFpos.push({
+          ...r,
+          id: generateId(),
+          createdAt: now(),
+          updatedAt: now(),
+          createdBy: state.currentUser,
+        })
+        inserted++
+      }
+    } else {
+      currentFpos.push({
+        ...r,
+        id: generateId(),
+        createdAt: now(),
+        updatedAt: now(),
+        createdBy: state.currentUser,
+      })
+      inserted++
+    }
+  })
+
+  state = { ...state, fpos: currentFpos }
+  addAuditLog(
+    "BULK_IMPORT",
+    "FPO",
+    undefined,
+    undefined,
+    `Bulk imported: ${inserted} inserted, ${updated} updated, ${skipped} skipped (${mode})`
+  )
   persist()
   emit()
-  return newRecords.length
+  return { inserted, updated, skipped }
 }
 
 export function bulkImportAPUs(records: Omit<APURecord, "id" | "createdAt" | "updatedAt" | "createdBy">[]): number {
@@ -633,26 +821,58 @@ export function updateSettings(updates: Partial<DashboardSettings>): void {
 }
 
 // ── Export functionality ────────────────────────────────────────────
-export function exportFPOsCSV(): string {
-  const headers = [
-    "ID", "State Name", "District", "Programme Name", "Resource Institution",
-    "FPO Name", "Legal Form", "Registration Number", "Registration Date",
-    "FPO Address", "Contact Details", "Major Crops", "Latitude", "Longitude",
-    "Verified", "Members", "Turnover", "Health Score", "Lifecycle", "Availability",
-    "Officer", "Phone", "Created At", "Updated At",
-  ]
+export function exportFPOsCSV(recordsToExport?: FPORecord[]): string {
+  const records = recordsToExport || state.fpos
+  const titleRow = "FPO Details - District Wise (जिलावार कृषक उत्पादक संगठन (FPO) का विवरण)" + ",".repeat(37)
+  const headers = BILINGUAL_FPO_HEADERS.join(",")
 
-  const rows = state.fpos.map((f) => [
-    f.id, f.stateName, f.district, f.programmeName, f.resourceInstitution,
-    f.fpoName, f.legalForm, f.registrationNumber, f.registrationDate,
-    f.fpoAddress, f.contactDetails, f.majorCrops.join("; "), String(f.latitude),
-    String(f.longitude), String(f.verified), String(f.members || ""),
-    f.turnover || "", String(f.healthScore || ""), f.lifecycle || "",
-    f.availability || "", f.officer || "", f.phone || "", f.createdAt, f.updatedAt,
+  const rows = records.map((f, idx) => [
+    String(f.sNo ?? idx + 1),
+    f.district || "",
+    f.block || "",
+    f.village || "",
+    f.fpoName || "",
+    f.legalForm || "Farmer Producer Company",
+    f.registrationNumber || "",
+    f.registrationDate || "",
+    f.fpoAddress || "",
+    f.promotingAgency || "",
+    f.otherPromotingAgency || "",
+    f.fundName || "",
+    f.resourceInstitution || "",
+    f.cbboName || "",
+    f.cbboContact || "",
+    f.emailId || "",
+    f.ceoName || "",
+    f.ceoContact || "",
+    f.alternativeContact || "",
+    String(f.members ?? ""),
+    String(f.womenMembers ?? ""),
+    f.licenses || "",
+    f.cropName || (f.majorCrops ? f.majorCrops.join("; ") : ""),
+    f.availableQuantityForSale || "",
+    f.brandName || "",
+    f.workingProductName || "",
+    f.produceQuantity || "",
+    String(f.latitude || ""),
+    String(f.longitude || ""),
+    f.hasProcessingFacility === "Yes" || f.hasProcessingFacility === true ? "Yes" : "No",
+    f.willingForContractFarming === "Yes" || f.willingForContractFarming === true ? "Yes" : "No",
+    f.mainMarkets || "",
+    String(f.turnoverFY1 || ""),
+    String(f.turnoverFY2 || ""),
+    String(f.turnoverFY3 || ""),
+    String(f.netProfitLossFY3 || ""),
+    String(f.turnoverGrowthPercent || ""),
+    f.remarks || "",
   ])
 
-  addAuditLog("EXPORT", "FPO", undefined, undefined, `Exported ${state.fpos.length} FPO records`)
-  return [headers.join(","), ...rows.map((r) => r.map((c) => `"${c}"`).join(","))].join("\n")
+  addAuditLog("EXPORT", "FPO", undefined, undefined, `Exported ${records.length} FPO records in 38-column bilingual schema`)
+  return [
+    titleRow,
+    headers,
+    ...rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")),
+  ].join("\n")
 }
 
 export function exportAPUsCSV(): string {
@@ -729,6 +949,42 @@ export function getIntegratedMarkers(): MarkerItem[] {
       pincode: f.pincode,
       address: f.fpoAddress,
 
+      // 38 Authoritative CSV Fields & Metadata Integration
+      sNo: f.sNo,
+      block: f.block,
+      village: f.village,
+      legalForm: f.legalForm,
+      registrationNumber: f.registrationNumber,
+      registrationDate: f.registrationDate,
+      promotingAgency: f.promotingAgency,
+      otherPromotingAgency: f.otherPromotingAgency,
+      fundName: f.fundName,
+      resourceInstitution: f.resourceInstitution,
+      cbboName: f.cbboName,
+      cbboContact: f.cbboContact,
+      emailId: f.emailId,
+      ceoName: f.ceoName,
+      ceoContact: f.ceoContact,
+      alternativeContact: f.alternativeContact,
+      womenMembers: f.womenMembers,
+      licenses: f.licenses,
+      cropName: f.cropName,
+      availableQuantityForSale: f.availableQuantityForSale,
+      brandName: f.brandName,
+      workingProductName: f.workingProductName,
+      produceQuantity: f.produceQuantity,
+      hasProcessingFacility: f.hasProcessingFacility,
+      willingForContractFarming: f.willingForContractFarming,
+      mainMarkets: f.mainMarkets,
+      turnoverFY1: f.turnoverFY1,
+      turnoverFY2: f.turnoverFY2,
+      turnoverFY3: f.turnoverFY3,
+      netProfitLossFY3: f.netProfitLossFY3,
+      turnoverGrowthPercent: f.turnoverGrowthPercent,
+      remarks: f.remarks,
+      isSample: f.isSample,
+      recordSource: f.recordSource,
+
       // MCA & Agricultural Registry Details
       activityOrProductFocus: f.activityOrProductFocus || "Aggregation, Primary Processing & Collective Farm Marketing",
       authorizedCapital: authCap,
@@ -743,14 +999,12 @@ export function getIntegratedMarkers(): MarkerItem[] {
       roc: f.roc || (f.stateName === "Chhattisgarh" ? "RoC-Chhattisgarh" : `RoC-${f.stateName}`),
       stateName: f.stateName,
       lastYearTurnoverLakhs: turnLakhs,
-      ceoName: f.ceoName || f.officer || "Rameshwar Mandavi",
       ceoPhone: f.ceoPhone || f.phone || "+91-98261-00000",
       districtName: f.district,
       contactNumber: f.contactNumber || f.phone || "+91-98261-00000",
       officeAddress: f.officeAddress || f.fpoOfficeAddress || f.fpoAddress || `Kisan Seva Kendra, ${f.district}, ${f.stateName}`,
       fpoOfficeAddress: f.fpoOfficeAddress || f.officeAddress || f.fpoAddress || `Kisan Seva Kendra, ${f.district}, ${f.stateName}`,
       involvedInInputs: f.involvedInInputs !== undefined ? f.involvedInInputs : "Yes (Certified Seeds, Bio-Fertilisers, Micro-Nutrients)",
-      womenMembers: f.womenMembers !== undefined ? f.womenMembers : Math.round(mem * 0.38),
       otherBusinessActivities: f.otherBusinessActivities || "Custom Hiring Center (Machinery), Soil Testing Support & Drone Spraying",
       supportingAgencies: f.supportingAgencies || f.resourceInstitution || f.programmeName || "NABARD / SFAC / State Agriculture Dept",
       totalLandCoverage: f.totalLandCoverage || `${Math.round(mem * 2.4).toLocaleString()} Acres`,
@@ -819,6 +1073,46 @@ export function getIntegratedMarkers(): MarkerItem[] {
   })
 
   return [...fromFpos, ...fromApus]
+}
+
+// ── Reset & Segregate Sample/Demo Records ──────────────────────────
+export function resetSampleData(): void {
+  requireAdminAuth("resetSampleData")
+  // Retain official/imported records, regenerate demo sample records
+  const officialFpos = state.fpos.filter((f) => !f.isSample)
+  const freshSeeds = seedFPOs()
+  state = { ...state, fpos: [...officialFpos, ...freshSeeds] }
+  addAuditLog("CREATE", "FPO", undefined, undefined, `Reset demonstration sample data (${freshSeeds.length} records)`)
+  persist()
+  emit()
+}
+
+export function clearSampleData(): void {
+  requireAdminAuth("clearSampleData")
+  const officialFpos = state.fpos.filter((f) => !f.isSample)
+  const removed = state.fpos.length - officialFpos.length
+  state = { ...state, fpos: officialFpos }
+  addAuditLog("DELETE", "FPO", undefined, undefined, `Cleared ${removed} demonstration sample records`)
+  persist()
+  emit()
+}
+
+export function restoreFPOsBackup(): boolean {
+  requireAdminAuth("restoreFPOsBackup")
+  try {
+    const raw = localStorage.getItem("cg-admin-fpos-backup-v1")
+    if (raw) {
+      const parsed = JSON.parse(raw) as FPORecord[]
+      state = { ...state, fpos: migrateFPOs(parsed) }
+      addAuditLog("SETTINGS_CHANGE", "FPO", undefined, undefined, `Restored ${state.fpos.length} records from backup`)
+      persist()
+      emit()
+      return true
+    }
+  } catch (err) {
+    console.error("Failed to restore backup:", err)
+  }
+  return false
 }
 
 // ── Reset data ──────────────────────────────────────────────────────

@@ -287,8 +287,20 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
             <span>MCA & State Agriculture Registry</span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            {marker.isSample !== undefined && (
+              <span
+                className="registry-card__badge"
+                style={{
+                  backgroundColor: marker.isSample ? "#fef3c7" : "#dcfce7",
+                  color: marker.isSample ? "#92400e" : "#166534",
+                  border: `1px solid ${marker.isSample ? "#fde68a" : "#86efac"}`,
+                }}
+              >
+                {marker.isSample ? "🧪 Sample Data" : "🏛️ Official Record"}
+              </span>
+            )}
             {marker.verified && (
-              <span className="registry-card__badge">✓ Official Record</span>
+              <span className="registry-card__badge">✓ Verified</span>
             )}
             <button
               type="button"
@@ -396,6 +408,52 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
             <DetailRow label="District Name" value={districtName} />
             <DetailRow label={fpoRegAddrLabel} value={fpoRegisteredAddress} />
             <DetailRow label={fpoOfficeAddrLabel} value={fpoOfficeAddress} />
+          </div>
+        </div>
+      )}
+
+      {/* 5. Authoritative 38-Field Details (Facilities, Products & Financials) */}
+      {isFpo && (
+        <div className="registry-card">
+          <div className="registry-card__head">
+            <div className="registry-card__title">
+              <span>🏭</span>
+              <span>Facilities, Commercial Products & Financials</span>
+            </div>
+          </div>
+          <div className="registry-grid">
+            <DetailRow label="Promoting Agency" value={marker.promotingAgency} />
+            {marker.otherPromotingAgency && (
+              <DetailRow label="Other Promoting Agency" value={marker.otherPromotingAgency} />
+            )}
+            <DetailRow label="Name of Fund / Scheme" value={marker.fundName} />
+            <DetailRow label="Resource Institution" value={marker.resourceInstitution} />
+            <DetailRow label="CBBO / POPI Name" value={marker.cbboName} />
+            <DetailRow label="CBBO / POPI Contact" value={marker.cbboContact} isPhone />
+            <DetailRow label="Brand Name" value={marker.brandName} />
+            <DetailRow label="Working Products" value={marker.workingProductName} />
+            <DetailRow label="Available Qty for Sale" value={marker.availableQuantityForSale} />
+            <DetailRow label="Total Produce Qty" value={marker.produceQuantity} />
+            <DetailRow label="Licenses Held" value={marker.licenses} />
+            <DetailRow
+              label="Processing Facility"
+              value={marker.hasProcessingFacility === "Yes" || marker.hasProcessingFacility === true ? "Available" : "No"}
+              isBadge
+              badgeColor={marker.hasProcessingFacility === "Yes" || marker.hasProcessingFacility === true ? "green" : "orange"}
+            />
+            <DetailRow
+              label="Willing for Contract Farming"
+              value={marker.willingForContractFarming === "Yes" || marker.willingForContractFarming === true ? "Yes" : "No"}
+              isBadge
+              badgeColor={marker.willingForContractFarming === "Yes" || marker.willingForContractFarming === true ? "green" : "orange"}
+            />
+            <DetailRow label="Main Target Markets" value={marker.mainMarkets} />
+            <DetailRow label="Annual Turnover FY1" value={marker.turnoverFY1} />
+            <DetailRow label="Annual Turnover FY2" value={marker.turnoverFY2} />
+            <DetailRow label="Annual Turnover FY3" value={marker.turnoverFY3} />
+            <DetailRow label="Net Profit/Loss FY3" value={marker.netProfitLossFY3} />
+            <DetailRow label="Turnover Growth FY2–FY3" value={marker.turnoverGrowthPercent} />
+            <DetailRow label="Remarks" value={marker.remarks} />
           </div>
         </div>
       )}

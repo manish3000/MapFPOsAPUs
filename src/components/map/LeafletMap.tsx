@@ -28,32 +28,43 @@ function buildPopupHtml(m: MarkerItem): string {
   const color = isFpo ? "#15803d" : "#ea580c"
   const bg = isFpo ? "#f0fdf4" : "#fff7ed"
   const typeLabel = isFpo ? "🌾 FPO (Farmer Collective)" : "🏭 APU (Processing Unit)"
+  const isProc = m.hasProcessingFacility === "Yes" || m.hasProcessingFacility === true
+  const isPilot = m.willingForContractFarming === "Yes" || m.willingForContractFarming === true
 
-  return `<div style="padding:12px 14px;min-width:215px;font-family:Inter,sans-serif;">
+  return `<div style="padding:12px 14px;min-width:220px;font-family:Inter,sans-serif;">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;">
       <span style="padding:2px 7px;border-radius:4px;background:${bg};color:${color};font-size:9.5px;font-weight:800;letter-spacing:.4px;">${typeLabel}</span>
-      ${m.verified ? `<span style="padding:2px 6px;border-radius:4px;background:#dcfce7;color:#14532d;font-size:9px;font-weight:700;">✓ Verified</span>` : ""}
+      <div style="display:flex;gap:4px;">
+        ${m.isSample ? `<span style="padding:2px 5px;border-radius:4px;background:#fef3c7;color:#92400e;font-size:8.5px;font-weight:700;">🧪 Sample</span>` : `<span style="padding:2px 5px;border-radius:4px;background:#dcfce7;color:#166534;font-size:8.5px;font-weight:700;">🏛️ Official</span>`}
+        ${m.verified ? `<span style="padding:2px 5px;border-radius:4px;background:#dcfce7;color:#14532d;font-size:8.5px;font-weight:700;">✓ Verified</span>` : ""}
+      </div>
     </div>
     <strong style="font-size:12.5px;font-weight:700;color:#0f172a;line-height:1.3;display:block;margin-bottom:3px;">${m.name}</strong>
-    <span style="font-size:10.5px;color:#64748b;display:block;margin-bottom:6px;">📍 ${m.district}, ${m.state}${m.pincode ? ` · PIN: ${m.pincode}` : ""}</span>
+    ${m.brandName ? `<span style="font-size:10px;font-weight:600;color:#16a34a;display:block;margin-bottom:3px;">🏷️ Brand: ${m.brandName}</span>` : ""}
+    <span style="font-size:10.5px;color:#64748b;display:block;margin-bottom:6px;">📍 ${m.block ? `${m.block}, ` : ""}${m.district}, ${m.state}${m.pincode ? ` · PIN: ${m.pincode}` : ""}</span>
     ${m.cin ? `<div style="font-family:ui-monospace,SFMono-Regular,monospace;font-size:9.5px;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;padding:2px 6px;border-radius:4px;margin-bottom:8px;font-weight:600;">CIN: ${m.cin}</div>` : ""}
     
     <div style="display:flex;gap:4px;margin-bottom:8px;flex-wrap:wrap;">
-      ${m.crops.map((c: string) => `<span style="padding:2px 7px;border-radius:10px;background:#f1f5f9;color:#334155;font-size:9.5px;font-weight:600;">${c}</span>`).join("")}
+      ${(m.crops || []).slice(0, 4).map((c: string) => `<span style="padding:2px 7px;border-radius:10px;background:#f1f5f9;color:#334155;font-size:9.5px;font-weight:600;">${c}</span>`).join("")}
+    </div>
+
+    <div style="display:flex;gap:4px;margin-bottom:8px;flex-wrap:wrap;">
+      ${isProc ? `<span style="padding:2px 6px;border-radius:4px;background:#e0f2fe;color:#0369a1;font-size:9px;font-weight:700;">🏭 Processing Facility</span>` : ""}
+      ${isPilot ? `<span style="padding:2px 6px;border-radius:4px;background:#f3e8ff;color:#7e22ce;font-size:9px;font-weight:700;">🤝 Contract Farming</span>` : ""}
     </div>
 
     <div style="display:flex;align-items:center;justify-content:space-between;padding-top:7px;border-top:1px solid #e2e8f0;font-size:11px;">
-      <span style="color:#64748b;">${isFpo ? "Annual Harvest" : "Processing Capacity"}</span>
-      <strong style="color:#0f172a;font-weight:700;">${isFpo ? (m.production ? `${m.production} MT/yr` : "Active") : (m.capacity ? `${m.capacity} MT/yr` : "Active")}</strong>
+      <span style="color:#64748b;">${isFpo ? (m.availableQuantityForSale ? "Sale Volume" : "Annual Harvest") : "Processing Capacity"}</span>
+      <strong style="color:#0f172a;font-weight:700;">${isFpo ? (m.availableQuantityForSale || (m.production ? `${m.production} MT/yr` : "Active")) : (m.capacity ? `${m.capacity} MT/yr` : "Active")}</strong>
     </div>
 
     <div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px;font-size:11px;">
-      <span style="color:#64748b;">Health Score</span>
-      <strong style="color:${scoreColor(m.score)};font-weight:800;">${m.score} / 100</strong>
+      <span style="color:#64748b;">Turnover FY3</span>
+      <strong style="color:#16a34a;font-weight:800;">${m.turnoverFY3 || m.turnover || "Active"}</strong>
     </div>
 
     <div style="margin-top:8px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:10px;color:#15803d;font-weight:600;">
-      📋 Full MCA & Registry Details in Side Panel →
+      📋 Full 38-Field Registry Details in Side Panel →
     </div>
   </div>`
 }
@@ -130,6 +141,7 @@ interface LeafletMapProps {
   highlightDistrict: string
   highlightState?: string
   osmScope?: "cg" | "india"
+  layers?: Array<{ name: string; active: boolean; available?: boolean }>
   onSelect: (id: number) => void
   onSelectDistrict?: (districtName: string) => void
 }
@@ -143,11 +155,13 @@ export default function LeafletMap({
   highlightDistrict,
   highlightState = "all",
   osmScope = "cg",
+  layers,
   onSelect,
   onSelectDistrict,
 }: LeafletMapProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
+  const tileLayerRef = useRef<L.TileLayer | null>(null)
   const markerLayerRef = useRef<L.LayerGroup | null>(null)
   const routeLayerRef = useRef<L.LayerGroup | null>(null)
   const districtsLayerRef = useRef<L.GeoJSON | null>(null)
@@ -275,7 +289,7 @@ export default function LeafletMap({
     })
 
     // Clean ESRI Canvas World Light Gray base map
-    L.tileLayer(
+    const tileLayer = L.tileLayer(
       "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
       {
         maxZoom: 18,
@@ -283,7 +297,9 @@ export default function LeafletMap({
         attribution:
           '&copy; <a href="https://www.esri.com/">Esri</a>, HERE · Survey of India Sovereign Boundaries',
       },
-    ).addTo(map)
+    )
+    tileLayer.addTo(map)
+    tileLayerRef.current = tileLayer
 
     // Zoom controls bottom-right
     L.control.zoom({ position: "bottomright" }).addTo(map)
@@ -690,6 +706,45 @@ export default function LeafletMap({
       }
     }
   }, [osmScope])
+
+  // ── 7. Dynamic GIS Infrastructure Layer Toggling ──────────────────
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !layers) return
+
+    // 1. OpenStreetMap India Base Map Tile Layer
+    const baseMap = layers.find((l) => l.name.includes("Base Map"))
+    const baseMapActive = (baseMap?.available ?? true) ? (baseMap?.active ?? true) : false
+    if (tileLayerRef.current) {
+      if (baseMapActive && !map.hasLayer(tileLayerRef.current)) {
+        tileLayerRef.current.addTo(map)
+      } else if (!baseMapActive && map.hasLayer(tileLayerRef.current)) {
+        map.removeLayer(tileLayerRef.current)
+      }
+    }
+
+    // 2. State & District Boundaries
+    const boundaries = layers.find((l) => l.name.includes("Boundaries"))
+    const boundariesActive = (boundaries?.available ?? true) ? (boundaries?.active ?? true) : false
+    if (districtsLayerRef.current) {
+      if (boundariesActive && !map.hasLayer(districtsLayerRef.current)) {
+        districtsLayerRef.current.addTo(map)
+      } else if (!boundariesActive && map.hasLayer(districtsLayerRef.current)) {
+        map.removeLayer(districtsLayerRef.current)
+      }
+    }
+
+    // 3. Connecting Road Freight Corridors
+    const corridors = layers.find((l) => l.name.includes("Corridors"))
+    const corridorsActive = (corridors?.available ?? true) ? (corridors?.active ?? true) : false
+    if (routeLayerRef.current) {
+      if (corridorsActive && !map.hasLayer(routeLayerRef.current)) {
+        routeLayerRef.current.addTo(map)
+      } else if (!corridorsActive && map.hasLayer(routeLayerRef.current)) {
+        map.removeLayer(routeLayerRef.current)
+      }
+    }
+  }, [layers])
 
   return (
     <div

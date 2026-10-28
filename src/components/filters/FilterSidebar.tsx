@@ -1,8 +1,9 @@
-import { useState } from "react"
+import { useState, useMemo } from "react"
 import Icon from "../common/Icon"
 import Toggle from "../common/Toggle"
 import type { AppFilters, MarkerItem } from "../../types"
 import { ALL_CROPS, ALL_DISTRICTS, ALL_STATES, CG_DIVISIONS, CG_DIVISION_NAMES } from "../../data/markers"
+import { getBlocksForDistrict, PROMOTING_AGENCIES } from "../../admin/components/geoData"
 
 interface FilterSidebarProps {
   filters: AppFilters
@@ -34,6 +35,11 @@ export default function FilterSidebar({
   setSearchQuery,
 }: FilterSidebarProps) {
   const [showMoreFilters, setShowMoreFilters] = useState(false)
+
+  const availableBlocks = useMemo(() => {
+    if (!filters.district || filters.district === "all") return []
+    return getBlocksForDistrict(filters.district)
+  }, [filters.district])
 
   const toggleCrop = (crop: string) => {
     setFilters((prev) => {
@@ -115,6 +121,36 @@ export default function FilterSidebar({
           </div>
         </div>
 
+        {/* Data Source Filter: Official vs Sample */}
+        <div className="filter-group">
+          <label className="filter-label">Data Registry Source</label>
+          <div className="segmented-control">
+            <button
+              type="button"
+              className={`segmented-btn ${(!filters.dataSource || filters.dataSource === "all") ? "segmented-btn--active" : ""}`}
+              onClick={() => setFilters((f) => ({ ...f, dataSource: "all" }))}
+            >
+              All Data
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${filters.dataSource === "official" ? "segmented-btn--active" : ""}`}
+              onClick={() => setFilters((f) => ({ ...f, dataSource: "official" }))}
+              title="Official Government & Registered Records"
+            >
+              🏛️ Official
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${filters.dataSource === "sample" ? "segmented-btn--active" : ""}`}
+              onClick={() => setFilters((f) => ({ ...f, dataSource: "sample" }))}
+              title="Sample / Demo Records"
+            >
+              🧪 Sample
+            </button>
+          </div>
+        </div>
+
         {/* State Selection */}
         <div className="filter-group">
           <div className="filter-label-row">
@@ -169,7 +205,7 @@ export default function FilterSidebar({
               <button
                 type="button"
                 className="clear-link-sm"
-                onClick={() => setFilters((f) => ({ ...f, district: "all", division: "all" }))}
+                onClick={() => setFilters((f) => ({ ...f, district: "all", block: "all", division: "all" }))}
               >
                 Reset Zoom
               </button>
@@ -179,7 +215,7 @@ export default function FilterSidebar({
             value={filters.district}
             onChange={(e) => {
               const newDistrict = e.target.value
-              setFilters((f) => ({ ...f, district: newDistrict, division: "all" }))
+              setFilters((f) => ({ ...f, district: newDistrict, block: "all", division: "all" }))
             }}
             className="filter-input-select"
           >
@@ -251,6 +287,36 @@ export default function FilterSidebar({
             )}
           </select>
         </div>
+
+        {/* Block Selector (cascading when district selected) */}
+        {availableBlocks.length > 0 && (
+          <div className="filter-group">
+            <div className="filter-label-row">
+              <label className="filter-label">Block ({availableBlocks.length})</label>
+              {filters.block && filters.block !== "all" && (
+                <button
+                  type="button"
+                  className="clear-link-sm"
+                  onClick={() => setFilters((f) => ({ ...f, block: "all" }))}
+                >
+                  All Blocks
+                </button>
+              )}
+            </div>
+            <select
+              value={filters.block || "all"}
+              onChange={(e) => setFilters((f) => ({ ...f, block: e.target.value }))}
+              className="filter-input-select"
+            >
+              <option value="all">All Blocks in {filters.district}</option>
+              {availableBlocks.map((b) => (
+                <option key={b} value={b}>
+                  📍 {b}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         {/* Multi-Select Crops */}
         <div className="filter-group">
@@ -352,7 +418,7 @@ export default function FilterSidebar({
         >
           <Icon name={showMoreFilters ? "minus" : "plus"} size={14} />
           <span>{showMoreFilters ? "Hide extra filters" : "More filters"}</span>
-          <em>Lifecycle & Availability</em>
+          <em>Facility, Contract, Agency & Lifecycle</em>
         </button>
 
         {showMoreFilters && (
@@ -384,6 +450,51 @@ export default function FilterSidebar({
                 <option value="Seasonal">Seasonal Supply</option>
                 <option value="Pre-season">Pre-season Booking</option>
                 <option value="At capacity">At Capacity</option>
+              </select>
+            </div>
+
+            {/* Processing Facility */}
+            <div className="filter-group">
+              <label className="filter-label">Processing Facility</label>
+              <select
+                value={filters.processingFacility || "all"}
+                onChange={(e) => setFilters((f) => ({ ...f, processingFacility: e.target.value as any }))}
+                className="filter-input-select"
+              >
+                <option value="all">All (Facility Any)</option>
+                <option value="yes">🏭 Has Processing Facility (Yes)</option>
+                <option value="no">❌ No Processing Facility (No)</option>
+              </select>
+            </div>
+
+            {/* Pilot / Contract Farming */}
+            <div className="filter-group">
+              <label className="filter-label">Pilot / Contract Farming</label>
+              <select
+                value={filters.willingContractFarming || "all"}
+                onChange={(e) => setFilters((f) => ({ ...f, willingContractFarming: e.target.value as any }))}
+                className="filter-input-select"
+              >
+                <option value="all">All (Willingness Any)</option>
+                <option value="yes">🤝 Willing for Pilot / Contract (Yes)</option>
+                <option value="no">⛔ Not Willing (No)</option>
+              </select>
+            </div>
+
+            {/* Promoting Agency */}
+            <div className="filter-group">
+              <label className="filter-label">Promoting Agency</label>
+              <select
+                value={filters.promotingAgency || "all"}
+                onChange={(e) => setFilters((f) => ({ ...f, promotingAgency: e.target.value }))}
+                className="filter-input-select"
+              >
+                <option value="all">All Promoting Agencies</option>
+                {PROMOTING_AGENCIES.map((agency) => (
+                  <option key={agency} value={agency}>
+                    {agency}
+                  </option>
+                ))}
               </select>
             </div>
           </div>

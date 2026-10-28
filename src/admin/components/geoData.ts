@@ -194,13 +194,100 @@ export const COMMON_APU_PRODUCTS = [
 export const FPO_LEGAL_FORMS = [
   "Farmer Producer Company",
   "Cooperative Society",
+  "Registered Company",
   "Self Help Group Federation",
   "Mutually Aided Cooperative Society (MACS)",
   "Producer Organization",
   "Society Registered under Societies Act",
-  "Public Charitable Trust",
   "Other",
 ]
+
+export const PROMOTING_AGENCIES = [
+  "NABARD",
+  "SFAC",
+  "NCDC",
+  "CG Agriculture Dept",
+  "NAFED",
+  "NRLM (Bihan)",
+  "TRIFED",
+  "Other",
+]
+
+export const NAME_OF_FUNDS = [
+  "Central Sector Scheme (CSS 10,000 FPOs)",
+  "PODF (Producer Organization Development Fund)",
+  "PRODUCE Fund",
+  "CSISAC Scheme",
+  "PM-FME Scheme",
+  "RKVY-RAFTAAR",
+  "State Agri Development Fund",
+  "Other",
+]
+
+export const COMMON_LICENSES = [
+  "Fertilizer License",
+  "Seed License",
+  "Pesticide License",
+  "FSSAI Food License",
+  "GST Registration",
+  "Mandi Trade License",
+  "APEDA Registration",
+  "Custom Hiring Center (CHC)",
+  "None",
+]
+
+// ── Complete Development Blocks for all 33 Districts of Chhattisgarh ──
+export const CG_DISTRICT_BLOCKS: Record<string, string[]> = {
+  Balod: ["Balod", "Dondi", "Dondi Luhara", "Gunderdehi", "Gurur"],
+  "Baloda Bazar-Bhatapara": ["Baloda Bazar", "Bhatapara", "Bilaigarh", "Kasdol", "Palari", "Simga"],
+  "Balrampur-Ramanujganj": ["Balrampur", "Rajpur", "Ramanujganj", "Samri", "Shankargarh", "Wadrafnagar", "Kusmi"],
+  Bastar: ["Bakawand", "Bastar", "Bastanar", "Darbha", "Jagdalpur", "Lohandiguda", "Tokapal"],
+  Bemetara: ["Bemetara", "Berla", "Nawagarh", "Saja"],
+  Bijapur: ["Bhairamgarh", "Bhopalpatnam", "Bijapur", "Usur"],
+  Bilaspur: ["Bilha", "Masturi", "Kota", "Takhatpur"],
+  "Dantewada (Dakshin Bastar)": ["Dantewada", "Gidam", "Katekalyan", "Kuwakonda"],
+  Dhamtari: ["Dhamtari", "Kurud", "Magarlod", "Nagri"],
+  Durg: ["Durg", "Dhamdha", "Patan"],
+  Gariaband: ["Chhura", "Deobhog", "Fingeshwar", "Gariaband", "Mainpur"],
+  "Gaurella-Pendra-Marwahi": ["Gaurella", "Pendra", "Marwahi"],
+  "Janjgir-Champa": ["Akaltara", "Baloda", "Bamhnidih", "Champa", "Janjgir", "Nawagarh"],
+  Jashpur: ["Bagicha", "Duldula", "Farsabahar", "Jashpur", "Kunkuri", "Kansabel", "Manora", "Pathalgaon"],
+  "Kabirdham (Kawardha)": ["Bodla", "Kawardha", "Pandariya", "Sahaspur Lohara"],
+  "Kanker (Uttar Bastar)": ["Antagarh", "Bhanupratappur", "Charama", "Durgukondal", "Kanker", "Koyalibeda", "Narharpur"],
+  "Khairagarh-Chhuikhadan-Gandai": ["Chhuikhadan", "Gandai", "Khairagarh"],
+  Kondagaon: ["Baderajpur", "Keshkal", "Kondagaon", "Makdi", "Pharasgaon"],
+  Korba: ["Kartala", "Katghora", "Korba", "Pali", "Podi Uparora"],
+  Koriya: ["Baikunthpur", "Sonhat"],
+  Mahasamund: ["Bagbahara", "Basna", "Mahasamund", "Pithora", "Saraipali"],
+  "Manendragarh-Chirmiri-Bharatpur (MCB)": ["Bharatpur", "Chirmiri", "Khadgawan", "Manendragarh"],
+  "Mohla-Manpur-Ambagarh Chowki": ["Ambagarh Chowki", "Manpur", "Mohla"],
+  Mungeli: ["Lormi", "Mungeli", "Pathariya"],
+  Narayanpur: ["Narayanpur", "Orchha"],
+  Raigarh: ["Dharamjaigarh", "Gharghoda", "Kharsia", "Lailunga", "Pussore", "Raigarh", "Tamnar"],
+  "Raipur (State Capital)": ["Arang", "Abhanpur", "Dharsiwa", "Tilda-Neora"],
+  Raipur: ["Arang", "Abhanpur", "Dharsiwa", "Tilda-Neora"],
+  Rajnandgaon: ["Chhuria", "Dongargaon", "Dongargarh", "Rajnandgaon"],
+  Sakti: ["Dabhra", "Jaijaipur", "Malkharoda", "Sakti"],
+  "Sarangarh-Bilaigarh": ["Baramkela", "Bilaigarh", "Sarangarh"],
+  Sukma: ["Chhindgarh", "Konta", "Sukma"],
+  Surajpur: ["Bhaiyathan", "Odagi", "Pratappur", "Premnagar", "Ramanujnagar", "Surajpur"],
+  Surguja: ["Ambikapur", "Batauli", "Lakhanpur", "Lundra", "Mainpat", "Sitapur", "Udaipur"],
+}
+
+export function getBlocksForDistrict(districtName?: string): string[] {
+  if (!districtName) return []
+  const clean = districtName.trim()
+  if (CG_DISTRICT_BLOCKS[clean]) return CG_DISTRICT_BLOCKS[clean]
+
+  // Fuzzy match
+  const lower = clean.toLowerCase()
+  for (const [dist, blocks] of Object.entries(CG_DISTRICT_BLOCKS)) {
+    if (dist.toLowerCase() === lower || lower.includes(dist.toLowerCase()) || dist.toLowerCase().includes(lower)) {
+      return blocks
+    }
+  }
+  return []
+}
 
 export const RESOURCE_INSTITUTIONS = [
   "NABARD",

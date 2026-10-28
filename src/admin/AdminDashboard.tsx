@@ -8,6 +8,7 @@ import { useAdminStore } from "./adminStore"
 import { useAuthStore, logout, hasPermission } from "./authStore"
 import { ROLE_LABELS } from "./authTypes"
 import FPOManagement from "./tabs/FPOManagement"
+import FPOAnalytics from "./tabs/FPOAnalytics"
 import APUManagement from "./tabs/APUManagement"
 import UserManagement from "./tabs/UserManagement"
 import BulkUpload from "./tabs/BulkUpload"
@@ -27,7 +28,8 @@ interface TabConfig {
 }
 
 const ALL_TABS: TabConfig[] = [
-  { key: "fpos", label: "FPOs", icon: "🌿" },
+  { key: "analytics", label: "Analytics & KPIs", icon: "📊" },
+  { key: "fpos", label: "FPOs (38-Col)", icon: "🌿" },
   { key: "apus", label: "APUs", icon: "🏭" },
   { key: "users", label: "Users", icon: "👥", permissionKey: "canManageUsers" },
   { key: "bulk-upload", label: "Bulk Upload", icon: "📤", permissionKey: "canBulkUpload" },
@@ -68,6 +70,8 @@ export default function AdminDashboard({ onClose }: AdminDashboardProps) {
 
   const renderTab = useCallback(() => {
     switch (activeTab) {
+      case "analytics":
+        return <FPOAnalytics />
       case "fpos":
         return <FPOManagement />
       case "apus":

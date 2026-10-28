@@ -1,46 +1,69 @@
 // ── Bulk Upload Tab ─────────────────────────────────────────────────
-// Multi-step CSV upload with column mapping, validation, duplicate detection,
-// error preview, inline editing, and confirmed import.
+// Multi-step CSV/Excel upload with 38-column bilingual mapping, validation,
+// duplicate detection, error preview, import strategy, error report export,
+// and confirmed database import.
 
 import { useState, useRef, useMemo } from "react"
 import { useAdminStore, bulkImportFPOs, bulkImportAPUs } from "../adminStore"
 import {
-  parseCSV,
+  parseFile,
   autoMapColumns,
   processUploadData,
   rowsToFPORecords,
   rowsToAPURecords,
   downloadCSV,
-  getFPOTemplate,
+  getBilingualFPOTemplate,
   getAPUTemplate,
+  exportErrorReport,
 } from "../csvParser"
 import type { BulkUploadRow, ColumnMapping } from "../adminTypes"
 
-type UploadStep = "upload" | "mapping" | "preview" | "done"
+type UploadStep = "upload" | "mapping" | "preview" | "confirm" | "done"
 
 const FPO_FIELDS = [
-  { key: "", label: "— Skip —" },
-  { key: "fpoName", label: "FPO Name *" },
-  { key: "stateName", label: "State Name *" },
-  { key: "district", label: "District *" },
-  { key: "programmeName", label: "Programme Name" },
-  { key: "resourceInstitution", label: "Resource Institution" },
-  { key: "legalForm", label: "Legal Form" },
-  { key: "registrationNumber", label: "Registration Number" },
-  { key: "registrationDate", label: "Registration Date" },
-  { key: "fpoAddress", label: "FPO Address" },
-  { key: "contactDetails", label: "Contact Details" },
-  { key: "majorCrops", label: "Major Crops" },
-  { key: "latitude", label: "Latitude" },
-  { key: "longitude", label: "Longitude" },
-  { key: "members", label: "Members" },
-  { key: "healthScore", label: "Health Score" },
-  { key: "officer", label: "Officer" },
-  { key: "phone", label: "Phone" },
+  { key: "", label: "— Skip Column —" },
+  { key: "sNo", label: "1. S No. (क्र.सं.)" },
+  { key: "district", label: "2. District (ज़िला) *" },
+  { key: "block", label: "3. Block (विकासखंड)" },
+  { key: "village", label: "4. Village (ग्राम)" },
+  { key: "fpoName", label: "5. FPO Name (कृषक उत्पादक संगठन का नाम) *" },
+  { key: "legalForm", label: "6. Legal Form of FPO (विधिक स्वरूप)" },
+  { key: "registrationNumber", label: "7. Registration No. / CIN (पंजीयन/CIN क्रमांक)" },
+  { key: "registrationDate", label: "8. Registration Date (पंजीयन दिनांक)" },
+  { key: "fpoAddress", label: "9. Address of FPO with PIN (स्थायी पता)" },
+  { key: "promotingAgency", label: "10. Promoting Agency (प्रवर्तक एजेंसी)" },
+  { key: "otherPromotingAgency", label: "11. If Others Promoting Agency, Specify Name" },
+  { key: "fundName", label: "12. Name of Fund (निधि/फंड का नाम)" },
+  { key: "resourceInstitution", label: "13. Name of Resource Institution (संसाधन संस्थान)" },
+  { key: "cbboName", label: "14. Name of CBBO/POPI (का नाम)" },
+  { key: "cbboContact", label: "15. CBBO/POPI Contact No." },
+  { key: "emailId", label: "16. Email ID (ई-मेल आईडी)" },
+  { key: "ceoName", label: "17. CEO Name (मुख्य कार्यपालन अधिकारी का नाम)" },
+  { key: "ceoContact", label: "18. CEO Contact No." },
+  { key: "alternativeContact", label: "19. Alternative Contact No." },
+  { key: "members", label: "20. No. of Members (कुल सदस्यों की संख्या)" },
+  { key: "womenMembers", label: "21. Women Members (महिला सदस्यों की संख्या)" },
+  { key: "licenses", label: "22. Licenses (लाइसेंस विवरण)" },
+  { key: "cropName", label: "23. Crop Name (फसल का नाम)" },
+  { key: "availableQuantityForSale", label: "24. Available Quantity for Sale (विक्रय योग्य मात्रा)" },
+  { key: "brandName", label: "25. Brand Name (ब्रांड का नाम)" },
+  { key: "workingProductName", label: "26. Working Product Name (कार्यरत उत्पाद)" },
+  { key: "produceQuantity", label: "27. Produce Quantity (उत्पादित मात्रा)" },
+  { key: "latitude", label: "28. GPS Latitude (अक्षांश)" },
+  { key: "longitude", label: "29. GPS Longitude (देशांतर)" },
+  { key: "hasProcessingFacility", label: "30. Processing Facility (Y/N)" },
+  { key: "willingForContractFarming", label: "31. Willing for Pilot / Contract Farming (Y/N)" },
+  { key: "mainMarkets", label: "32. Main Markets (प्रमुख बाज़ार)" },
+  { key: "turnoverFY1", label: "33. Annual Turnover FY1 (₹)" },
+  { key: "turnoverFY2", label: "34. Annual Turnover FY2 (₹)" },
+  { key: "turnoverFY3", label: "35. Annual Turnover FY3 (₹)" },
+  { key: "netProfitLossFY3", label: "36. Net Profit/Loss FY3 (₹)" },
+  { key: "turnoverGrowthPercent", label: "37. Turnover Growth FY2–FY3 (%)" },
+  { key: "remarks", label: "38. Remarks (टिप्पणी)" },
 ]
 
 const APU_FIELDS = [
-  { key: "", label: "— Skip —" },
+  { key: "", label: "— Skip Column —" },
   { key: "apuName", label: "APU Name *" },
   { key: "state", label: "State *" },
   { key: "district", label: "District *" },
@@ -65,38 +88,47 @@ export default function BulkUpload() {
   const [step, setStep] = useState<UploadStep>("upload")
   const [uploadType, setUploadType] = useState<"fpo" | "apu">("fpo")
   const [fileName, setFileName] = useState("")
+  const [isProcessingFile, setIsProcessingFile] = useState(false)
   const [headers, setHeaders] = useState<string[]>([])
   const [rawRows, setRawRows] = useState<string[][]>([])
   const [columnMappings, setColumnMappings] = useState<ColumnMapping[]>([])
   const [previewRows, setPreviewRows] = useState<BulkUploadRow[]>([])
-  const [importCount, setImportCount] = useState(0)
+  const [importStrategy, setImportStrategy] = useState<"insert_all" | "update_existing" | "skip_duplicates">(
+    "update_existing"
+  )
+  const [importResult, setImportResult] = useState<{ inserted: number; updated: number; skipped: number }>({
+    inserted: 0,
+    updated: 0,
+    skipped: 0,
+  })
   const [previewFilter, setPreviewFilter] = useState<"all" | "errors" | "duplicates" | "valid">("all")
 
-  // ── Step 1: File Upload ───────────────────────────────────────────
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // ── Step 1: File Upload (CSV & Excel) ─────────────────────────────
+  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
 
     setFileName(file.name)
-    const reader = new FileReader()
-    reader.onload = (ev) => {
-      const text = ev.target?.result as string
-      const { headers: h, rows } = parseCSV(text)
+    setIsProcessingFile(true)
+    try {
+      const { headers: h, rows } = await parseFile(file)
       setHeaders(h)
       setRawRows(rows)
       const mappings = autoMapColumns(h, uploadType)
       setColumnMappings(mappings)
       setStep("mapping")
+    } catch (err) {
+      console.error("Failed to parse file:", err)
+      alert("Could not parse file. Please verify it is a valid CSV or Excel (.xlsx) file.")
+    } finally {
+      setIsProcessingFile(false)
     }
-    reader.readAsText(file)
   }
 
   // ── Step 2: Column Mapping ────────────────────────────────────────
   const handleMappingChange = (index: number, targetField: string) => {
     setColumnMappings((prev) =>
-      prev.map((cm, i) =>
-        i === index ? { ...cm, targetField, matched: targetField !== "" } : cm
-      )
+      prev.map((cm, i) => (i === index ? { ...cm, targetField, matched: targetField !== "" } : cm))
     )
   }
 
@@ -109,7 +141,7 @@ export default function BulkUpload() {
   const mappedCount = columnMappings.filter((c) => c.matched).length
   const fields = uploadType === "fpo" ? FPO_FIELDS : APU_FIELDS
 
-  // ── Step 3: Preview & Edit ────────────────────────────────────────
+  // ── Step 3: Preview & Filter ──────────────────────────────────────
   const filteredPreview = useMemo(() => {
     switch (previewFilter) {
       case "errors":
@@ -117,9 +149,7 @@ export default function BulkUpload() {
       case "duplicates":
         return previewRows.filter((r) => r.isDuplicate)
       case "valid":
-        return previewRows.filter(
-          (r) => !r.isDuplicate && !r.errors.some((e) => e.severity === "error")
-        )
+        return previewRows.filter((r) => !r.isDuplicate && !r.errors.some((e) => e.severity === "error"))
       default:
         return previewRows
     }
@@ -127,17 +157,11 @@ export default function BulkUpload() {
 
   const errorCount = previewRows.filter((r) => r.errors.some((e) => e.severity === "error")).length
   const dupeCount = previewRows.filter((r) => r.isDuplicate).length
-  const validCount = previewRows.filter(
-    (r) => !r.isDuplicate && !r.errors.some((e) => e.severity === "error")
-  ).length
+  const validCount = previewRows.filter((r) => !r.isDuplicate && !r.errors.some((e) => e.severity === "error")).length
   const selectedCount = previewRows.filter((r) => r.selected).length
 
   const handleToggleRow = (rowIndex: number) => {
-    setPreviewRows((prev) =>
-      prev.map((r) =>
-        r.rowIndex === rowIndex ? { ...r, selected: !r.selected } : r
-      )
-    )
+    setPreviewRows((prev) => prev.map((r) => (r.rowIndex === rowIndex ? { ...r, selected: !r.selected } : r)))
   }
 
   const handleToggleAll = (selected: boolean) => {
@@ -151,25 +175,27 @@ export default function BulkUpload() {
 
   const handleEditCell = (rowIndex: number, field: string, value: string) => {
     setPreviewRows((prev) =>
-      prev.map((r) =>
-        r.rowIndex === rowIndex
-          ? { ...r, data: { ...r.data, [field]: value } }
-          : r
-      )
+      prev.map((r) => (r.rowIndex === rowIndex ? { ...r, data: { ...r.data, [field]: value } } : r))
     )
   }
 
-  const handleImport = () => {
-    const selected = previewRows.filter((r) => r.selected)
-    let count = 0
+  // Download Error Report CSV
+  const handleDownloadErrorReport = () => {
+    const errorCsv = exportErrorReport(previewRows)
+    downloadCSV(errorCsv, `upload-errors-${new Date().toISOString().slice(0, 10)}.csv`)
+  }
+
+  // ── Step 4: Execute Confirmed Import ──────────────────────────────
+  const handleExecuteImport = () => {
     if (uploadType === "fpo") {
       const records = rowsToFPORecords(previewRows)
-      count = bulkImportFPOs(records)
+      const res = bulkImportFPOs(records, importStrategy)
+      setImportResult(res)
     } else {
       const records = rowsToAPURecords(previewRows)
-      count = bulkImportAPUs(records)
+      const count = bulkImportAPUs(records)
+      setImportResult({ inserted: count, updated: 0, skipped: 0 })
     }
-    setImportCount(count)
     setStep("done")
   }
 
@@ -180,40 +206,44 @@ export default function BulkUpload() {
     setRawRows([])
     setColumnMappings([])
     setPreviewRows([])
-    setImportCount(0)
+    setImportResult({ inserted: 0, updated: 0, skipped: 0 })
     if (fileRef.current) fileRef.current.value = ""
   }
 
   const handleDownloadTemplate = () => {
-    const csv = uploadType === "fpo" ? getFPOTemplate() : getAPUTemplate()
-    downloadCSV(csv, `${uploadType}-template.csv`)
+    const csv = uploadType === "fpo" ? getBilingualFPOTemplate() : getAPUTemplate()
+    downloadCSV(csv, `${uploadType}-38col-template.csv`)
   }
 
   // ── Render ────────────────────────────────────────────────────────
   return (
     <div className="admin-tab-content">
-      {/* Progress Steps */}
+      {/* Progress Steps Indicator */}
       <div className="upload-steps">
-        {["upload", "mapping", "preview", "done"].map((s, i) => (
+        {["upload", "mapping", "preview", "confirm", "done"].map((s, i) => (
           <div
             key={s}
-            className={`upload-step ${
-              step === s ? "upload-step--active" : ""
-            } ${
-              ["upload", "mapping", "preview", "done"].indexOf(step) > i
-                ? "upload-step--done"
-                : ""
+            className={`upload-step ${step === s ? "upload-step--active" : ""} ${
+              ["upload", "mapping", "preview", "confirm", "done"].indexOf(step) > i ? "upload-step--done" : ""
             }`}
           >
             <span className="upload-step__num">{i + 1}</span>
             <span className="upload-step__label">
-              {s === "upload" ? "Upload File" : s === "mapping" ? "Map Columns" : s === "preview" ? "Preview & Validate" : "Done"}
+              {s === "upload"
+                ? "1. Upload File"
+                : s === "mapping"
+                ? "2. 38-Col Mapping"
+                : s === "preview"
+                ? "3. Preview & Validation"
+                : s === "confirm"
+                ? "4. Safe Confirmation"
+                : "5. Complete"}
             </span>
           </div>
         ))}
       </div>
 
-      {/* ── Step 1: Upload ───────────────────────────────────────── */}
+      {/* ── Step 1: Upload (CSV & Excel) ─────────────────────────── */}
       {step === "upload" && (
         <div className="upload-zone-wrapper">
           <div className="upload-type-toggle">
@@ -221,7 +251,7 @@ export default function BulkUpload() {
               className={`upload-type-btn ${uploadType === "fpo" ? "upload-type-btn--active" : ""}`}
               onClick={() => setUploadType("fpo")}
             >
-              🌿 FPO Records
+              🌿 FPO 38-Column Registry
             </button>
             <button
               className={`upload-type-btn ${uploadType === "apu" ? "upload-type-btn--active" : ""}`}
@@ -247,8 +277,11 @@ export default function BulkUpload() {
             }}
           >
             <div className="upload-zone__icon">📄</div>
-            <h3>Drop CSV/Excel file here or click to browse</h3>
-            <p>Supports .csv files with header row. Max 5,000 rows.</p>
+            <h3>Drop CSV or Excel (.xlsx / .xls) file here or click to browse</h3>
+            <p>
+              Directly supports the new <strong>38-column bilingual CSV / Excel file</strong> with Hindi headers & title row.
+            </p>
+            {isProcessingFile && <p style={{ color: "var(--primary)", fontWeight: 600 }}>Reading file contents...</p>}
             <input
               ref={fileRef}
               type="file"
@@ -259,9 +292,9 @@ export default function BulkUpload() {
           </div>
 
           <div className="upload-template-bar">
-            <span>Need a template?</span>
+            <span>Need the official 38-column bilingual schema template?</span>
             <button className="admin-btn admin-btn--secondary" onClick={handleDownloadTemplate}>
-              📥 Download {uploadType.toUpperCase()} Template CSV
+              📥 Download 38-Column Bilingual Template CSV
             </button>
           </div>
         </div>
@@ -273,7 +306,7 @@ export default function BulkUpload() {
           <div className="mapping-header">
             <h3>📋 Map Columns — {fileName}</h3>
             <p>
-              {rawRows.length} data rows detected · {mappedCount} of {headers.length} columns mapped
+              {rawRows.length} data rows detected · {mappedCount} of {headers.length} columns auto-mapped to 38-field schema
             </p>
           </div>
 
@@ -281,11 +314,9 @@ export default function BulkUpload() {
             {columnMappings.map((cm, i) => (
               <div key={i} className={`mapping-row ${cm.matched ? "mapping-row--matched" : ""}`}>
                 <div className="mapping-source">
-                  <span className="mapping-source__label">CSV Column:</span>
+                  <span className="mapping-source__label">File Column:</span>
                   <strong>{cm.sourceColumn}</strong>
-                  <small className="mapping-source__preview">
-                    Preview: {rawRows[0]?.[i] || "—"}
-                  </small>
+                  <small className="mapping-source__preview">Preview: {rawRows[0]?.[i] || "—"}</small>
                 </div>
                 <span className="mapping-arrow">→</span>
                 <select
@@ -311,7 +342,7 @@ export default function BulkUpload() {
               ← Back
             </button>
             <button className="admin-btn admin-btn--primary" onClick={handleProceedToPreview}>
-              Preview Data →
+              Preview & Validate Data ({rawRows.length} rows) →
             </button>
           </div>
         </div>
@@ -323,20 +354,84 @@ export default function BulkUpload() {
           <div className="preview-summary">
             <div className="preview-stat preview-stat--valid">
               <strong>{validCount}</strong>
-              <span>Valid</span>
+              <span>Valid Rows</span>
             </div>
             <div className="preview-stat preview-stat--error">
               <strong>{errorCount}</strong>
-              <span>Errors</span>
+              <span>Validation Errors</span>
             </div>
             <div className="preview-stat preview-stat--dupe">
               <strong>{dupeCount}</strong>
-              <span>Duplicates</span>
+              <span>Duplicate Candidates</span>
             </div>
             <div className="preview-stat preview-stat--selected">
               <strong>{selectedCount}</strong>
-              <span>Selected</span>
+              <span>Selected for Import</span>
             </div>
+          </div>
+
+          {/* Import Strategy Selector */}
+          <div
+            style={{
+              padding: "12px 16px",
+              background: "#f8fafc",
+              border: "1px solid #e2e8f0",
+              borderRadius: 8,
+              marginBottom: 12,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 12,
+            }}
+          >
+            <div>
+              <strong style={{ fontSize: 13 }}>Import & Duplicate Resolution Strategy:</strong>
+              <div style={{ display: "flex", gap: 16, marginTop: 6 }}>
+                <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, cursor: "pointer" }}>
+                  <input
+                    type="radio"
+                    name="strategy"
+                    value="update_existing"
+                    checked={importStrategy === "update_existing"}
+                    onChange={() => setImportStrategy("update_existing")}
+                  />
+                  <span>Update matching existing records (Recommended)</span>
+                </label>
+
+                <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, cursor: "pointer" }}>
+                  <input
+                    type="radio"
+                    name="strategy"
+                    value="skip_duplicates"
+                    checked={importStrategy === "skip_duplicates"}
+                    onChange={() => setImportStrategy("skip_duplicates")}
+                  />
+                  <span>Skip duplicate records</span>
+                </label>
+
+                <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, cursor: "pointer" }}>
+                  <input
+                    type="radio"
+                    name="strategy"
+                    value="insert_all"
+                    checked={importStrategy === "insert_all"}
+                    onChange={() => setImportStrategy("insert_all")}
+                  />
+                  <span>Insert all as new records</span>
+                </label>
+              </div>
+            </div>
+
+            {errorCount > 0 && (
+              <button
+                type="button"
+                className="admin-btn admin-btn--secondary admin-btn--sm"
+                onClick={handleDownloadErrorReport}
+              >
+                📥 Download Error Report (CSV)
+              </button>
+            )}
           </div>
 
           <div className="preview-filters">
@@ -368,14 +463,14 @@ export default function BulkUpload() {
             <label className="preview-select-all">
               <input
                 type="checkbox"
-                checked={selectedCount === validCount && validCount > 0}
+                checked={selectedCount === previewRows.length && previewRows.length > 0}
                 onChange={(e) => handleToggleAll(e.target.checked)}
               />
-              Select all valid
+              Select all
             </label>
           </div>
 
-          <div className="admin-table-wrap" style={{ maxHeight: 400 }}>
+          <div className="admin-table-wrap" style={{ maxHeight: 380 }}>
             <table className="admin-table admin-table--compact">
               <thead>
                 <tr>
@@ -386,7 +481,7 @@ export default function BulkUpload() {
                     .map((cm) => (
                       <th key={cm.targetField}>{cm.targetField}</th>
                     ))}
-                  <th>Status</th>
+                  <th>Validation Status</th>
                 </tr>
               </thead>
               <tbody>
@@ -420,9 +515,7 @@ export default function BulkUpload() {
                             <input
                               className="preview-cell-input"
                               value={row.data[cm.targetField] || ""}
-                              onChange={(e) =>
-                                handleEditCell(row.rowIndex, cm.targetField, e.target.value)
-                              }
+                              onChange={(e) => handleEditCell(row.rowIndex, cm.targetField, e.target.value)}
                               title={
                                 row.errors
                                   .filter((e) => e.field === cm.targetField)
@@ -436,7 +529,7 @@ export default function BulkUpload() {
                     <td>
                       {row.isDuplicate && (
                         <span className="preview-badge preview-badge--dupe" title={`Duplicate of: ${row.duplicateOf}`}>
-                          ⊘ Duplicate
+                          ⊘ Duplicate: {row.duplicateOf}
                         </span>
                       )}
                       {row.errors
@@ -472,27 +565,69 @@ export default function BulkUpload() {
             </button>
             <button
               className="admin-btn admin-btn--primary"
-              onClick={handleImport}
+              onClick={() => setStep("confirm")}
               disabled={selectedCount === 0}
             >
-              📥 Import {selectedCount} Records
+              Proceed to Confirmation ({selectedCount} Selected) →
             </button>
           </div>
         </div>
       )}
 
-      {/* ── Step 4: Done ─────────────────────────────────────────── */}
+      {/* ── Step 4: Safe Confirmation ────────────────────────────── */}
+      {step === "confirm" && (
+        <div className="upload-done" style={{ maxWidth: 540 }}>
+          <div className="upload-done__icon" style={{ fontSize: 36 }}>
+            🛡️
+          </div>
+          <h2>Confirm Bulk Import</h2>
+          <p style={{ textAlign: "left", lineHeight: 1.6, fontSize: 13, background: "#f8fafc", padding: 14, borderRadius: 8 }}>
+            • Total records selected: <strong>{selectedCount}</strong>
+            <br />
+            • Strategy:{" "}
+            <strong>
+              {importStrategy === "update_existing"
+                ? "Update matching existing records"
+                : importStrategy === "skip_duplicates"
+                ? "Skip duplicate records"
+                : "Insert all as new records"}
+            </strong>
+            <br />
+            • Existing sample demonstration records will <strong>remain preserved</strong> and marked as sample data.
+            <br />
+            • Newly imported records will be classified as <strong>official imported records</strong>.
+          </p>
+
+          <div style={{ display: "flex", gap: 12, justifyContent: "center", marginTop: 20 }}>
+            <button className="admin-btn admin-btn--ghost" onClick={() => setStep("preview")}>
+              ← Back to Preview
+            </button>
+            <button className="admin-btn admin-btn--primary" onClick={handleExecuteImport}>
+              ✓ Confirm & Execute Import
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ── Step 5: Done ─────────────────────────────────────────── */}
       {step === "done" && (
         <div className="upload-done">
           <div className="upload-done__icon">✅</div>
-          <h2>Import Complete!</h2>
+          <h2>Import Successful!</h2>
           <p>
-            Successfully imported <strong>{importCount}</strong> {uploadType.toUpperCase()} records.
-            They are now live on the public dashboard and map.
+            The database has been updated with the 38-column official schema:
+            <br />
+            <strong>{importResult.inserted}</strong> records inserted as new official records.
+            <br />
+            <strong>{importResult.updated}</strong> existing records updated.
+            <br />
+            <strong>{importResult.skipped}</strong> duplicates skipped.
           </p>
-          <button className="admin-btn admin-btn--primary" onClick={handleReset}>
-            Upload Another File
-          </button>
+          <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 16 }}>
+            <button className="admin-btn admin-btn--primary" onClick={handleReset}>
+              Upload Another File
+            </button>
+          </div>
         </div>
       )}
     </div>

@@ -2,22 +2,55 @@
 
 export interface FPORecord {
   id: string
-  stateName: string
+  // ── 38 Authoritative CSV Fields ──
+  sNo?: number | string
   district: string
-  programmeName: string
-  resourceInstitution: string
+  block: string
+  village: string
   fpoName: string
   legalForm: string
   registrationNumber: string
   registrationDate: string
   fpoAddress: string
+  promotingAgency: string
+  otherPromotingAgency?: string
+  fundName?: string
+  resourceInstitution: string
+  cbboName?: string
+  cbboContact?: string
+  emailId?: string
+  ceoName?: string
+  ceoContact?: string
+  alternativeContact?: string
+  members?: number
+  womenMembers?: number
+  licenses?: string
+  cropName?: string
+  availableQuantityForSale?: string
+  brandName?: string
+  workingProductName?: string
+  produceQuantity?: string
+  latitude: number
+  longitude: number
+  hasProcessingFacility: "Yes" | "No" | boolean
+  willingForContractFarming: "Yes" | "No" | boolean
+  mainMarkets?: string
+  turnoverFY1?: string | number
+  turnoverFY2?: string | number
+  turnoverFY3?: string | number
+  netProfitLossFY3?: string | number
+  turnoverGrowthPercent?: string | number
+  remarks?: string
+
+  // ── System Metadata & Sample/Actual Segregation ──
+  isSample?: boolean
+  recordSource?: "official" | "sample" | "imported" | "manual"
+  stateName: string
+  programmeName: string
   pincode?: string
   contactDetails: string
   majorCrops: string[]
-  latitude: number
-  longitude: number
   verified: boolean
-  members?: number
   turnover?: string
   healthScore?: number
   lifecycle?: string
@@ -41,14 +74,12 @@ export interface FPORecord {
   paidUpCapital?: string
   roc?: string
   lastYearTurnoverLakhs?: string
-  ceoName?: string
   ceoPhone?: string
   districtName?: string
   contactNumber?: string
   officeAddress?: string
   fpoOfficeAddress?: string
   involvedInInputs?: string | boolean
-  womenMembers?: number
   otherBusinessActivities?: string
   supportingAgencies?: string
   totalLandCoverage?: string
@@ -147,6 +178,7 @@ export interface BulkUploadRow {
   errors: ValidationError[]
   isDuplicate: boolean
   duplicateOf?: string
+  action?: "insert" | "update" | "skip"
   selected: boolean
 }
 
@@ -162,7 +194,7 @@ export interface ColumnMapping {
   matched: boolean
 }
 
-export type AdminTab = "fpos" | "apus" | "users" | "bulk-upload" | "settings" | "audit-logs"
+export type AdminTab = "analytics" | "fpos" | "apus" | "users" | "bulk-upload" | "settings" | "audit-logs"
 
 export type SortDirection = "asc" | "desc"
 
