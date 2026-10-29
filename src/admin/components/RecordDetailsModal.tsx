@@ -3,6 +3,7 @@
 // into official sections matching the 38-column specification.
 
 import type { FPORecord, APURecord } from "../adminTypes"
+import CropIcon from "../../components/common/CropIcon"
 
 interface RecordDetailsModalProps {
   isOpen: boolean
@@ -277,7 +278,8 @@ export default function RecordDetailsModal({
               {record.majorCrops && record.majorCrops.length > 0 ? (
                 record.majorCrops.map((c, i) => (
                   <span key={i} className="admin-detail-tag">
-                    🌾 {c}
+                    <CropIcon crop={c} size={13} />
+                    {c}
                   </span>
                 ))
               ) : null}

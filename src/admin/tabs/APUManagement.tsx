@@ -13,6 +13,8 @@ import {
 } from "../adminStore"
 import { useAuthStore, hasPermission } from "../authStore"
 import { downloadCSV } from "../csvParser"
+import CropIcon from "../../components/common/CropIcon"
+import { resolveMarkerCoordinates, extractPincode } from "../../utils/geolocation"
 import type { APURecord, TableSort } from "../adminTypes"
 import SearchableSelect from "../components/SearchableSelect"
 import MultiSelectWithAdd from "../components/MultiSelectWithAdd"
@@ -312,16 +314,38 @@ export default function APUManagement() {
       errors.apuName = `An APU named "${formData.apuName}" already exists in ${formData.district}.`
     }
 
+    // Auto-resolve Latitude & Longitude if missing, zero, or unpopulated
+    let currentLat = typeof formData.latitude === "number" ? formData.latitude : parseFloat(formData.latitude as any)
+    let currentLng = typeof formData.longitude === "number" ? formData.longitude : parseFloat(formData.longitude as any)
+    const currentPin = formData.pincode?.trim() || extractPincode(formData.address)
+
+    if (!currentLat || !currentLng || isNaN(currentLat) || isNaN(currentLng) || currentLat === 0 || currentLng === 0) {
+      const resolved = resolveMarkerCoordinates({
+        pincode: currentPin || undefined,
+        address: formData.address,
+        district: formData.district,
+        state: formData.state || "Chhattisgarh",
+      })
+      currentLat = resolved.lat
+      currentLng = resolved.lng
+      setFormData((prev) => ({
+        ...prev,
+        latitude: currentLat,
+        longitude: currentLng,
+        pincode: currentPin || prev.pincode,
+      }))
+    }
+
     // Coordinates validation
-    if (formData.latitude === undefined || isNaN(formData.latitude)) {
+    if (currentLat === undefined || isNaN(currentLat)) {
       errors.latitude = "Valid latitude is required."
-    } else if (formData.latitude < -90 || formData.latitude > 90) {
+    } else if (currentLat < -90 || currentLat > 90) {
       errors.latitude = "Latitude must be between -90 and 90."
     }
 
-    if (formData.longitude === undefined || isNaN(formData.longitude)) {
+    if (currentLng === undefined || isNaN(currentLng)) {
       errors.longitude = "Valid longitude is required."
-    } else if (formData.longitude < -180 || formData.longitude > 180) {
+    } else if (currentLng < -180 || currentLng > 180) {
       errors.longitude = "Longitude must be between -180 and 180."
     }
 
@@ -355,6 +379,25 @@ export default function APUManagement() {
       return
     }
 
+    // Ensure accurate Latitude, Longitude and Pincode are strictly resolved and persisted
+    const extractedPin = (formData.pincode && formData.pincode.trim().length === 6)
+      ? formData.pincode.trim()
+      : extractPincode(formData.address) || undefined
+
+    let lat = typeof formData.latitude === "number" ? formData.latitude : parseFloat(formData.latitude as any)
+    let lng = typeof formData.longitude === "number" ? formData.longitude : parseFloat(formData.longitude as any)
+
+    if (!lat || !lng || isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) {
+      const resolved = resolveMarkerCoordinates({
+        pincode: extractedPin,
+        address: formData.address,
+        district: formData.district,
+        state: formData.state || "Chhattisgarh",
+      })
+      lat = resolved.lat
+      lng = resolved.lng
+    }
+
     const finalIndustry =
       formData.industryType === "Other" && customIndustry.trim()
         ? customIndustry.trim()
@@ -367,6 +410,9 @@ export default function APUManagement() {
       processingCapacity: formData.processingCapacity || "1,000 MT/year",
       procurementQuantity: formData.procurementQuantity || "800 MT",
       phone: formData.phone || formData.contactDetails,
+      pincode: extractedPin,
+      latitude: lat,
+      longitude: lng,
     }
 
     if (canViewOwnDistrictOnly && userDistrict) {
@@ -909,7 +955,7 @@ export default function APUManagement() {
                       <div className="admin-crops">
                         {record.majorCrops && record.majorCrops.slice(0, 3).map((c) => (
                           <span key={c} className="admin-crop-tag admin-crop-tag--apu">
-                            {c}
+                            <CropIcon crop={c} size={13} /> {c}
                           </span>
                         ))}
                         {record.majorCrops && record.majorCrops.length > 3 && (

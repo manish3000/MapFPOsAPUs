@@ -5,7 +5,9 @@
 
 import { useState, useRef, useMemo } from "react"
 import { useAdminStore, bulkImportFPOs, bulkImportAPUs } from "../adminStore"
+import rawFpoCsv from "../../data/FPO_Details_District_Wise.csv?raw"
 import {
+  parseCSV,
   parseFile,
   autoMapColumns,
   processUploadData,
@@ -101,7 +103,30 @@ export default function BulkUpload() {
     updated: 0,
     skipped: 0,
   })
-  const [previewFilter, setPreviewFilter] = useState<"all" | "errors" | "duplicates" | "valid">("all")
+  const [previewFilter, setPreviewFilter] = useState<"all" | "errors" | "duplicates" | "multicrop" | "valid">("all")
+
+  // ── Quick Load Authoritative Official File ────────────────────────
+  const handleQuickLoadOfficialCSV = () => {
+    const defaultName = "FPO Details - District Wise (जिलावार कृषक उत्पादक संगठन (FPO) का विवरण)(FPO Details).csv"
+    setFileName(defaultName)
+    setUploadType("fpo")
+    setIsProcessingFile(true)
+    try {
+      const { headers: h, rows } = parseCSV(rawFpoCsv)
+      setHeaders(h)
+      setRawRows(rows)
+      const mappings = autoMapColumns(h, "fpo")
+      setColumnMappings(mappings)
+      const validated = processUploadData(rows, mappings, "fpo", fpos, apus)
+      setPreviewRows(validated)
+      setStep("preview")
+    } catch (err) {
+      console.error("Failed to quick load file:", err)
+      alert("Failed to quick load file.")
+    } finally {
+      setIsProcessingFile(false)
+    }
+  }
 
   // ── Step 1: File Upload (CSV & Excel) ─────────────────────────────
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -147,7 +172,9 @@ export default function BulkUpload() {
       case "errors":
         return previewRows.filter((r) => r.errors.some((e) => e.severity === "error"))
       case "duplicates":
-        return previewRows.filter((r) => r.isDuplicate)
+        return previewRows.filter((r) => r.isDuplicate && !r.isMultiCropVariation)
+      case "multicrop":
+        return previewRows.filter((r) => r.isMultiCropVariation)
       case "valid":
         return previewRows.filter((r) => !r.isDuplicate && !r.errors.some((e) => e.severity === "error"))
       default:
@@ -156,7 +183,8 @@ export default function BulkUpload() {
   }, [previewRows, previewFilter])
 
   const errorCount = previewRows.filter((r) => r.errors.some((e) => e.severity === "error")).length
-  const dupeCount = previewRows.filter((r) => r.isDuplicate).length
+  const dupeCount = previewRows.filter((r) => r.isDuplicate && !r.isMultiCropVariation).length
+  const multiCropCount = previewRows.filter((r) => r.isMultiCropVariation).length
   const validCount = previewRows.filter((r) => !r.isDuplicate && !r.errors.some((e) => e.severity === "error")).length
   const selectedCount = previewRows.filter((r) => r.selected).length
 
@@ -289,6 +317,54 @@ export default function BulkUpload() {
               onChange={handleFileSelect}
               style={{ display: "none" }}
             />
+          </div>
+
+          {/* Quick-Load Authoritative District-Wise CSV Card */}
+          <div
+            style={{
+              marginTop: "1.25rem",
+              padding: "16px 20px",
+              background: "#f0fdf4",
+              border: "1.5px solid #86efac",
+              borderRadius: "10px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "16px",
+              flexWrap: "wrap",
+            }}
+          >
+            <div style={{ flex: 1, minWidth: "260px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
+                <span style={{ fontSize: "16px" }}>⚡</span>
+                <strong style={{ color: "#14532d", fontSize: "14px" }}>
+                  Quick Load Authoritative District File
+                </strong>
+                <span
+                  style={{
+                    fontSize: "10px",
+                    fontWeight: 700,
+                    background: "#bbf7d0",
+                    color: "#166534",
+                    padding: "2px 8px",
+                    borderRadius: "12px",
+                  }}
+                >
+                  156 Rows · 38 Columns
+                </span>
+              </div>
+              <p style={{ margin: 0, fontSize: "12px", color: "#166534", lineHeight: 1.4 }}>
+                Instant one-click parse and validation of <strong>FPO Details - District Wise.csv</strong> with multi-crop consolidation, automatic RFC 4180 multiline handling, and coordinate mapping.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="admin-btn admin-btn--primary"
+              onClick={handleQuickLoadOfficialCSV}
+              style={{ background: "#16a34a", borderColor: "#15803d", fontWeight: 700, padding: "8px 16px" }}
+            >
+              ⚡ Load & Inspect File
+            </button>
           </div>
 
           <div className="upload-template-bar">
@@ -447,18 +523,35 @@ export default function BulkUpload() {
             >
               ✓ Valid ({validCount})
             </button>
+            {multiCropCount > 0 && (
+              <button
+                className={`preview-filter-btn ${previewFilter === "multicrop" ? "preview-filter-btn--active" : ""}`}
+                style={{
+                  background: previewFilter === "multicrop" ? "#4f46e5" : "#e0e7ff",
+                  color: previewFilter === "multicrop" ? "#ffffff" : "#3730a3",
+                  borderColor: "#c7d2fe",
+                  fontWeight: 600,
+                }}
+                onClick={() => setPreviewFilter("multicrop")}
+                title="Crop variations within the same FPO that are automatically combined into unified records"
+              >
+                🌾 Multi-Crop Merged ({multiCropCount})
+              </button>
+            )}
             <button
               className={`preview-filter-btn preview-filter-btn--error ${previewFilter === "errors" ? "preview-filter-btn--active" : ""}`}
               onClick={() => setPreviewFilter("errors")}
             >
               ✗ Errors ({errorCount})
             </button>
-            <button
-              className={`preview-filter-btn preview-filter-btn--dupe ${previewFilter === "duplicates" ? "preview-filter-btn--active" : ""}`}
-              onClick={() => setPreviewFilter("duplicates")}
-            >
-              ⊘ Duplicates ({dupeCount})
-            </button>
+            {dupeCount > 0 && (
+              <button
+                className={`preview-filter-btn preview-filter-btn--dupe ${previewFilter === "duplicates" ? "preview-filter-btn--active" : ""}`}
+                onClick={() => setPreviewFilter("duplicates")}
+              >
+                ⊘ Database Duplicates ({dupeCount})
+              </button>
+            )}
             <div style={{ flex: 1 }} />
             <label className="preview-select-all">
               <input
@@ -527,11 +620,24 @@ export default function BulkUpload() {
                         )
                       })}
                     <td>
-                      {row.isDuplicate && (
-                        <span className="preview-badge preview-badge--dupe" title={`Duplicate of: ${row.duplicateOf}`}>
-                          ⊘ Duplicate: {row.duplicateOf}
+                      {row.isMultiCropVariation ? (
+                        <span
+                          className="preview-badge"
+                          style={{
+                            background: "#e0e7ff",
+                            color: "#3730a3",
+                            border: "1px solid #c7d2fe",
+                            fontWeight: 700,
+                          }}
+                          title={`Additional crop variation for "${row.duplicateOf}". This row's crop (${row.data.cropName || "Crop"}) will be consolidated into the single FPO record.`}
+                        >
+                          🌾 Multi-Crop Variation: {row.data.cropName || "Merged"}
                         </span>
-                      )}
+                      ) : row.isDuplicate ? (
+                        <span className="preview-badge preview-badge--dupe" title={`Duplicate of existing database record: ${row.duplicateOf}`}>
+                          ⊘ DB Duplicate: {row.duplicateOf}
+                        </span>
+                      ) : null}
                       {row.errors
                         .filter((e) => e.severity === "error")
                         .map((e, i) => (

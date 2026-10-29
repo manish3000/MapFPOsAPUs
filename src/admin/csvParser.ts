@@ -4,6 +4,9 @@
 
 import type { BulkUploadRow, ColumnMapping, ValidationError, FPORecord, APURecord } from "./adminTypes"
 import * as XLSX from "xlsx"
+import { resolveMarkerCoordinates, extractPincode } from "../utils/geolocation"
+import { matchDistrictName } from "../data/cgBoundary"
+import { ALL_DISTRICTS } from "../data/markers"
 
 // ── 38 Authoritative CSV Headers (Bilingual English + Hindi) ────────
 export const BILINGUAL_FPO_HEADERS = [
@@ -88,50 +91,83 @@ export const FPO_FIELD_KEYS = [
   "remarks",
 ] as const
 
-// ── Parse CSV text ──────────────────────────────────────────────────
+// ── RFC 4180 Compliant CSV Parser ──────────────────────────────────
+// Correctly handles multi-line fields within quotes, escaped double quotes,
+// BOM headers, and trailing empty columns.
 export function parseCSV(text: string): { headers: string[]; rows: string[][] } {
-  const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0)
-  if (lines.length === 0) return { headers: [], rows: [] }
+  const allRows: string[][] = []
+  let currentRow: string[] = []
+  let currentCell = ""
+  let inQuotes = false
 
-  const parseLine = (line: string): string[] => {
-    const result: string[] = []
-    let current = ""
-    let inQuotes = false
+  let cleanText = text
+  if (cleanText.charCodeAt(0) === 0xfeff) {
+    cleanText = cleanText.slice(1)
+  }
 
-    for (let i = 0; i < line.length; i++) {
-      const char = line[i]
-      if (char === '"') {
-        if (inQuotes && line[i + 1] === '"') {
-          current += '"'
-          i++
-        } else {
-          inQuotes = !inQuotes
-        }
-      } else if (char === "," && !inQuotes) {
-        result.push(current.trim())
-        current = ""
+  for (let i = 0; i < cleanText.length; i++) {
+    const char = cleanText[i]
+
+    if (char === '"') {
+      if (inQuotes && cleanText[i + 1] === '"') {
+        currentCell += '"'
+        i++ // Skip escaped quote
       } else {
-        current += char
+        inQuotes = !inQuotes
       }
+    } else if (char === "," && !inQuotes) {
+      currentRow.push(currentCell.trim())
+      currentCell = ""
+    } else if ((char === "\r" || char === "\n") && !inQuotes) {
+      if (char === "\r" && cleanText[i + 1] === "\n") {
+        i++
+      }
+      currentRow.push(currentCell.trim())
+      currentCell = ""
+      if (currentRow.some((c) => c.length > 0)) {
+        allRows.push(currentRow)
+      }
+      currentRow = []
+    } else {
+      currentCell += char
     }
-    result.push(current.trim())
-    return result
   }
 
-  // Check if Line 0 is a Title Row (e.g. "FPO Details - District Wise ...")
-  let startIndex = 0
-  const firstParsed = parseLine(lines[0])
-  const nonEmpties = firstParsed.filter((c) => c.length > 0)
+  if (currentCell.length > 0 || currentRow.length > 0) {
+    currentRow.push(currentCell.trim())
+    if (currentRow.some((c) => c.length > 0)) {
+      allRows.push(currentRow)
+    }
+  }
 
+  if (allRows.length === 0) return { headers: [], rows: [] }
+
+  // Check if Row 0 is a Title Row (e.g. "FPO Details - District Wise ...")
+  let headerIdx = 0
+  const firstRowNonEmpties = allRows[0].filter((c) => c.length > 0)
   if (
-    lines.length > 1 &&
-    (nonEmpties.length <= 2 || lines[0].toLowerCase().startsWith("fpo details - district wise"))
+    allRows.length > 1 &&
+    (firstRowNonEmpties.length <= 2 || allRows[0][0].toLowerCase().startsWith("fpo details - district wise"))
   ) {
-    startIndex = 1
+    headerIdx = 1
   }
 
-  const headers = parseLine(lines[startIndex])
-  const rows = lines.slice(startIndex + 1).map(parseLine).filter((r) => r.some((c) => c.trim().length > 0))
+  // Trim trailing empty headers/columns
+  const rawHeaders = allRows[headerIdx].map((c) => c.trim())
+  while (rawHeaders.length > 0 && rawHeaders[rawHeaders.length - 1] === "") {
+    rawHeaders.pop()
+  }
+  const headers = rawHeaders
+
+  const rows = allRows
+    .slice(headerIdx + 1)
+    .filter((r) => r.some((c) => c.trim().length > 0))
+    .map((r) => {
+      const filled = [...r]
+      while (filled.length < headers.length) filled.push("")
+      return filled.slice(0, headers.length)
+    })
+
   return { headers, rows }
 }
 
@@ -149,16 +185,24 @@ export async function parseFile(file: File): Promise<{ headers: string[]; rows: 
     if (rawData.length === 0) return { headers: [], rows: [] }
 
     let headerIdx = 0
-    // Check if row 0 is a title row
     const nonEmpties = rawData[0].filter((c: any) => String(c).trim().length > 0)
     if (rawData.length > 1 && (nonEmpties.length <= 2 || String(rawData[0][0]).toLowerCase().includes("fpo details"))) {
       headerIdx = 1
     }
 
-    const headers = (rawData[headerIdx] || []).map((c: any) => String(c).trim())
+    const rawHeaders = (rawData[headerIdx] || []).map((c: any) => String(c).trim())
+    while (rawHeaders.length > 0 && rawHeaders[rawHeaders.length - 1] === "") {
+      rawHeaders.pop()
+    }
+    const headers = rawHeaders
+
     const rows = rawData
       .slice(headerIdx + 1)
-      .map((r: any[]) => r.map((c: any) => String(c !== undefined && c !== null ? c : "").trim()))
+      .map((r: any[]) => {
+        const filled = r.map((c: any) => String(c !== undefined && c !== null ? c : "").trim())
+        while (filled.length < headers.length) filled.push("")
+        return filled.slice(0, headers.length)
+      })
       .filter((r: string[]) => r.some((c) => c.length > 0))
 
     return { headers, rows }
@@ -168,83 +212,95 @@ export async function parseFile(file: File): Promise<{ headers: string[]; rows: 
   }
 }
 
-// ── Comprehensive Aliases for 38 Columns ───────────────────────────
-const FPO_FIELD_ALIASES: Record<string, string[]> = {
-  sNo: ["s no", "s. no", "s.no", "serial", "sr no", "cr no", "क्र.सं", "क्र सं", "क्रमांक"],
-  district: ["district", "जिला", "ज़िला", "dist", "district name"],
-  block: ["block", "विकासखंड", "विकासखण्ड", "tehsil", "taluk", "block name"],
-  village: ["village", "ग्राम", "गांव", "village name", "gram"],
-  fpoName: ["fpo name", "fpo", "कृषक उत्पादक संगठन का नाम", "संगठन का नाम", "fpo_name", "organization", "name of fpo"],
-  legalForm: ["legal form", "विधिक स्वरूप", "legal form of fpo", "cooperative society", "registered company", "entity type"],
-  registrationNumber: ["registration no", "cin no", "cin", "पंजीयन", "cin क्रमांक", "reg no", "registration number", "cin number"],
-  registrationDate: ["registeration date", "registration date", "पंजीयन दिनांक", "reg date", "date of incorporation", "inc date"],
-  fpoAddress: ["address of fpo", "address", "पता", "add pin-code", "fpo address", "स्थायी पता"],
-  promotingAgency: ["promoting agency", "प्रवर्तक एजेंसी", "ia name", "implementing agency", "agency name"],
-  otherPromotingAgency: ["if others promoting agency", "specify name", "अन्य प्रवर्तक एजेंसी", "other agency"],
-  fundName: ["name of fund", "fund", "निधि", "फंड", "name of fund"],
-  resourceInstitution: ["name of resource institution", "resource institution", "संसाधन संस्थान", "ri"],
-  cbboName: ["name of cbbo/popi", "cbbo name", "cbbo", "popi", "cbbo/popi name"],
-  cbboContact: ["cbbo/popi contact", "cbbo contact", "cbbo phone", "cbbo mobile", "संपर्क क्रमांक"],
-  emailId: ["email id", "email", "ई-मेल", "ईमेल", "email address"],
-  ceoName: ["ceo name", "मुख्य कार्यपालन अधिकारी", "ceo", "officer"],
-  ceoContact: ["ceo contact", "ceo contact no", "ceo phone", "ceo mobile", "कार्यपालन अधिकारी का संपर्क"],
-  alternativeContact: ["alternative contact", "वैकल्पिक संपर्क", "alt contact", "alt phone", "alternate contact no"],
-  members: ["no. of members", "total members", "सदस्यों की संख्या", "members", "farmers", "total farmer members"],
-  womenMembers: ["women members", "महिला सदस्यों की संख्या", "महिला सदस्य", "female members"],
-  licenses: ["licenses", "लाइसेंस", "licence", "certifications", "licenses details"],
-  cropName: ["crop name", "crop", "crops", "फसल का नाम", "major crops", "commodities"],
-  availableQuantityForSale: ["available quanatity for sale", "available quantity for sale", "विक्रय योग्य उपलब्ध मात्रा", "sale purpose", "quantity for sale"],
-  brandName: ["brand name", "ब्रांड का नाम", "brand", "ब्रांड"],
-  workingProductName: ["working product name", "products name", "कार्यरत उत्पाद", "working product", "product name"],
-  produceQuantity: ["produce quantity", "उत्पादित मात्रा", "production volume", "total produce"],
-  latitude: ["gps latitude", "latitude", "अक्षांश", "lat", "y"],
-  longitude: ["gps longitude", "longitude", "देशांतर", "lng", "lon", "x"],
-  hasProcessingFacility: ["processing facility", "प्रसंस्करण सुविधा", "processing facility (y/n)", "processing"],
-  willingForContractFarming: ["willing for pilot", "contract farming", "पायलट परियोजना", "अनुबंध खेती", "pilot farming", "willingness"],
-  mainMarkets: ["main markets", "प्रमुख बाज़ार", "markets", "target markets", "mandi"],
-  turnoverFY1: ["annual turnover fy1", "turnover fy1", "fy1", "वित्तीय वर्ष 1", "turnover 1"],
-  turnoverFY2: ["annual turnover fy2", "turnover fy2", "fy2", "वित्तीय वर्ष 2", "turnover 2"],
-  turnoverFY3: ["annual turnover fy3", "turnover fy3", "fy3", "वित्तीय वर्ष 3", "turnover 3", "last year turnover"],
-  netProfitLossFY3: ["net profit/loss fy3", "profit/loss fy3", "शुद्ध लाभ", "net profit", "profit loss"],
-  turnoverGrowthPercent: ["turnover growth fy2", "turnover growth", "टर्नओवर वृद्धि", "growth (%)", "growth percent"],
-  remarks: ["remarks", "टिप्पणी", "remark", "notes", "comments"],
-}
+// ── Robust Prioritized Regex Patterns for 38 Columns ────────────────
+const FPO_FIELD_PATTERNS: { field: string; pattern: RegExp }[] = [
+  { field: "sNo", pattern: /^\s*(s\.?\s*no|serial|क्रमांक|क्र\.?\s*सं)/i },
+  { field: "otherPromotingAgency", pattern: /if\s*others?|other\s*agency|अन्य\s*प्रवर्तक|specify\s*name/i },
+  { field: "promotingAgency", pattern: /promoting\s*agency|प्रवर्तक\s*(संस्था|एजेंसी)|^implementing\s*agency/i },
+  { field: "turnoverGrowthPercent", pattern: /growth|वृद्धि/i },
+  { field: "netProfitLossFY3", pattern: /net\s*profit|शुद्ध\s*लाभ|profit.*loss/i },
+  { field: "turnoverFY1", pattern: /turnover.*fy1|कारोबार.*1/i },
+  { field: "turnoverFY2", pattern: /turnover.*fy2|कारोबार.*2/i },
+  { field: "turnoverFY3", pattern: /turnover.*fy3|कारोबार.*3/i },
+  { field: "hasProcessingFacility", pattern: /processing\s*facility|प्रसंस्करण\s*सुविधा/i },
+  { field: "willingForContractFarming", pattern: /willing\s*for\s*pilot|contract\s*farming|पायलट\s*परियोजना|अनुबंध\s*खेती/i },
+  { field: "womenMembers", pattern: /women\s*members|महिला\s*सदस्यों/i },
+  { field: "members", pattern: /no\.?\s*of\s*members|total\s*members|कुल\s*सदस्यों/i },
+  { field: "fpoAddress", pattern: /address\s*of\s*fpo|पूर्ण\s*पता|स्थायी\s*पता|fpo\s*address|add\s*pin/i },
+  { field: "legalForm", pattern: /legal\s*form|विधिक\s*स्वरूप|cooperative\s*society/i },
+  { field: "fpoName", pattern: /fpo\s*name|कृषक\s*उत्पादक\s*संगठन\s*का\s*नाम|name\s*of\s*fpo|^organization/i },
+  { field: "district", pattern: /^\s*(district|ज़िला|जिला)/i },
+  { field: "block", pattern: /^\s*(block|विकासखंड|विकासखण्ड|तहसील|tehsil)/i },
+  { field: "village", pattern: /^\s*(village|ग्राम|गांव)/i },
+  { field: "registrationNumber", pattern: /registration\s*no|cin\s*no|cin\s*क्रमांक|पंजीयन\s*क्रमांक|^cin$/i },
+  { field: "registrationDate", pattern: /registration\s*date|registeration\s*date|पंजीयन\s*दिनांक|date\s*of\s*incorporation/i },
+  { field: "fundName", pattern: /name\s*of\s*fund|निधि|फंड\s*का\s*नाम/i },
+  { field: "resourceInstitution", pattern: /resource\s*institution|संसाधन\s*संस्था/i },
+  { field: "cbboName", pattern: /name\s*of\s*cbbo|cbbo.*popi\s*\(?का|cbbo\s*name/i },
+  { field: "cbboContact", pattern: /cbbo.*contact|cbbo.*mobile|cbbo.*phone/i },
+  { field: "emailId", pattern: /email|ई-?मेल/i },
+  { field: "ceoName", pattern: /ceo\s*name|मुख्य\s*कार्यपालन\s*अधिकारी\s*का\s*नाम/i },
+  { field: "ceoContact", pattern: /ceo\s*contact|मुख्य\s*कार्यपालन.*संपर्क/i },
+  { field: "alternativeContact", pattern: /alternative\s*contact|alternate\s*contact|वैकल्पिक\s*संपर्क/i },
+  { field: "licenses", pattern: /licenses|लाइसेंस|अनुज्ञप्तियाँ/i },
+  { field: "cropName", pattern: /crop\s*name|फसल\s*का\s*नाम/i },
+  { field: "availableQuantityForSale", pattern: /available\s*quana?tity|विक्रय\s*हेतु\s*उपलब्ध|quantity\s*for\s*sale/i },
+  { field: "brandName", pattern: /brand\s*name|ब्रांड\s*का\s*नाम/i },
+  { field: "workingProductName", pattern: /working\s*product|कार्यरत\s*उत्पाद/i },
+  { field: "produceQuantity", pattern: /produce\s*quantity|उत्पादित\s*मात्रा|production\s*volume/i },
+  { field: "latitude", pattern: /gps\s*latitude|जीपीएस\s*अक्षांश|^latitude$/i },
+  { field: "longitude", pattern: /gps\s*longitude|जीपीएस\s*देशांतर|^longitude$/i },
+  { field: "mainMarkets", pattern: /main\s*markets|प्रमुख\s*बाजार|प्रमुख\s*बाज़ार/i },
+  { field: "remarks", pattern: /remarks|टिप्पणी/i },
+]
 
-const APU_FIELD_ALIASES: Record<string, string[]> = {
-  apuName: ["apu name", "apu", "name", "apuname", "apu_name", "organization", "processing unit name"],
-  state: ["state", "state name", "statename", "state_name"],
-  district: ["district", "district name", "districtname", "dist", "ज़िला"],
-  address: ["address", "apu address", "apu_address", "location", "full address"],
-  contactDetails: ["contact", "contact details", "contact_details", "contactdetails", "email", "phone"],
-  industryType: ["industry", "industry type", "industrytype", "industry_type", "type"],
-  majorCrops: ["crops", "major crops", "majorcrops", "major_crops", "crop"],
-  rawMaterialRequirements: ["raw material", "raw materials", "raw_material_requirements", "rawmaterial"],
-  processingCapacity: ["capacity", "processing capacity", "processing_capacity", "processingcapacity"],
-  procurementQuantity: ["procurement", "procurement quantity", "procurement_quantity", "procurementquantity"],
-  latitude: ["latitude", "lat", "y", "gps latitude", "अक्षांश"],
-  longitude: ["longitude", "lng", "lon", "x", "gps longitude", "देशांतर"],
-}
+const APU_FIELD_PATTERNS: { field: string; pattern: RegExp }[] = [
+  { field: "apuName", pattern: /apu\s*name|unit\s*name|organization/i },
+  { field: "state", pattern: /^state/i },
+  { field: "district", pattern: /district|ज़िला|जिला/i },
+  { field: "address", pattern: /address|location/i },
+  { field: "contactDetails", pattern: /contact|email|phone/i },
+  { field: "industryType", pattern: /industry/i },
+  { field: "majorCrops", pattern: /crops?|commodity/i },
+  { field: "rawMaterialRequirements", pattern: /raw\s*material/i },
+  { field: "processingCapacity", pattern: /capacity/i },
+  { field: "procurementQuantity", pattern: /procurement/i },
+  { field: "latitude", pattern: /latitude|अक्षांश/i },
+  { field: "longitude", pattern: /longitude|देशांतर/i },
+  { field: "officer", pattern: /officer/i },
+  { field: "phone", pattern: /phone|mobile/i },
+]
 
 export function autoMapColumns(headers: string[], type: "fpo" | "apu"): ColumnMapping[] {
-  const aliases = type === "fpo" ? FPO_FIELD_ALIASES : APU_FIELD_ALIASES
+  const patterns = type === "fpo" ? FPO_FIELD_PATTERNS : APU_FIELD_PATTERNS
+  const ordered38 = type === "fpo" ? FPO_FIELD_KEYS : []
+  const usedFields = new Set<string>()
 
-  return headers.map((header) => {
-    const raw = header.toLowerCase().trim()
+  return headers.map((header, idx) => {
+    const raw = header.trim()
     let matchedField = ""
 
-    // Strip out parenthesis or brackets for normalized matching
-    const stripped = raw.replace(/[()\[\]?]/g, " ").replace(/\s+/g, " ").trim()
-
-    for (const [field, fieldAliases] of Object.entries(aliases)) {
-      if (
-        fieldAliases.some((alias) => {
-          const a = alias.toLowerCase().trim()
-          return raw === a || raw.includes(a) || stripped === a || stripped.includes(a)
-        })
-      ) {
+    // 1. Try matching with specific regex patterns
+    for (const { field, pattern } of patterns) {
+      if (!usedFields.has(field) && pattern.test(raw)) {
         matchedField = field
         break
       }
+    }
+
+    // 2. Positional fallback if standard 38 column layout
+    if (
+      !matchedField &&
+      type === "fpo" &&
+      headers.length === 38 &&
+      idx < ordered38.length &&
+      !usedFields.has(ordered38[idx])
+    ) {
+      matchedField = ordered38[idx]
+    }
+
+    if (matchedField) {
+      usedFields.add(matchedField)
     }
 
     return {
@@ -346,37 +402,110 @@ export function validateAPURow(data: Record<string, string>): ValidationError[] 
   return errors
 }
 
+// ── Data Cleaning Helpers ──────────────────────────────────────────
+export function cleanPhoneNumber(raw?: string | null): string | undefined {
+  if (!raw) return undefined
+  let s = String(raw).trim()
+  if (!s || s.toLowerCase() === "n/a" || s.toLowerCase() === "na" || s === "-") return undefined
+  // Strip trailing .00 from Excel float exports
+  s = s.replace(/\.00+$/, "")
+  // Handle scientific notation e.g. 9.926165e+09
+  if (/^\d+\.?\d*e\+\d+$/i.test(s)) {
+    s = String(Math.round(Number(s)))
+  }
+  // If multiline cell like "Rajesh Gupta\n9406125101"
+  if (s.includes("\n")) {
+    const lines = s.split("\n").map((l) => l.trim()).filter(Boolean)
+    const phone = lines.find((l) => /\d{10}/.test(l))
+    const name = lines.find((l) => !/\d{10}/.test(l))
+    return name && phone ? `${name} (${phone})` : (phone || s.replace(/\n/g, ", "))
+  }
+  return s.trim() || undefined
+}
+
+export function cleanDate(raw?: string | null): string {
+  if (!raw) return ""
+  const s = String(raw).trim()
+  if (!s || s.toLowerCase() === "n/a" || s.toLowerCase() === "na" || s === "-") return ""
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s
+  const parsed = Date.parse(s)
+  if (!isNaN(parsed)) {
+    const d = new Date(parsed)
+    return d.toISOString().slice(0, 10)
+  }
+  const dmy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/)
+  if (dmy) {
+    return `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`
+  }
+  return s
+}
+
+export function cleanDistrictAndBlock(district?: string, block?: string): { district: string; block: string } {
+  let d = (district || "").trim()
+  let b = (block || "").trim()
+  // Check if district contains "(...)" e.g. "Magarload (Dhamtari)"
+  const match = d.match(/^([^(]+)\(([^)]+)\)$/)
+  if (match) {
+    d = match[2].trim()
+    if (!b) b = match[1].trim()
+  }
+  return { district: d, block: b }
+}
+
 // ── Check duplicates by Registration Number / CIN or FPO Name ──────
 export function detectDuplicatesFPO(
   rows: Record<string, string>[],
   existing: FPORecord[]
-): { isDuplicate: boolean; duplicateOf?: string; matchedId?: string }[] {
+): { isDuplicate: boolean; duplicateOf?: string; matchedId?: string; isMultiCropVariation?: boolean }[] {
+  const seenInBatch = new Map<string, string>()
+
   return rows.map((row) => {
     const regNo = (row.registrationNumber || "").toLowerCase().trim()
     const name = (row.fpoName || "").toLowerCase().trim()
+    const cleanReg = regNo && regNo !== "n/a" && regNo !== "na" && regNo !== "-" ? regNo : ""
+    const cleanName = name.replace(/[^a-z0-9]/g, "")
 
+    // 1. Check against existing database records
     const existingMatch = existing.find((f) => {
-      if (regNo && f.registrationNumber && f.registrationNumber.toLowerCase().trim() === regNo) {
-        return true
-      }
-      if (name && f.fpoName.toLowerCase().trim() === name) {
-        return true
-      }
+      const exReg = (f.registrationNumber || "").toLowerCase().trim()
+      const exName = (f.fpoName || "").toLowerCase().trim().replace(/[^a-z0-9]/g, "")
+      if (cleanReg && exReg && exReg === cleanReg) return true
+      if (cleanName && exName && exName === cleanName) return true
       return false
     })
 
     if (existingMatch) {
-      return { isDuplicate: true, duplicateOf: existingMatch.fpoName, matchedId: existingMatch.id }
+      return {
+        isDuplicate: true,
+        duplicateOf: existingMatch.fpoName,
+        matchedId: existingMatch.id,
+        isMultiCropVariation: false,
+      }
     }
 
-    return { isDuplicate: false }
+    // 2. Check if already seen earlier in this upload batch (multi-crop row)
+    const batchKey = cleanReg || cleanName
+    if (batchKey && seenInBatch.has(batchKey)) {
+      const priorName = seenInBatch.get(batchKey)!
+      return {
+        isDuplicate: true,
+        duplicateOf: priorName,
+        isMultiCropVariation: true,
+      }
+    }
+
+    if (batchKey) {
+      seenInBatch.set(batchKey, row.fpoName || "FPO")
+    }
+
+    return { isDuplicate: false, isMultiCropVariation: false }
   })
 }
 
 export function detectDuplicatesAPU(
   rows: Record<string, string>[],
   existing: APURecord[]
-): { isDuplicate: boolean; duplicateOf?: string; matchedId?: string }[] {
+): { isDuplicate: boolean; duplicateOf?: string; matchedId?: string; isMultiCropVariation?: boolean }[] {
   return rows.map((row) => {
     const name = (row.apuName || "").toLowerCase().trim()
 
@@ -386,10 +515,10 @@ export function detectDuplicatesAPU(
     })
 
     if (existingMatch) {
-      return { isDuplicate: true, duplicateOf: existingMatch.apuName, matchedId: existingMatch.id }
+      return { isDuplicate: true, duplicateOf: existingMatch.apuName, matchedId: existingMatch.id, isMultiCropVariation: false }
     }
 
-    return { isDuplicate: false }
+    return { isDuplicate: false, isMultiCropVariation: false }
   })
 }
 
@@ -418,108 +547,205 @@ export function processUploadData(
 
   return mappedRows.map((data, i) => {
     const errors = type === "fpo" ? validateFPORow(data) : validateAPURow(data)
-    const isDup = duplicates[i].isDuplicate
+    const dup = duplicates[i]
     const hasError = errors.some((e) => e.severity === "error")
 
     return {
       rowIndex: i + 2,
       data,
       errors,
-      isDuplicate: isDup,
-      duplicateOf: duplicates[i].duplicateOf,
-      action: isDup ? "update" : "insert",
+      isDuplicate: dup.isDuplicate,
+      duplicateOf: dup.duplicateOf,
+      isMultiCropVariation: dup.isMultiCropVariation,
+      action: dup.isDuplicate ? "update" : "insert",
       selected: !hasError,
     }
   })
 }
 
-// ── Convert validated rows to official FPORecord objects ────────────
+// ── Convert validated rows to consolidated official FPORecord objects ──
 export function rowsToFPORecords(
   rows: BulkUploadRow[]
 ): Omit<FPORecord, "id" | "createdAt" | "updatedAt" | "createdBy">[] {
-  return rows
+  // Consolidate multi-crop rows by unique FPO identifier (registration number or normalized name)
+  const fpoGroups = new Map<
+    string,
+    {
+      primaryRow: BulkUploadRow
+      crops: string[]
+      workingProducts: string[]
+      brands: string[]
+      allRows: BulkUploadRow[]
+    }
+  >()
+
+  rows
     .filter((r) => r.selected)
-    .map((r) => {
+    .forEach((r) => {
       const d = r.data
-      const rawMem = d.members ? parseInt(d.members.replace(/[^0-9]/g, ""), 10) : undefined
-      const rawWomenMem = d.womenMembers ? parseInt(d.womenMembers.replace(/[^0-9]/g, ""), 10) : undefined
+      const reg = (d.registrationNumber || "").toLowerCase().trim()
+      const cleanReg = reg && reg !== "n/a" && reg !== "na" && reg !== "-" ? reg : ""
+      const cleanName = (d.fpoName || "").toLowerCase().trim().replace(/[^a-z0-9]/g, "")
+      const key = cleanReg || cleanName || `row_${r.rowIndex}`
 
-      // Parse yes/no
-      const isProcYes = d.hasProcessingFacility ? /yes|y|हाँ|true|1/i.test(d.hasProcessingFacility.trim()) : false
-      const isPilotYes = d.willingForContractFarming ? /yes|y|हाँ|true|1/i.test(d.willingForContractFarming.trim()) : false
+      const rawCrop = (d.cropName || "").trim()
+      const cropsInRow = rawCrop
+        ? rawCrop.split(/[;,/]/).map((c) => c.trim()).filter(Boolean)
+        : []
 
-      // Calculate turnover growth if FY2 and FY3 are provided and not given
-      let growth: string | number | undefined = d.turnoverGrowthPercent
-      if (!growth && d.turnoverFY2 && d.turnoverFY3) {
-        const fy2 = parseFloat(d.turnoverFY2.replace(/[^0-9.-]/g, ""))
-        const fy3 = parseFloat(d.turnoverFY3.replace(/[^0-9.-]/g, ""))
-        if (!isNaN(fy2) && !isNaN(fy3) && fy2 > 0) {
-          growth = `${(((fy3 - fy2) / fy2) * 100).toFixed(1)}%`
+      const prod = (d.workingProductName || "").trim()
+      const brand = (d.brandName || "").trim()
+
+      if (!fpoGroups.has(key)) {
+        fpoGroups.set(key, {
+          primaryRow: { ...r, data: { ...r.data } },
+          crops: [...cropsInRow],
+          workingProducts: prod && prod !== "N/A" ? [prod] : [],
+          brands: brand && brand !== "N/A" ? [brand] : [],
+          allRows: [r],
+        })
+      } else {
+        const group = fpoGroups.get(key)!
+        group.allRows.push(r)
+
+        // Merge crops
+        cropsInRow.forEach((c) => {
+          if (!group.crops.includes(c)) group.crops.push(c)
+        })
+
+        // Merge working products
+        if (prod && prod !== "N/A" && !group.workingProducts.includes(prod)) {
+          group.workingProducts.push(prod)
+        }
+
+        // Merge brands
+        if (brand && brand !== "N/A" && !group.brands.includes(brand)) {
+          group.brands.push(brand)
+        }
+
+        // Backfill missing fields from secondary rows
+        for (const [k, v] of Object.entries(d)) {
+          const curVal = group.primaryRow.data[k]
+          if (
+            (!curVal || curVal === "N/A" || curVal === "0" || curVal === "-") &&
+            v &&
+            v !== "N/A" &&
+            v !== "0" &&
+            v !== "-"
+          ) {
+            group.primaryRow.data[k] = v
+          }
         }
       }
-
-      const majorCrops = (d.cropName || "")
-        .split(/[;,/]/)
-        .map((c) => c.trim())
-        .filter(Boolean)
-
-      return {
-        // 38 Authoritative CSV Fields
-        sNo: d.sNo || undefined,
-        district: d.district || "",
-        block: d.block || "",
-        village: d.village || "",
-        fpoName: d.fpoName || "",
-        legalForm: d.legalForm || "Farmer Producer Company",
-        registrationNumber: d.registrationNumber || "",
-        registrationDate: d.registrationDate || "",
-        fpoAddress: d.fpoAddress || `${d.village ? d.village + ", " : ""}${d.block ? d.block + ", " : ""}${d.district || ""}`,
-        promotingAgency: d.promotingAgency || "NABARD",
-        otherPromotingAgency: d.otherPromotingAgency || undefined,
-        fundName: d.fundName || "CSS 10,000 FPOs",
-        resourceInstitution: d.resourceInstitution || "CG Agriculture Dept",
-        cbboName: d.cbboName || undefined,
-        cbboContact: d.cbboContact || undefined,
-        emailId: d.emailId || undefined,
-        ceoName: d.ceoName || undefined,
-        ceoContact: d.ceoContact || undefined,
-        alternativeContact: d.alternativeContact || undefined,
-        members: isNaN(rawMem as any) ? undefined : rawMem,
-        womenMembers: isNaN(rawWomenMem as any) ? undefined : rawWomenMem,
-        licenses: d.licenses || undefined,
-        cropName: d.cropName || undefined,
-        availableQuantityForSale: d.availableQuantityForSale || undefined,
-        brandName: d.brandName || undefined,
-        workingProductName: d.workingProductName || undefined,
-        produceQuantity: d.produceQuantity || undefined,
-        latitude: parseFloat(d.latitude) || 0,
-        longitude: parseFloat(d.longitude) || 0,
-        hasProcessingFacility: isProcYes ? "Yes" : "No",
-        willingForContractFarming: isPilotYes ? "Yes" : "No",
-        mainMarkets: d.mainMarkets || undefined,
-        turnoverFY1: d.turnoverFY1 || undefined,
-        turnoverFY2: d.turnoverFY2 || undefined,
-        turnoverFY3: d.turnoverFY3 || undefined,
-        netProfitLossFY3: d.netProfitLossFY3 || undefined,
-        turnoverGrowthPercent: growth || undefined,
-        remarks: d.remarks || undefined,
-
-        // System metadata: Imported source is designated as official/imported, NOT sample!
-        isSample: false,
-        recordSource: "imported",
-        stateName: d.stateName || "Chhattisgarh",
-        programmeName: d.fundName || d.promotingAgency || "State Agriculture FPO Programme",
-        pincode: (d.fpoAddress || "").match(/\b\d{6}\b/)?.[0] || undefined,
-        contactDetails: d.ceoContact || d.cbboContact || d.alternativeContact || d.emailId || "",
-        majorCrops: majorCrops.length > 0 ? majorCrops : ["Paddy"],
-        verified: false,
-        healthScore: 75,
-        lifecycle: "Active",
-        availability: "Available",
-        officer: d.ceoName || undefined,
-        phone: d.ceoContact || d.cbboContact || undefined,
-      }
     })
+
+  return Array.from(fpoGroups.values()).map(({ primaryRow, crops, workingProducts, brands }) => {
+    const d = primaryRow.data
+    const rawMem = d.members ? parseInt(d.members.replace(/[^0-9]/g, ""), 10) : undefined
+    const rawWomenMem = d.womenMembers ? parseInt(d.womenMembers.replace(/[^0-9]/g, ""), 10) : undefined
+
+    // Parse yes/no
+    const isProcYes = d.hasProcessingFacility ? /yes|y|हाँ|true|1/i.test(d.hasProcessingFacility.trim()) : false
+    const isPilotYes = d.willingForContractFarming ? /yes|y|हाँ|true|1/i.test(d.willingForContractFarming.trim()) : false
+
+    // Calculate turnover growth if FY2 and FY3 are provided and not given
+    let growth: string | number | undefined = d.turnoverGrowthPercent
+    if (!growth && d.turnoverFY2 && d.turnoverFY3) {
+      const fy2 = parseFloat(d.turnoverFY2.replace(/[^0-9.-]/g, ""))
+      const fy3 = parseFloat(d.turnoverFY3.replace(/[^0-9.-]/g, ""))
+      if (!isNaN(fy2) && !isNaN(fy3) && fy2 > 0) {
+        growth = `${(((fy3 - fy2) / fy2) * 100).toFixed(1)}%`
+      }
+    }
+
+    // Clean dates and district/block
+    const cleanedDate = cleanDate(d.registrationDate)
+    const { district: cleanDist, block: cleanBlk } = cleanDistrictAndBlock(d.district, d.block)
+
+    // Clean contact numbers
+    const cleanCeoPhone = cleanPhoneNumber(d.ceoContact)
+    const cleanCbboPhone = cleanPhoneNumber(d.cbboContact)
+    const cleanAltPhone = cleanPhoneNumber(d.alternativeContact)
+
+    const finalCrops = crops.length > 0 ? crops : (d.cropName ? [d.cropName] : ["Paddy"])
+    const cropNameJoined = finalCrops.join(", ")
+
+    const extractedPin = extractPincode(d.fpoAddress) || (d.pincode ? String(d.pincode).trim() : undefined)
+    let lat = parseFloat(d.latitude) || 0
+    let lng = parseFloat(d.longitude) || 0
+
+    // Auto-resolve GPS coordinates via address/PIN/district if missing or 0
+    if (!lat || !lng || isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) {
+      const resolved = resolveMarkerCoordinates({
+        x: lng,
+        y: lat,
+        pincode: extractedPin,
+        address: d.fpoAddress,
+        district: cleanDist,
+        state: d.stateName || "Chhattisgarh",
+      })
+      lat = resolved.lat
+      lng = resolved.lng
+    }
+
+    return {
+      // 38 Authoritative CSV Fields
+      sNo: d.sNo || undefined,
+      district: cleanDist,
+      block: cleanBlk,
+      village: d.village || "",
+      fpoName: d.fpoName || "",
+      legalForm: d.legalForm || "Farmer Producer Company",
+      registrationNumber: d.registrationNumber || "",
+      registrationDate: cleanedDate || d.registrationDate || "",
+      fpoAddress:
+        d.fpoAddress || `${d.village ? d.village + ", " : ""}${cleanBlk ? cleanBlk + ", " : ""}${cleanDist}`,
+      promotingAgency: d.promotingAgency || "NABARD",
+      otherPromotingAgency: d.otherPromotingAgency || undefined,
+      fundName: d.fundName || "CSS 10,000 FPOs",
+      resourceInstitution: d.resourceInstitution || "CG Agriculture Dept",
+      cbboName: d.cbboName || undefined,
+      cbboContact: cleanCbboPhone || undefined,
+      emailId: d.emailId || undefined,
+      ceoName: d.ceoName || undefined,
+      ceoContact: cleanCeoPhone || undefined,
+      alternativeContact: cleanAltPhone || undefined,
+      members: isNaN(rawMem as any) ? undefined : rawMem,
+      womenMembers: isNaN(rawWomenMem as any) ? undefined : rawWomenMem,
+      licenses: d.licenses || undefined,
+      cropName: cropNameJoined,
+      availableQuantityForSale: d.availableQuantityForSale || undefined,
+      brandName: brands.length > 0 ? brands.join(", ") : d.brandName || undefined,
+      workingProductName: workingProducts.length > 0 ? workingProducts.join(", ") : d.workingProductName || undefined,
+      produceQuantity: d.produceQuantity || undefined,
+      latitude: lat,
+      longitude: lng,
+      hasProcessingFacility: isProcYes ? "Yes" : "No",
+      willingForContractFarming: isPilotYes ? "Yes" : "No",
+      mainMarkets: d.mainMarkets || undefined,
+      turnoverFY1: d.turnoverFY1 || undefined,
+      turnoverFY2: d.turnoverFY2 || undefined,
+      turnoverFY3: d.turnoverFY3 || undefined,
+      netProfitLossFY3: d.netProfitLossFY3 || undefined,
+      turnoverGrowthPercent: growth || undefined,
+      remarks: d.remarks || undefined,
+
+      // System metadata: Imported source is designated as official/imported, NOT sample!
+      isSample: false,
+      recordSource: "imported",
+      stateName: d.stateName || "Chhattisgarh",
+      programmeName: d.fundName || d.promotingAgency || "State Agriculture FPO Programme",
+      pincode: extractedPin,
+      contactDetails: cleanCeoPhone || cleanCbboPhone || cleanAltPhone || d.emailId || "",
+      majorCrops: finalCrops,
+      verified: false,
+      healthScore: 75,
+      lifecycle: "Active",
+      availability: "Available",
+      officer: d.ceoName || undefined,
+      phone: cleanCeoPhone || cleanCbboPhone || undefined,
+    }
+  })
 }
 
 export function rowsToAPURecords(
@@ -527,27 +753,47 @@ export function rowsToAPURecords(
 ): Omit<APURecord, "id" | "createdAt" | "updatedAt" | "createdBy">[] {
   return rows
     .filter((r) => r.selected)
-    .map((r) => ({
-      apuName: r.data.apuName || "",
-      state: r.data.state || "Chhattisgarh",
-      district: r.data.district || "",
-      address: r.data.address || "",
-      contactDetails: r.data.contactDetails || "",
-      industryType: r.data.industryType || "Agro Processing",
-      majorCrops: (r.data.majorCrops || "").split(/[;,]/).map((c) => c.trim()).filter(Boolean),
-      rawMaterialRequirements: r.data.rawMaterialRequirements || "",
-      processingCapacity: r.data.processingCapacity || "",
-      procurementQuantity: r.data.procurementQuantity || "",
-      latitude: parseFloat(r.data.latitude) || 0,
-      longitude: parseFloat(r.data.longitude) || 0,
-      verified: false,
-      turnover: r.data.turnover || undefined,
-      healthScore: r.data.healthScore ? parseInt(r.data.healthScore) : 60,
-      lifecycle: r.data.lifecycle || "Active",
-      availability: r.data.availability || "Available",
-      officer: r.data.officer || undefined,
-      phone: r.data.phone || undefined,
-    }))
+    .map((r) => {
+      const extractedPin = extractPincode(r.data.address) || (r.data.pincode ? String(r.data.pincode).trim() : undefined)
+      let lat = parseFloat(r.data.latitude) || 0
+      let lng = parseFloat(r.data.longitude) || 0
+
+      if (!lat || !lng || isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) {
+        const resolved = resolveMarkerCoordinates({
+          x: lng,
+          y: lat,
+          pincode: extractedPin,
+          address: r.data.address,
+          district: r.data.district,
+          state: r.data.state || "Chhattisgarh",
+        })
+        lat = resolved.lat
+        lng = resolved.lng
+      }
+
+      return {
+        apuName: r.data.apuName || "",
+        state: r.data.state || "Chhattisgarh",
+        district: r.data.district || "",
+        address: r.data.address || "",
+        contactDetails: r.data.contactDetails || "",
+        industryType: r.data.industryType || "Agro Processing",
+        majorCrops: (r.data.majorCrops || "").split(/[;,]/).map((c) => c.trim()).filter(Boolean),
+        rawMaterialRequirements: r.data.rawMaterialRequirements || "",
+        processingCapacity: r.data.processingCapacity || "",
+        procurementQuantity: r.data.procurementQuantity || "",
+        latitude: lat,
+        longitude: lng,
+        pincode: extractedPin,
+        verified: false,
+        turnover: r.data.turnover || undefined,
+        healthScore: r.data.healthScore ? parseInt(r.data.healthScore) : 60,
+        lifecycle: r.data.lifecycle || "Active",
+        availability: r.data.availability || "Available",
+        officer: r.data.officer || undefined,
+        phone: r.data.phone || undefined,
+      }
+    })
 }
 
 // ── Download helper ─────────────────────────────────────────────────

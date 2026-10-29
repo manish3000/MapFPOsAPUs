@@ -4,6 +4,7 @@
 
 import { useState, useRef, useMemo } from "react"
 import Icon from "../../components/common/Icon"
+import CropIcon from "../../components/common/CropIcon"
 
 interface MultiSelectWithAddProps {
   label?: string
@@ -114,7 +115,8 @@ export default function MultiSelectWithAdd({
           <span className="multi-select-empty-hint">{placeholder}</span>
         ) : (
           selected.map((item) => (
-            <span key={item} className="multi-select-tag">
+            <span key={item} className="multi-select-tag" title={item}>
+              <CropIcon crop={item} className="multi-select-crop-icon" />
               <span className="multi-select-tag-text">{item}</span>
               <button
                 type="button"
@@ -180,14 +182,16 @@ export default function MultiSelectWithAdd({
                   <small>Previous & standard matches:</small>
                 </div>
                 {matchingSuggestions.map((sug) => (
-                  <div
+                  <button
+                    type="button"
                     key={sug}
                     className="multi-select-autocomplete-item"
                     onClick={() => addItem(sug)}
+                    title={sug}
                   >
-                    <span>{sug}</span>
+                    <span className="multi-select-crop-suggestion"><CropIcon crop={sug} />{sug}</span>
                     <span className="multi-select-add-icon">➕</span>
-                  </div>
+                  </button>
                 ))}
               </div>
             )}
@@ -205,8 +209,9 @@ export default function MultiSelectWithAdd({
               type="button"
               className="multi-select-chip-btn"
               onClick={() => addItem(opt)}
+              title={opt}
             >
-              <span>+ {opt}</span>
+              <span className="multi-select-crop-suggestion"><CropIcon crop={opt} />+ {opt}</span>
             </button>
           ))}
         </div>

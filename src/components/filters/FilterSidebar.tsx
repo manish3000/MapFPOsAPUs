@@ -4,6 +4,17 @@ import Toggle from "../common/Toggle"
 import type { AppFilters, MarkerItem } from "../../types"
 import { ALL_CROPS, ALL_DISTRICTS, ALL_STATES, CG_DIVISIONS, CG_DIVISION_NAMES } from "../../data/markers"
 import { getBlocksForDistrict, PROMOTING_AGENCIES } from "../../admin/components/geoData"
+import CropIcon from "../common/CropIcon"
+
+const BORDER_DISTRICT_COUNTS: Record<string, number> = {
+  Odisha: 2,
+  Maharashtra: 2,
+  "Madhya Pradesh": 2,
+  Jharkhand: 2,
+  Telangana: 1,
+  "Andhra Pradesh": 1,
+  "Uttar Pradesh": 1,
+}
 
 interface FilterSidebarProps {
   filters: AppFilters
@@ -40,6 +51,11 @@ export default function FilterSidebar({
     if (!filters.district || filters.district === "all") return []
     return getBlocksForDistrict(filters.district)
   }, [filters.district])
+
+  const districtCount =
+    !filters.state || filters.state === "all" || filters.state === "Chhattisgarh"
+      ? ALL_DISTRICTS.length
+      : BORDER_DISTRICT_COUNTS[filters.state] || 0
 
   const toggleCrop = (crop: string) => {
     setFilters((prev) => {
@@ -90,6 +106,14 @@ export default function FilterSidebar({
           </button>
         )}
       </div>
+
+      <AppliedFilters
+        filters={filters}
+        searchQuery={searchQuery || ""}
+        setSearchQuery={setSearchQuery}
+        setFilters={setFilters}
+        onReset={onReset}
+      />
 
       {/* Grid Filters */}
       <div className="filter-controls-stack">
@@ -151,19 +175,36 @@ export default function FilterSidebar({
           </div>
         </div>
 
+        <div className="location-filter-group">
+          <div className="location-filter-heading">
+            <Icon name="map" size={13} />
+            <span>Location</span>
+          </div>
         {/* State Selection */}
-        <div className="filter-group">
+        <div className="filter-group location-filter-control">
           <div className="filter-label-row">
-            <label className="filter-label">State Focus ({ALL_STATES.length})</label>
+            <div className="location-filter-label-group">
+              <label className="filter-label">State Focus</label>
+              <span className="filter-count-badge" aria-label={`${ALL_STATES.length} states available`}>
+                {ALL_STATES.length}
+              </span>
+            </div>
             {filters.state && filters.state !== "all" && (
               <button
                 type="button"
-                className="clear-link-sm"
+                className="clear-link-sm location-reset-btn"
+                title="Reset to all states and districts"
                 onClick={() =>
-                  setFilters((f) => ({ ...f, state: "all", district: "all", division: "all" }))
+                  setFilters((f) => ({
+                    ...f,
+                    state: "all",
+                    district: "all",
+                    block: "all",
+                    division: "all",
+                  }))
                 }
               >
-                All States
+                Reset
               </button>
             )}
           </div>
@@ -180,34 +221,36 @@ export default function FilterSidebar({
             }}
             className="filter-input-select"
           >
-            <option value="all">All States (CG & Neighbor Corridors)</option>
-            <option value="Chhattisgarh">🇮🇳 Chhattisgarh (State Core — 33 Districts)</option>
+            <option value="all">All States</option>
+            <option value="Chhattisgarh">Chhattisgarh — 33 districts</option>
             <optgroup label="Neighboring States (Supply Corridors)">
               {ALL_STATES.filter((s) => s !== "Chhattisgarh").map((st) => (
                 <option key={st} value={st}>
-                  📍 {st} (Border Hubs)
+                  {st}
                 </option>
               ))}
             </optgroup>
           </select>
         </div>
 
+        <div className="location-filter-divider" aria-hidden="true" />
         {/* District Selector */}
-        <div className="filter-group">
+        <div className="filter-group location-filter-control">
           <div className="filter-label-row">
-            <label className="filter-label">
-              District Selection{" "}
-              {(!filters.state || filters.state === "all" || filters.state === "Chhattisgarh")
-                ? `(${ALL_DISTRICTS.length})`
-                : ""}
-            </label>
+            <div className="location-filter-label-group">
+              <label className="filter-label">District</label>
+              <span className="filter-count-badge" aria-label={`${districtCount} districts available`}>
+                {districtCount}
+              </span>
+            </div>
             {filters.district !== "all" && (
               <button
                 type="button"
-                className="clear-link-sm"
+                className="clear-link-sm location-reset-btn"
+                title="Reset district and block filters"
                 onClick={() => setFilters((f) => ({ ...f, district: "all", block: "all", division: "all" }))}
               >
-                Reset Zoom
+                Reset
               </button>
             )}
           </div>
@@ -221,7 +264,7 @@ export default function FilterSidebar({
           >
             {(!filters.state || filters.state === "all" || filters.state === "Chhattisgarh") ? (
               <>
-                <option value="all">All Districts (Entire CG — 33 Districts)</option>
+                <option value="all">All Districts</option>
                 {CG_DIVISION_NAMES.map((divName) => (
                   <optgroup key={divName} label={divName}>
                     {CG_DIVISIONS[divName].map((d) => (
@@ -249,7 +292,7 @@ export default function FilterSidebar({
               </>
             ) : (
               <>
-                <option value="all">All Districts in {filters.state}</option>
+                <option value="all">All Districts</option>
                 {filters.state === "Odisha" && (
                   <>
                     <option value="Koraput">📍 Koraput</option>
@@ -286,6 +329,7 @@ export default function FilterSidebar({
               </>
             )}
           </select>
+        </div>
         </div>
 
         {/* Block Selector (cascading when district selected) */}
@@ -345,8 +389,13 @@ export default function FilterSidebar({
                   type="button"
                   onClick={() => toggleCrop(crop)}
                   className={`crop-chip ${active ? "crop-chip--active" : ""}`}
+                  title={crop}
+                  aria-label={`${crop}${active ? ", selected" : ""}`}
+                  aria-pressed={active}
                 >
-                  {crop} {active && "✓"}
+                  <CropIcon crop={crop} className="crop-chip-symbol" />
+                  <span>{crop}</span>
+                  {active && <span aria-hidden="true">✓</span>}
                 </button>
               )
             })}
@@ -594,5 +643,82 @@ export default function FilterSidebar({
         </button>
       </div>
     </aside>
+  )
+}
+
+interface AppliedFiltersProps {
+  filters: AppFilters
+  searchQuery: string
+  setSearchQuery?: (query: string) => void
+  setFilters: React.Dispatch<React.SetStateAction<AppFilters>>
+  onReset: () => void
+}
+
+function AppliedFilters({
+  filters,
+  searchQuery,
+  setSearchQuery,
+  setFilters,
+  onReset,
+}: AppliedFiltersProps) {
+  const items: { key: string; label: string; remove: () => void; crop?: string }[] = []
+  const add = (key: string, label: string, remove: () => void) => items.push({ key, label, remove })
+
+  if (filters.type !== "all") add("type", `Type: ${filters.type.toUpperCase()}`, () => setFilters((f) => ({ ...f, type: "all" })))
+  if (filters.state && filters.state !== "all") {
+    add("state", `State: ${filters.state}`, () => setFilters((f) => ({ ...f, state: "all", district: "all", block: "all", division: "all" })))
+  }
+  if (filters.division && filters.division !== "all") add("division", `Division: ${filters.division}`, () => setFilters((f) => ({ ...f, division: "all" })))
+  if (filters.district !== "all") add("district", `District: ${filters.district}`, () => setFilters((f) => ({ ...f, district: "all", block: "all", division: "all" })))
+  if (filters.block && filters.block !== "all") add("block", `Block: ${filters.block}`, () => setFilters((f) => ({ ...f, block: "all" })))
+  if (filters.processingFacility && filters.processingFacility !== "all") {
+    add("facility", `Facility: ${filters.processingFacility === "yes" ? "With Processing" : "No Facility"}`, () => setFilters((f) => ({ ...f, processingFacility: "all" })))
+  }
+  if (filters.willingContractFarming && filters.willingContractFarming !== "all") {
+    add("contract", `Contract: ${filters.willingContractFarming === "yes" ? "Willing" : "Not Willing"}`, () => setFilters((f) => ({ ...f, willingContractFarming: "all" })))
+  }
+  if (filters.promotingAgency && filters.promotingAgency !== "all") {
+    add("agency", `Agency: ${filters.promotingAgency}`, () => setFilters((f) => ({ ...f, promotingAgency: "all" })))
+  }
+  if (filters.dataSource && filters.dataSource !== "all") {
+    add("source", `Source: ${filters.dataSource === "official" ? "Official" : "Sample"}`, () => setFilters((f) => ({ ...f, dataSource: "all" })))
+  }
+  if (filters.lifecycle !== "all") add("lifecycle", `Stage: ${filters.lifecycle}`, () => setFilters((f) => ({ ...f, lifecycle: "all" })))
+  if (filters.availability !== "all") add("availability", `Availability: ${filters.availability}`, () => setFilters((f) => ({ ...f, availability: "all" })))
+  filters.crops.forEach((crop) => {
+    items.push({
+      key: `crop-${crop}`,
+      label: crop,
+      crop,
+      remove: () => setFilters((f) => ({ ...f, crops: f.crops.filter((item) => item !== crop) })),
+    })
+  })
+  if (filters.healthMin > 40) add("health", `Score ≥ ${filters.healthMin}`, () => setFilters((f) => ({ ...f, healthMin: 40 })))
+  if (filters.verifiedOnly) add("verified", "Verified only", () => setFilters((f) => ({ ...f, verifiedOnly: false })))
+  if (searchQuery.trim()) add("search", `Search: “${searchQuery}”`, () => setSearchQuery?.(""))
+
+  if (items.length === 0) return null
+
+  return (
+    <section className="applied-filters-panel" aria-label="Applied filters">
+      <div className="applied-filters-heading">
+        <span><Icon name="filter" size={13} /> Applied filters</span>
+        <span className="applied-filters-count">{items.length}</span>
+      </div>
+      <div className="applied-filters-list">
+        {items.map((item) => (
+          <span key={item.key} className={`active-filter-chip ${item.crop ? "active-filter-chip--crop" : ""}`}>
+            {item.crop && <CropIcon crop={item.crop} size={13} />}
+            {item.crop ? `Crop: ${item.label}` : item.label}
+            <button type="button" onClick={item.remove} aria-label={`Remove ${item.label} filter`} title={`Remove ${item.label}`}>
+              ×
+            </button>
+          </span>
+        ))}
+      </div>
+      <button className="applied-filters-clear" type="button" onClick={onReset}>
+        Clear all filters
+      </button>
+    </section>
   )
 }

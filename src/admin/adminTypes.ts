@@ -178,6 +178,7 @@ export interface BulkUploadRow {
   errors: ValidationError[]
   isDuplicate: boolean
   duplicateOf?: string
+  isMultiCropVariation?: boolean
   action?: "insert" | "update" | "skip"
   selected: boolean
 }

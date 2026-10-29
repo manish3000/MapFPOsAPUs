@@ -13,8 +13,8 @@ import type {
 import { markers as publicMarkers } from "../data/markers"
 import type { MarkerItem } from "../types"
 import { getAuthState } from "./authStore"
-import { resolveMarkerCoordinates } from "../utils/geolocation"
-import { getBlocksForDistrict } from "./components/geoData"
+import { resolveMarkerCoordinates, extractPincode } from "../utils/geolocation"
+import { getBlocksForDistrict, PINCODE_DIRECTORY } from "./components/geoData"
 import { BILINGUAL_FPO_HEADERS } from "./csvParser"
 
 export class AuthorizationError extends Error {
@@ -195,6 +195,12 @@ function seedFPOs(): FPORecord[] {
       const blocks = getBlocksForDistrict(m.district)
       const assignedBlock = blocks.length > 0 ? blocks[i % blocks.length] : m.district
       const village = `Gram ${assignedBlock}`
+      const matchedPin =
+        m.pincode ||
+        Object.values(PINCODE_DIRECTORY).find(
+          (p) => p.district.toLowerCase() === m.district.toLowerCase()
+        )?.pincode ||
+        "492001"
       const agency = i % 3 === 0 ? "NABARD" : i % 3 === 1 ? "SFAC" : "NCDC"
       const women = Math.round(mem * 0.38)
       const fy3 = turnLakhs
@@ -214,7 +220,8 @@ function seedFPOs(): FPORecord[] {
         legalForm: "Farmer Producer Company",
         registrationNumber: `CG/FPO/${String(m.id).padStart(4, "0")}`,
         registrationDate: incDate,
-        fpoAddress: `${village}, Block ${assignedBlock}, ${m.district}, ${m.state}`,
+        fpoAddress: `${village}, Block ${assignedBlock}, ${m.district}, PIN - ${matchedPin}`,
+        pincode: matchedPin,
         promotingAgency: agency,
         otherPromotingAgency: undefined,
         fundName: "Central Sector Scheme (CSS 10,000 FPOs)",
@@ -250,7 +257,6 @@ function seedFPOs(): FPORecord[] {
         recordSource: "sample",
         stateName: m.state,
         programmeName: m.division || "Central Sector Scheme (CSS 10,000 FPOs)",
-        pincode: m.pincode,
         contactDetails: m.phone || "+91-98261-00000",
         majorCrops: m.crops,
         verified: m.verified,
@@ -467,8 +473,28 @@ function addAuditLog(
 // ── FPO CRUD ────────────────────────────────────────────────────────
 export function createFPO(data: Omit<FPORecord, "id" | "createdAt" | "updatedAt" | "createdBy">): FPORecord {
   requireAdminAuth("createFPO")
+
+  const pin = data.pincode || extractPincode(data.fpoAddress) || undefined
+  let lat = data.latitude
+  let lng = data.longitude
+  if (!lat || !lng || isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) {
+    const resolved = resolveMarkerCoordinates({
+      x: lng,
+      y: lat,
+      pincode: pin,
+      address: data.fpoAddress,
+      district: data.district,
+      state: data.stateName || "Chhattisgarh",
+    })
+    lat = resolved.lat
+    lng = resolved.lng
+  }
+
   const record: FPORecord = {
     ...data,
+    latitude: lat,
+    longitude: lng,
+    pincode: pin || data.pincode,
     id: generateId(),
     createdAt: now(),
     updatedAt: now(),
@@ -487,6 +513,25 @@ export function updateFPO(id: string, updates: Partial<FPORecord>): FPORecord | 
   if (idx === -1) return null
 
   const old = state.fpos[idx]
+
+  let lat = updates.latitude !== undefined ? updates.latitude : old.latitude
+  let lng = updates.longitude !== undefined ? updates.longitude : old.longitude
+  const addr = updates.fpoAddress !== undefined ? updates.fpoAddress : old.fpoAddress
+  const pin = updates.pincode || extractPincode(addr) || old.pincode
+
+  if ((!lat || !lng || isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) && (pin || addr || updates.district)) {
+    const resolved = resolveMarkerCoordinates({
+      x: lng,
+      y: lat,
+      pincode: pin,
+      address: addr,
+      district: updates.district || old.district,
+      state: updates.stateName || old.stateName || "Chhattisgarh",
+    })
+    lat = resolved.lat
+    lng = resolved.lng
+  }
+
   const changes: Record<string, { before: string; after: string }> = {}
   for (const key of Object.keys(updates) as (keyof FPORecord)[]) {
     const oldVal = String(old[key] ?? "")
@@ -496,7 +541,14 @@ export function updateFPO(id: string, updates: Partial<FPORecord>): FPORecord | 
     }
   }
 
-  const updated = { ...old, ...updates, updatedAt: now() }
+  const updated: FPORecord = {
+    ...old,
+    ...updates,
+    latitude: lat,
+    longitude: lng,
+    pincode: pin,
+    updatedAt: now(),
+  }
   const newFpos = [...state.fpos]
   newFpos[idx] = updated
   state = { ...state, fpos: newFpos }
@@ -572,8 +624,26 @@ export function bulkVerifyFPOs(ids: string[], verified: boolean): number {
 // ── APU CRUD ────────────────────────────────────────────────────────
 export function createAPU(data: Omit<APURecord, "id" | "createdAt" | "updatedAt" | "createdBy">): APURecord {
   requireAdminAuth("createAPU")
+  const pin = data.pincode || extractPincode(data.address) || undefined
+  let lat = data.latitude
+  let lng = data.longitude
+  if (!lat || !lng || isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) {
+    const resolved = resolveMarkerCoordinates({
+      x: lng,
+      y: lat,
+      pincode: pin,
+      address: data.address,
+      district: data.district,
+      state: data.state || "Chhattisgarh",
+    })
+    lat = resolved.lat
+    lng = resolved.lng
+  }
   const record: APURecord = {
     ...data,
+    latitude: lat,
+    longitude: lng,
+    pincode: pin || data.pincode,
     id: generateId(),
     createdAt: now(),
     updatedAt: now(),
@@ -592,6 +662,24 @@ export function updateAPU(id: string, updates: Partial<APURecord>): APURecord | 
   if (idx === -1) return null
 
   const old = state.apus[idx]
+  let lat = updates.latitude !== undefined ? updates.latitude : old.latitude
+  let lng = updates.longitude !== undefined ? updates.longitude : old.longitude
+  const addr = updates.address !== undefined ? updates.address : old.address
+  const pin = updates.pincode || extractPincode(addr) || old.pincode
+
+  if ((!lat || !lng || isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) && (pin || addr || updates.district)) {
+    const resolved = resolveMarkerCoordinates({
+      x: lng,
+      y: lat,
+      pincode: pin,
+      address: addr,
+      district: updates.district || old.district,
+      state: updates.state || old.state || "Chhattisgarh",
+    })
+    lat = resolved.lat
+    lng = resolved.lng
+  }
+
   const changes: Record<string, { before: string; after: string }> = {}
   for (const key of Object.keys(updates) as (keyof APURecord)[]) {
     const oldVal = String(old[key] ?? "")
@@ -601,7 +689,14 @@ export function updateAPU(id: string, updates: Partial<APURecord>): APURecord | 
     }
   }
 
-  const updated = { ...old, ...updates, updatedAt: now() }
+  const updated = {
+    ...old,
+    ...updates,
+    latitude: lat,
+    longitude: lng,
+    pincode: pin || old.pincode,
+    updatedAt: now(),
+  }
   const newApus = [...state.apus]
   newApus[idx] = updated
   state = { ...state, apus: newApus }
@@ -702,9 +797,16 @@ export function bulkImportFPOs(
 
     if (existingIdx !== -1) {
       if (mode === "update_existing") {
+        const existingFpo = currentFpos[existingIdx]
+        const oldCrops = existingFpo.majorCrops || []
+        const newCrops = r.majorCrops || []
+        const mergedCrops = Array.from(new Set([...oldCrops, ...newCrops]))
+
         currentFpos[existingIdx] = {
-          ...currentFpos[existingIdx],
+          ...existingFpo,
           ...r,
+          majorCrops: mergedCrops.length > 0 ? mergedCrops : (r.majorCrops || oldCrops),
+          cropName: mergedCrops.length > 0 ? mergedCrops.join(", ") : (r.cropName || existingFpo.cropName),
           updatedAt: now(),
         }
         updated++
@@ -918,10 +1020,15 @@ export function getIntegratedMarkers(): MarkerItem[] {
     const authCap = f.authorizedCapital || `₹${Math.max(10, Math.round(mem * 0.02) * 5)}.00 Lakhs`
     const paidCap = f.paidUpCapital || `₹${Math.max(5, Math.round(mem * 0.012) * 5)}.00 Lakhs`
 
+    const extractedPin = f.pincode || extractPincode(f.fpoAddress) || extractPincode(f.registeredAddress) || undefined
+    const fullAddress = f.fpoAddress || f.registeredAddress || `${f.village ? f.village + ", " : ""}${f.block ? f.block + ", " : ""}${f.district}`
+
     const coords = resolveMarkerCoordinates({
       x: f.longitude,
       y: f.latitude,
-      pincode: f.pincode,
+      pincode: extractedPin,
+      address: fullAddress,
+      fpoAddress: f.fpoAddress,
       district: f.district,
       state: f.stateName,
     })
@@ -946,8 +1053,9 @@ export function getIntegratedMarkers(): MarkerItem[] {
       officer: f.officer,
       phone: f.phone,
       border: f.stateName !== "Chhattisgarh",
-      pincode: f.pincode,
-      address: f.fpoAddress,
+      pincode: extractedPin,
+      address: fullAddress,
+      fpoAddress: f.fpoAddress || fullAddress,
 
       // 38 Authoritative CSV Fields & Metadata Integration
       sNo: f.sNo,
@@ -1015,10 +1123,12 @@ export function getIntegratedMarkers(): MarkerItem[] {
   const fromApus: MarkerItem[] = state.apus.map((a, i) => {
     const incDate = a.dateOfIncorporation || "2019-06-20"
     const turnLakhs = a.lastYearTurnoverLakhs || (a.turnover ? (a.turnover.includes("Cr") ? `₹${Math.round(parseFloat(a.turnover.replace(/[^0-9.]/g, "") || "1") * 100)} Lakhs` : a.turnover) : undefined)
+    const extractedPin = a.pincode || extractPincode(a.address) || undefined
     const coords = resolveMarkerCoordinates({
       x: a.longitude,
       y: a.latitude,
-      pincode: a.pincode,
+      pincode: extractedPin,
+      address: a.address,
       district: a.district,
       state: a.state,
     })

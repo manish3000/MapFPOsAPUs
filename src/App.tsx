@@ -88,11 +88,11 @@ export default function App() {
   }, [auth.currentUser, isDedicatedTab])
   const [lang, setLang] = useState<"en" | "hi">("en")
   const [layersOpen, setLayersOpen] = useState<boolean>(false)
-  const [osmScope] = useState<"cg" | "india">("cg")
+  const osmScope = "cg" as const
 
   // Map layer toggle states (e-NAM Mandis, Warehouses & Road Corridors disabled until datasets are linked)
   const [layers, setLayers] = useState([
-    { name: "OpenStreetMap India Base Map", active: true, available: true },
+    { name: "OpenStreetMap (India Sovereign Focus)", active: true, available: true },
     { name: "State & District Boundaries", active: true, available: true },
     { name: "e-NAM Mandis & APMCs", active: false, available: false },
     { name: "Agri Warehouses & Cold Storages", active: false, available: false },
@@ -259,28 +259,6 @@ export default function App() {
     })
   }, [borderMode, searchQuery, filters, activeMarkers])
 
-  // Active filter status check for HUD chip bar
-  const hasActiveFilters = useMemo(() => {
-    return Boolean(
-      filters.type !== "all" ||
-      filters.district !== "all" ||
-      (filters.block && filters.block !== "all") ||
-      filters.crops.length > 0 ||
-      filters.healthMin > 40 ||
-      (filters.division && filters.division !== "all") ||
-      (filters.state && filters.state !== "all") ||
-      (filters.processingFacility && filters.processingFacility !== "all") ||
-      (filters.willingContractFarming && filters.willingContractFarming !== "all") ||
-      (filters.promotingAgency && filters.promotingAgency !== "all") ||
-      (filters.dataSource && filters.dataSource !== "all") ||
-      filters.lifecycle !== "all" ||
-      filters.availability !== "all" ||
-      filters.verifiedOnly ||
-      searchQuery.trim()
-    )
-  }, [filters, searchQuery])
-
-  // ── Selected entity objects ───────────────────────────────────────
   const selected = useMemo(() => activeMarkers.find((m) => m.id === selectedId) || null, [selectedId, activeMarkers])
   const partner = useMemo(() => activeMarkers.find((m) => m.id === partnerId) || null, [partnerId, activeMarkers])
 
@@ -611,157 +589,6 @@ export default function App() {
             <Icon name={sidebarCollapsed ? "chevronRight" : "chevronLeft"} size={13} />
           </button>
 
-          {/* When sidebar is collapsed, show sleek "Show Filters" Pill on Map */}
-          {sidebarCollapsed && (
-            <button
-              type="button"
-              className="sidebar-expand-pill"
-              onClick={() => setSidebarCollapsed(false)}
-              title="Open Filter Panel"
-            >
-              <Icon name="sidebarOpen" size={15} />
-              <span>Show Filters</span>
-              <span className="sidebar-expand-badge">{visibleMarkers.length}</span>
-            </button>
-          )}
-
-          {/* Active Filter Chips Bar (rendered only when active filters exist) */}
-          {hasActiveFilters && (
-            <div className={`active-filter-bar ${sidebarCollapsed ? "active-filter-bar--collapsed-offset" : ""}`}>
-              <Icon name="filter" size={13} />
-              {filters.type !== "all" && (
-                <span className="active-filter-chip">
-                  Type: {filters.type.toUpperCase()}
-                  <button
-                    type="button"
-                    onClick={() => setFilters((f) => ({ ...f, type: "all" }))}
-                  >
-                    ×
-                  </button>
-                </span>
-              )}
-              {filters.district !== "all" && (
-                <span className="active-filter-chip">
-                  District: {filters.district}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFilters((f) => ({ ...f, district: "all", division: "all" }))
-                      setActiveDistrict(null)
-                    }}
-                  >
-                    ×
-                  </button>
-                </span>
-              )}
-              {filters.block && filters.block !== "all" && (
-                <span className="active-filter-chip">
-                  Block: {filters.block}
-                  <button
-                    type="button"
-                    onClick={() => setFilters((f) => ({ ...f, block: "all" }))}
-                  >
-                    ×
-                  </button>
-                </span>
-              )}
-              {filters.processingFacility && filters.processingFacility !== "all" && (
-                <span className="active-filter-chip">
-                  Facility: {filters.processingFacility === "yes" ? "With Processing" : "No Facility"}
-                  <button
-                    type="button"
-                    onClick={() => setFilters((f) => ({ ...f, processingFacility: "all" }))}
-                  >
-                    ×
-                  </button>
-                </span>
-              )}
-              {filters.willingContractFarming && filters.willingContractFarming !== "all" && (
-                <span className="active-filter-chip">
-                  Contract Farming: {filters.willingContractFarming === "yes" ? "Willing" : "Not Willing"}
-                  <button
-                    type="button"
-                    onClick={() => setFilters((f) => ({ ...f, willingContractFarming: "all" }))}
-                  >
-                    ×
-                  </button>
-                </span>
-              )}
-              {filters.dataSource && filters.dataSource !== "all" && (
-                <span className="active-filter-chip">
-                  Source: {filters.dataSource === "official" ? "Official Records" : "Sample Data"}
-                  <button
-                    type="button"
-                    onClick={() => setFilters((f) => ({ ...f, dataSource: "all" }))}
-                  >
-                    ×
-                  </button>
-                </span>
-              )}
-              {filters.crops.map((c) => (
-                <span key={c} className="active-filter-chip active-filter-chip--crop">
-                  Crop: {c}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setFilters((f) => ({
-                        ...f,
-                        crops: f.crops.filter((item) => item !== c),
-                      }))
-                    }
-                  >
-                    ×
-                  </button>
-                </span>
-              ))}
-              {filters.healthMin > 40 && (
-                <span className="active-filter-chip">
-                  Score ≥ {filters.healthMin}
-                  <button
-                    type="button"
-                    onClick={() => setFilters((f) => ({ ...f, healthMin: 40 }))}
-                  >
-                    ×
-                  </button>
-                </span>
-              )}
-              {filters.verifiedOnly && (
-                <span className="active-filter-chip">
-                  ✓ Verified
-                  <button
-                    type="button"
-                    onClick={() => setFilters((f) => ({ ...f, verifiedOnly: false }))}
-                  >
-                    ×
-                  </button>
-                </span>
-              )}
-              {searchQuery && (
-                <span className="active-filter-chip">
-                  Search: &quot;{searchQuery}&quot;
-                  <button type="button" onClick={() => setSearchQuery("")}>
-                    ×
-                  </button>
-                </span>
-              )}
-
-              {(filters.type !== "all" ||
-                filters.district !== "all" ||
-                filters.crops.length > 0 ||
-                filters.healthMin > 40 ||
-                filters.verifiedOnly ||
-                searchQuery) && (
-                  <button
-                    className="clear-all-filters-btn"
-                    type="button"
-                    onClick={handleResetFilters}
-                  >
-                    Clear all filters
-                  </button>
-                )}
-            </div>
-          )}
-
           {/* Interactive Route Corridor HUD (when FPO and APU are connected) */}
           {selected && partner && routeStats && (
             <div className="route-corridor-hud">
@@ -937,11 +764,6 @@ export default function App() {
             )}
           </div>
 
-          {/* Attribution */}
-          <div className="map-overlay map-overlay--attr">
-            <Icon name="check" size={11} />
-            CG Agriculture Dept · OpenStreetMap (India Sovereign Focus) · Survey of India Compliant Boundaries
-          </div>
         </div>
 
         {/* Profile Drawer */}

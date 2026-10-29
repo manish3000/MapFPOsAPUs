@@ -16,6 +16,8 @@ import {
 } from "../adminStore"
 import { useAuthStore, hasPermission } from "../authStore"
 import { downloadCSV } from "../csvParser"
+import CropIcon from "../../components/common/CropIcon"
+import { resolveMarkerCoordinates, extractPincode } from "../../utils/geolocation"
 import type { FPORecord, TableSort } from "../adminTypes"
 import SearchableSelect from "../components/SearchableSelect"
 import MultiSelectWithAdd from "../components/MultiSelectWithAdd"
@@ -448,16 +450,38 @@ export default function FPOManagement() {
       errors.womenMembers = `Women members (${womMem}) cannot exceed total members (${totMem}).`
     }
 
+    // Auto-resolve Latitude & Longitude if missing, zero, or unpopulated
+    let currentLat = typeof formData.latitude === "number" ? formData.latitude : parseFloat(formData.latitude as any)
+    let currentLng = typeof formData.longitude === "number" ? formData.longitude : parseFloat(formData.longitude as any)
+    const currentPin = formData.pincode?.trim() || extractPincode(formData.fpoAddress) || extractPincode(formData.village)
+
+    if (!currentLat || !currentLng || isNaN(currentLat) || isNaN(currentLng) || currentLat === 0 || currentLng === 0) {
+      const resolved = resolveMarkerCoordinates({
+        pincode: currentPin || undefined,
+        address: formData.fpoAddress,
+        district: formData.district,
+        state: formData.stateName || "Chhattisgarh",
+      })
+      currentLat = resolved.lat
+      currentLng = resolved.lng
+      setFormData((prev) => ({
+        ...prev,
+        latitude: currentLat,
+        longitude: currentLng,
+        pincode: currentPin || prev.pincode,
+      }))
+    }
+
     // Latitude & Longitude validation
-    if (formData.latitude === undefined || isNaN(formData.latitude)) {
+    if (currentLat === undefined || isNaN(currentLat)) {
       errors.latitude = "Valid GPS latitude is required."
-    } else if (formData.latitude < -90 || formData.latitude > 90) {
+    } else if (currentLat < -90 || currentLat > 90) {
       errors.latitude = "Latitude must be between -90 and 90."
     }
 
-    if (formData.longitude === undefined || isNaN(formData.longitude)) {
+    if (currentLng === undefined || isNaN(currentLng)) {
       errors.longitude = "Valid GPS longitude is required."
-    } else if (formData.longitude < -180 || formData.longitude > 180) {
+    } else if (currentLng < -180 || currentLng > 180) {
       errors.longitude = "Longitude must be between -180 and 180."
     }
 
@@ -483,6 +507,25 @@ export default function FPOManagement() {
       return
     }
 
+    // Ensure accurate Latitude, Longitude and Pincode are strictly resolved and persisted
+    const extractedPin = (formData.pincode && formData.pincode.trim().length === 6)
+      ? formData.pincode.trim()
+      : extractPincode(formData.fpoAddress) || extractPincode(formData.village) || undefined
+
+    let lat = typeof formData.latitude === "number" ? formData.latitude : parseFloat(formData.latitude as any)
+    let lng = typeof formData.longitude === "number" ? formData.longitude : parseFloat(formData.longitude as any)
+
+    if (!lat || !lng || isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) {
+      const resolved = resolveMarkerCoordinates({
+        pincode: extractedPin,
+        address: formData.fpoAddress,
+        district: formData.district,
+        state: formData.stateName || "Chhattisgarh",
+      })
+      lat = resolved.lat
+      lng = resolved.lng
+    }
+
     // Auto-calculate growth if not present
     const growth = formData.turnoverGrowthPercent || calculateGrowth(formData.turnoverFY2, formData.turnoverFY3)
 
@@ -492,6 +535,9 @@ export default function FPOManagement() {
       turnoverGrowthPercent: growth,
       phone: formData.ceoContact || formData.cbboContact || formData.phone,
       contactDetails: formData.ceoContact || formData.cbboContact || formData.emailId || "",
+      pincode: extractedPin,
+      latitude: lat,
+      longitude: lng,
       majorCrops:
         formData.majorCrops && formData.majorCrops.length > 0
           ? formData.majorCrops
@@ -681,11 +727,23 @@ export default function FPOManagement() {
                 </div>
 
                 <div className="admin-field admin-field--full">
-                  <label className="admin-field__label">FPO Address with PIN Code (स्थायी पता)</label>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <label className="admin-field__label">FPO Address with PIN Code (स्थायी पता)</label>
+                    <span style={{ fontSize: "11px", color: "#16a34a", fontWeight: 600 }}>
+                      ⚡ Auto-pins GPS coordinates on Map from Address PIN code
+                    </span>
+                  </div>
                   <input
                     value={formData.fpoAddress || ""}
-                    onChange={(e) => setFormData((d) => ({ ...d, fpoAddress: e.target.value }))}
-                    placeholder="Complete address including village, block, mandi gate, pin code..."
+                    onChange={(e) => {
+                      const val = e.target.value
+                      setFormData((d) => ({ ...d, fpoAddress: val }))
+                      const match = val.match(/\b([1-9]\d{5})\b/)
+                      if (match && (!formData.pincode || formData.pincode !== match[1])) {
+                        handlePincodeChange(match[1])
+                      }
+                    }}
+                    placeholder="Complete address including village, block, mandi gate, pin code (e.g. Gram Pipariya, Block Kawardha, 491995)..."
                     className="admin-input"
                   />
                 </div>
@@ -1578,7 +1636,7 @@ export default function FPOManagement() {
                       <div className="admin-crops">
                         {(record.majorCrops || []).slice(0, 2).map((c) => (
                           <span key={c} className="admin-crop-tag">
-                            {c}
+                            <CropIcon crop={c} size={13} /> {c}
                           </span>
                         ))}
                         {(record.majorCrops || []).length > 2 && (

@@ -4,6 +4,7 @@
 
 import { useState, useMemo } from "react"
 import { useAdminStore } from "../adminStore"
+import CropIcon from "../../components/common/CropIcon"
 
 export default function FPOAnalytics() {
   const { fpos } = useAdminStore()
@@ -508,7 +509,9 @@ export default function FPOAnalytics() {
               const pct = kpis.total > 0 ? ((count / kpis.total) * 100).toFixed(0) : 0
               return (
                 <div key={crop} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <span style={{ width: 110, fontSize: 12, fontWeight: 600 }}>🌾 {crop}</span>
+                  <span style={{ width: 110, fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}>
+                    <CropIcon crop={crop} size={14} /> {crop}
+                  </span>
                   <div style={{ flex: 1, height: 10, background: "#f1f5f9", borderRadius: 5, overflow: "hidden" }}>
                     <div style={{ width: `${Math.min(100, count * 3)}%`, height: "100%", background: "#15803d" }} />
                   </div>

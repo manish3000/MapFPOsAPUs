@@ -5,6 +5,7 @@ import type { MarkerItem } from "../../types"
 import { findMatches } from "../../utils/matching"
 import { formatKm, haversineKm } from "../../utils/distance"
 import OfficialRegistryDetails from "./OfficialRegistryDetails"
+import CropIcon from "../common/CropIcon"
 
 interface ProfileDrawerProps {
   marker: MarkerItem
@@ -135,6 +136,11 @@ export default function ProfileDrawer({
           <span style={{ color: "#cbd5e1" }}>·</span>
           <span>Lat: {marker.y.toFixed(2)}°, Lng: {marker.x.toFixed(2)}°</span>
         </p>
+        {(marker.fpoAddress || marker.address) && (
+          <p style={{ fontSize: "11.5px", color: "#475569", marginTop: "4px", lineHeight: 1.35 }}>
+            📍 {marker.fpoAddress || marker.address}
+          </p>
+        )}
       </div>
 
       {/* Quick Action Bar */}
@@ -321,7 +327,7 @@ export default function ProfileDrawer({
                   <div key={crop} className="crop-card">
                     <div className="crop-card__header">
                       <div className="crop-card__icon">
-                        <Icon name="wheat" size={16} />
+                        <CropIcon crop={crop} size={17} />
                       </div>
                       <div className="crop-card__title">
                         <strong>{crop}</strong>
@@ -412,7 +418,8 @@ export default function ProfileDrawer({
                       {m.sharedCrops.length > 0 ? (
                         m.sharedCrops.map((c) => (
                           <span key={c} className="shared-crop-pill">
-                            ✓ {c}
+                            <CropIcon crop={c} size={13} />
+                            {c}
                           </span>
                         ))
                       ) : (
@@ -483,8 +490,8 @@ export default function ProfileDrawer({
                 </div>
                 <div>
                   <small>Registered Office / Yard</small>
-                  <strong>Block Development Complex, {marker.district}</strong>
-                  <span>Pincode: 491001, Chhattisgarh</span>
+                  <strong>{marker.fpoAddress || marker.address || marker.registeredAddress || `Block Development Complex, ${marker.district}`}</strong>
+                  <span>{marker.pincode ? `Pincode: ${marker.pincode}, ${marker.state}` : `${marker.district}, ${marker.state}`}</span>
                 </div>
               </div>
             </div>

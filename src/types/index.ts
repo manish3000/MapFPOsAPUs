@@ -73,6 +73,7 @@ export interface MarkerItem {
   officer?: string
   pincode?: string
   address?: string
+  fpoAddress?: string
 
   // New 38-column official schema & metadata fields
   sNo?: number | string

@@ -2,6 +2,7 @@ import { useState, useMemo } from "react"
 import Icon from "../common/Icon"
 import Tag from "../common/Tag"
 import type { MarkerItem } from "../../types"
+import CropIcon from "../common/CropIcon"
 
 interface DistrictUnitsDrawerProps {
   districtName: string
@@ -207,6 +208,7 @@ export default function DistrictUnitsDrawer({
                 onClick={() => setSelectedCrop(selectedCrop === crop ? "all" : crop)}
                 style={{ cursor: "pointer", border: "1px solid var(--border)", whiteSpace: "nowrap" }}
               >
+                <CropIcon crop={crop} size={13} />
                 {crop}
               </button>
             ))}
@@ -304,6 +306,7 @@ export default function DistrictUnitsDrawer({
                 <div className="district-unit-card__crops">
                   {m.crops.map((c) => (
                     <span key={c} className="district-unit-crop-pill">
+                      <CropIcon crop={c} size={13} />
                       {c}
                     </span>
                   ))}

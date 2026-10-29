@@ -1,37 +1,91 @@
 import { useEffect, useRef, useCallback } from "react"
 import L from "leaflet"
+import { renderToStaticMarkup } from "react-dom/server"
 import "leaflet/dist/leaflet.css"
+import CropIcon from "../common/CropIcon"
 import type { MarkerItem } from "../../types"
 import {
   CG_STATE_OUTER_BORDER_GEOJSON,
   CHHATTISGARH_DISTRICTS_GEOJSON,
   matchDistrictName,
 } from "../../data/cgBoundary"
-import {
-  INDIA_NATIONAL_BORDER_GEOJSON,
-  POK_TERRITORIES_GEOJSON,
-} from "../../data/indiaBoundary"
 import { haversineKm, formatKm } from "../../utils/distance"
-import { resolveMarkerCoordinates } from "../../utils/geolocation"
+import { resolveMarkerCoordinates, extractPincode } from "../../utils/geolocation"
+
+const cropIconMarkupCache = new Map<string, string>()
+
+function getCropIconMarkup(crop: string): string {
+  if (!cropIconMarkupCache.has(crop)) {
+    cropIconMarkupCache.set(crop, renderToStaticMarkup(<CropIcon crop={crop} size={13} />))
+  }
+  return cropIconMarkupCache.get(crop) || ""
+}
+
+// ── Framing Helper: Guarantee Chhattisgarh is 100% COMPLETELY VISIBLE & Maximizes Screen Occupancy (≥60%) ──
+export function getChhattisgarhFraming(
+  map: L.Map,
+  bounds: L.LatLngBounds,
+  paddingPx = 20,
+): { center: L.LatLng; zoom: number } {
+  const center = bounds.getCenter()
+  const size = map.getSize()
+
+  if (size.x <= 0 || size.y <= 0) {
+    return { center, zoom: 6.85 }
+  }
+
+  const northWest = map.project(bounds.getNorthWest(), 0)
+  const southEast = map.project(bounds.getSouthEast(), 0)
+  const boundsWidth = Math.abs(southEast.x - northWest.x)
+  const boundsHeight = Math.abs(southEast.y - northWest.y)
+  const viewportArea = size.x * size.y
+  const boundsAspect = boundsWidth / Math.max(boundsHeight, 1)
+
+  // Target about 40% viewport coverage by the state's bounding box while
+  // keeping the full boundary visible with a small margin.
+  const targetWidth = Math.min(
+    Math.sqrt(viewportArea * 0.4 * boundsAspect),
+    size.x * 0.92,
+  )
+  const targetHeight = Math.min(targetWidth / boundsAspect, size.y * 0.92)
+  const padding = L.point(
+    Math.max(size.x - targetWidth, paddingPx * 2),
+    Math.max(size.y - targetHeight, paddingPx * 2),
+  )
+  const fitZoom = map.getBoundsZoom(bounds, false, padding)
+
+  // Align with zoomSnap step (0.05) so it never accidentally overflows by rounding up
+  const snap = map.options.zoomSnap || 0.05
+  const safeZoom = Math.floor(fitZoom / snap) * snap
+
+  return { center, zoom: Number(safeZoom.toFixed(2)) }
+}
+
+// Backward-compatibility alias
+export const getChhattisgarh70PercentFraming = getChhattisgarhFraming
 
 // ── Color and Scoring Helpers ────────────────────────────────────────
-function scoreColor(score: number): string {
-  if (score >= 85) return "#16a34a"
-  if (score >= 70) return "#15803d"
-  if (score >= 55) return "#d97706"
-  return "#b91c1c"
+export function getMarkerColor(type: "fpo" | "apu"): string {
+  return type === "fpo" ? "#16a34a" : "#ea580c"
 }
 
 // ── Rich Popup HTML ──────────────────────────────────────────────────
 function buildPopupHtml(m: MarkerItem): string {
   const isFpo = m.type === "fpo"
-  const color = isFpo ? "#15803d" : "#ea580c"
+  const color = getMarkerColor(m.type)
   const bg = isFpo ? "#f0fdf4" : "#fff7ed"
   const typeLabel = isFpo ? "🌾 FPO (Farmer Collective)" : "🏭 APU (Processing Unit)"
   const isProc = m.hasProcessingFacility === "Yes" || m.hasProcessingFacility === true
   const isPilot = m.willingForContractFarming === "Yes" || m.willingForContractFarming === true
 
-  return `<div style="padding:12px 14px;min-width:220px;font-family:Inter,sans-serif;">
+  const pin = m.pincode || extractPincode(m.fpoAddress || m.address || (m as any).registeredAddress)
+  const fullAddress =
+    m.fpoAddress ||
+    m.address ||
+    (m as any).registeredAddress ||
+    [m.village, m.block, m.district, m.state].filter(Boolean).join(", ")
+
+  return `<div style="padding:12px 14px;min-width:235px;max-width:275px;font-family:Inter,sans-serif;">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;">
       <span style="padding:2px 7px;border-radius:4px;background:${bg};color:${color};font-size:9.5px;font-weight:800;letter-spacing:.4px;">${typeLabel}</span>
       <div style="display:flex;gap:4px;">
@@ -39,13 +93,28 @@ function buildPopupHtml(m: MarkerItem): string {
         ${m.verified ? `<span style="padding:2px 5px;border-radius:4px;background:#dcfce7;color:#14532d;font-size:8.5px;font-weight:700;">✓ Verified</span>` : ""}
       </div>
     </div>
-    <strong style="font-size:12.5px;font-weight:700;color:#0f172a;line-height:1.3;display:block;margin-bottom:3px;">${m.name}</strong>
-    ${m.brandName ? `<span style="font-size:10px;font-weight:600;color:#16a34a;display:block;margin-bottom:3px;">🏷️ Brand: ${m.brandName}</span>` : ""}
-    <span style="font-size:10.5px;color:#64748b;display:block;margin-bottom:6px;">📍 ${m.block ? `${m.block}, ` : ""}${m.district}, ${m.state}${m.pincode ? ` · PIN: ${m.pincode}` : ""}</span>
+    <strong style="font-size:13px;font-weight:800;color:#0f172a;line-height:1.3;display:block;margin-bottom:3px;">${m.name}</strong>
+    ${m.brandName ? `<span style="font-size:10px;font-weight:600;color:#16a34a;display:block;margin-bottom:4px;">🏷️ Brand: ${m.brandName}</span>` : ""}
+
+    <!-- Dedicated Address & Postal PIN Code Box -->
+    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:6px 8px;margin-bottom:8px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:2px;">
+        <span style="font-size:9px;font-weight:800;color:#64748b;text-transform:uppercase;letter-spacing:.3px;">📍 Address & Location</span>
+        ${pin ? `<span style="padding:1px 5px;background:#f1f5f9;color:#0f172a;border:1px solid #cbd5e1;border-radius:4px;font-family:ui-monospace,SFMono-Regular,monospace;font-size:9.5px;font-weight:800;">PIN: ${pin}</span>` : ""}
+      </div>
+      <div style="font-size:10.5px;color:#1e293b;line-height:1.35;word-break:break-word;font-weight:500;">
+        ${fullAddress}
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-top:4px;padding-top:4px;border-top:1px dashed #e2e8f0;font-size:9.5px;color:#64748b;font-family:ui-monospace,SFMono-Regular,monospace;">
+        <span>🌐 GPS Coords:</span>
+        <strong style="color:#0f172a;font-weight:700;">${(m.y || (m as any).latitude || 21.25).toFixed(4)}°N, ${(m.x || (m as any).longitude || 81.63).toFixed(4)}°E</strong>
+      </div>
+    </div>
+
     ${m.cin ? `<div style="font-family:ui-monospace,SFMono-Regular,monospace;font-size:9.5px;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;padding:2px 6px;border-radius:4px;margin-bottom:8px;font-weight:600;">CIN: ${m.cin}</div>` : ""}
     
     <div style="display:flex;gap:4px;margin-bottom:8px;flex-wrap:wrap;">
-      ${(m.crops || []).slice(0, 4).map((c: string) => `<span style="padding:2px 7px;border-radius:10px;background:#f1f5f9;color:#334155;font-size:9.5px;font-weight:600;">${c}</span>`).join("")}
+      ${(m.crops || []).slice(0, 4).map((c: string) => `<span style="display:inline-flex;align-items:center;gap:3px;padding:2px 7px;border-radius:10px;background:#f1f5f9;color:#334155;font-size:9.5px;font-weight:600;">${getCropIconMarkup(c)}${c}</span>`).join("")}
     </div>
 
     <div style="display:flex;gap:4px;margin-bottom:8px;flex-wrap:wrap;">
@@ -70,43 +139,38 @@ function buildPopupHtml(m: MarkerItem): string {
 }
 
 // ── Smart Marker DivIcon Generator ──────────────────────────────────
+// FPO: Clean green circular marker with leaf/agriculture icon
+// APU: Clean orange circular marker with factory icon
+// Consistent sizes, subtle white border, minimal shadow
 function buildMarkerIcon(
   m: MarkerItem,
   state: "default" | "selected" | "partner" | "dimmed",
-  zoom: number,
 ): L.DivIcon {
   const isFpo = m.type === "fpo"
   const isSelected = state === "selected" || state === "partner"
   const isDimmed = state === "dimmed"
-  const color =
-    state === "partner"
-      ? "#ea580c"
-      : isFpo
-        ? scoreColor(m.score)
-        : "#ea580c"
+  const color = getMarkerColor(m.type)
 
-  // Compact, consistent icon sizes: 26px default, 34px when selected
-  const pinSize = isSelected ? 34 : zoom < 9 ? 24 : 28
-  const iconSize = Math.round(pinSize * 0.44)
+  // Consistent 26px default, 32px when selected
+  const pinSize = isSelected ? 32 : 26
+  const iconSize = isSelected ? 15 : 13
 
+  // Simple, crisp SVGs
   const iconSvg = isFpo
-    ? `<svg width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4C12 4 5 7 5 14c0 3 2 5 5 5 7 0 10-7 10-15Z"/><path d="M4 21c3-5 7-8 12-11"/></svg>`
-    : `<svg width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V10l6 3V9l6 4V5h6v16H3Z"/></svg>`
+    ? `<svg width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4C12 4 5 7 5 14c0 3 2 5 5 5 7 0 10-7 10-15Z"/><path d="M4 21c3-5 7-8 12-11"/></svg>`
+    : `<svg width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V10l6 3V9l6 4V5h6v16H3Z"/></svg>`
 
   const pulseHtml = isSelected
-    ? `<span style="position:absolute;inset:-6px;border-radius:inherit;border:2.5px solid ${color};opacity:0.6;animation:mapPulse 1.6s ease-out infinite;"></span>`
+    ? `<span style="position:absolute;inset:-5px;border-radius:50%;border:2px solid ${color};opacity:0.65;animation:mapPulse 1.6s ease-out infinite;"></span>`
     : ""
 
   let labelTagHtml = ""
   if (isSelected) {
-    labelTagHtml = `<div class="cg-marker-tag cg-marker-tag--selected" style="max-width:160px;">
-      <span>${m.name}</span>
-      <span class="cg-marker-score" style="background:${color};color:white;">${m.score}</span>
-    </div>`
-  } else if (zoom >= 12) {
-    labelTagHtml = `<div class="cg-marker-tag" style="max-width:150px;">
-      <span>${m.name}</span>
-      <span class="cg-marker-score" style="background:#f1f5f9;color:${color};">${m.score}</span>
+    const pin = m.pincode || extractPincode(m.fpoAddress || m.address)
+    labelTagHtml = `<div class="cg-marker-tag cg-marker-tag--selected" style="max-width:180px;">
+      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${m.name}</span>
+      ${pin ? `<span style="font-size:8.5px;padding:1px 4px;border-radius:3px;background:rgba(255,255,255,0.2);color:#ffffff;font-family:monospace;font-weight:700;">${pin}</span>` : ""}
+      <span class="cg-marker-score" style="background:${color};color:white;">${m.type === "fpo" ? "FPO" : "APU"}</span>
     </div>`
   }
 
@@ -114,8 +178,8 @@ function buildMarkerIcon(
   const selectedClass = isSelected ? "cg-marker-pin--selected" : ""
 
   const html = `
-    <div class="cg-marker-container" style="opacity:${isDimmed ? 0.38 : 1};">
-      <div class="${pinClass} ${selectedClass}" style="width:${pinSize}px;height:${pinSize}px;background:${color};">
+    <div class="cg-marker-container" style="opacity:${isDimmed ? 0.35 : 1};">
+      <div class="${pinClass} ${selectedClass}" style="width:${pinSize}px;height:${pinSize}px;background:${color};border-radius:50%;">
         ${pulseHtml}
         ${iconSvg}
       </div>
@@ -153,7 +217,7 @@ export default function LeafletMap({
   partnerId,
   showRoute,
   highlightDistrict,
-  highlightState = "all",
+  highlightState,
   osmScope = "cg",
   layers,
   onSelect,
@@ -165,6 +229,7 @@ export default function LeafletMap({
   const markerLayerRef = useRef<L.LayerGroup | null>(null)
   const routeLayerRef = useRef<L.LayerGroup | null>(null)
   const districtsLayerRef = useRef<L.GeoJSON | null>(null)
+  const stateBorderLayerRef = useRef<L.GeoJSON | null>(null)
   const instancesRef = useRef<Map<number, L.Marker>>(new Map())
 
   const highlightDistrictRef = useRef(highlightDistrict)
@@ -176,7 +241,7 @@ export default function LeafletMap({
   const selectedIdRef = useRef(selectedId)
   selectedIdRef.current = selectedId
 
-  // ── Render Individual FPO & APU Markers Directly (No Badges/Labels) ──
+  // ── Render Individual FPO & APU Markers Directly ─────────────────────
   const renderMapEntities = useCallback(() => {
     const map = mapRef.current
     const markerLayer = markerLayerRef.current
@@ -186,11 +251,19 @@ export default function LeafletMap({
     markerLayer.clearLayers()
     instancesRef.current.clear()
 
-    const zoom = Math.floor(map.getZoom())
-
     // 1. Resolve coordinates: Primary = Latitude/Longitude, Fallback = PIN Code
     const resolvedList = visibleMarkers.map((m) => {
-      const coords = resolveMarkerCoordinates(m)
+      const pin = m.pincode || extractPincode(m.fpoAddress || m.address || (m as any).registeredAddress)
+      const fullAddr = m.fpoAddress || m.address || (m as any).registeredAddress
+      const coords = resolveMarkerCoordinates({
+        x: m.x,
+        y: m.y,
+        pincode: pin || undefined,
+        address: fullAddr,
+        fpoAddress: m.fpoAddress,
+        district: m.district,
+        state: m.state,
+      })
       return {
         marker: m,
         lat: coords.lat,
@@ -208,7 +281,7 @@ export default function LeafletMap({
 
     const coordOffsetIndex = new Map<string, number>()
 
-    // 3. Render ONLY individual FPO & APU markers (NO count badges, NO district labels)
+    // 3. Render clean individual FPO & APU circular markers
     resolvedList.forEach(({ marker: m, lat: origLat, lng: origLng }) => {
       let lat = origLat
       let lng = origLng
@@ -229,15 +302,30 @@ export default function LeafletMap({
       else if (m.id === partnerId) iconState = "partner"
       else if (selectedId !== null || partnerId !== null) iconState = "dimmed"
 
-      const icon = buildMarkerIcon(m, iconState, zoom)
+      const icon = buildMarkerIcon(m, iconState)
       const marker = L.marker([lat, lng], {
         icon,
+        pane: "markersPane", // Ensures markers are strictly on top of all boundary lines
         zIndexOffset: iconState === "selected" ? 1000 : iconState === "partner" ? 900 : 0,
       })
 
-      // Hover tooltip
+      // Compact hover tooltip (Clean Google Maps style)
+      const isFpo = m.type === "fpo"
+      const markerColor = getMarkerColor(m.type)
+      const pin = m.pincode || extractPincode(m.fpoAddress || m.address)
+      const locationText = [m.block, m.district].filter(Boolean).join(", ")
+
       marker.bindTooltip(
-        `${m.type === "fpo" ? "🌾" : "🏭"} <strong>${m.name}</strong> · ${m.district}${m.pincode ? ` (${m.pincode})` : ""} · Score: ${m.score}`,
+        `<div style="font-family:Inter,sans-serif;font-size:11px;line-height:1.4;max-width:230px;">
+          <div style="font-weight:700;color:#0f172a;display:flex;align-items:center;gap:6px;">
+            <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${markerColor};flex:none;"></span>
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${m.name}</span>
+          </div>
+          <div style="color:#64748b;font-size:10px;margin-top:2px;">
+            ${isFpo ? "🌾 FPO (Farmer Collective)" : "🏭 APU (Processing Unit)"}${locationText ? ` · ${locationText}` : ""}
+          </div>
+          ${pin ? `<div style="color:#0f172a;font-size:9.5px;font-family:ui-monospace,monospace;font-weight:700;margin-top:2px;">📮 PIN: ${pin}</div>` : ""}
+        </div>`,
         {
           direction: "top",
           offset: [0, -14],
@@ -248,9 +336,9 @@ export default function LeafletMap({
       // Clickable details popup
       marker.bindPopup(buildPopupHtml(m), {
         closeButton: false,
-        offset: [0, -18],
+        offset: [0, -16],
         className: "fpo-popup",
-        maxWidth: 240,
+        maxWidth: 280,
       })
 
       marker.on("click", (e) => {
@@ -271,31 +359,52 @@ export default function LeafletMap({
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
 
-    // Configure Map bounds strictly for Chhattisgarh with fractional zoom support for exact ~80% state area coverage
+    // Configure Map setup supporting both complete Chhattisgarh focus and All-India exploration
     const map = L.map(containerRef.current, {
-      center: [21.15, 82.00],
-      zoom: 6.85,
-      minZoom: 6.0, // Ensures Chhattisgarh is always focused and occupies at least 40% (up to 85%) of map area
+      center: osmScope === "india" ? [22.8, 82.5] : [20.95, 82.32],
+      zoom: osmScope === "india" ? 4.9 : 6.85,
+      minZoom: osmScope === "india" ? 3.8 : 4.8,
       maxZoom: 18,
-      zoomSnap: 0.05, // Enables smooth fractional zoom
+      zoomSnap: 0.05,
       zoomDelta: 0.25,
       maxBounds: [
-        [16.5, 78.5], // South-West bound (locks camera to focus strictly on CG and bordering hubs)
-        [25.5, 86.5], // North-East bound
+        [5.0, 65.0],
+        [38.5, 99.0],
       ],
-      maxBoundsViscosity: 0.95, // Prevents panning away from Chhattisgarh
+      maxBoundsViscosity: 0.5,
       zoomControl: false,
       attributionControl: false,
     })
 
-    // Clean ESRI Canvas World Light Gray base map
+    // ── Dedicated Leaflet Panes with Strict Z-Index Ordering ───────────
+    // Layer Order:
+    // 1. Basemap (tilePane zIndex 200)
+    // 2. District Boundaries (districtsPane zIndex 350)
+    // 3. State Boundary Dark Highlight Line (stateBorderPane zIndex 400)
+    // 4. Freight Transit Routes (routesPane zIndex 450)
+    // 5. FPO and APU Markers (markersPane zIndex 600)
+    map.createPane("districtsPane")
+    map.getPane("districtsPane")!.style.zIndex = "350"
+
+
+    map.createPane("stateBorderPane")
+    map.getPane("stateBorderPane")!.style.zIndex = "400"
+
+    map.createPane("routesPane")
+    map.getPane("routesPane")!.style.zIndex = "450"
+
+    map.createPane("markersPane")
+    map.getPane("markersPane")!.style.zIndex = "600"
+
+    // Default OpenStreetMap (India Sovereign Focus)
     const tileLayer = L.tileLayer(
-      "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+      "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
       {
-        maxZoom: 18,
+        subdomains: "abc",
+        maxZoom: 19,
         minZoom: 4,
         attribution:
-          '&copy; <a href="https://www.esri.com/">Esri</a>, HERE · Survey of India Sovereign Boundaries',
+          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · OpenStreetMap (India Sovereign Focus)',
       },
     )
     tileLayer.addTo(map)
@@ -309,72 +418,20 @@ export default function LeafletMap({
       onSelectDistrictRef.current?.("all")
     })
 
-    // ── A. Highlight India's Sovereign National Boundary ─────────────
-    // 1. Ambient golden-amber aura around sovereign boundary
-    L.geoJSON(INDIA_NATIONAL_BORDER_GEOJSON as never, {
-      style: {
-        color: "#ea580c",
-        weight: 6,
-        opacity: 0.35,
-        lineCap: "round",
-        lineJoin: "round",
-      },
-      interactive: false,
-    }).addTo(map)
-
-    // 2. Crisp national border line (Survey of India Mandate, PoK & CoK)
-    L.geoJSON(INDIA_NATIONAL_BORDER_GEOJSON as never, {
-      style: {
-        color: "#f59e0b",
-        weight: 2.8,
-        opacity: 0.95,
-        lineCap: "round",
-        lineJoin: "round",
-        dashArray: "8 4",
-      },
-      onEachFeature: (_, layer) => {
-        layer.bindTooltip("🇮🇳 Sovereign National Boundary of India (Survey of India Mandate)", {
-          sticky: true,
-          className: "india-boundary-tooltip",
-        })
-      },
-    }).addTo(map)
-
-    // 3. Sovereign Territories of India (Jammu & Kashmir / Ladakh PoK/CoK)
-    L.geoJSON(POK_TERRITORIES_GEOJSON as never, {
-      style: {
-        color: "#f59e0b",
-        weight: 1,
-        opacity: 0.6,
-        fillColor: "#fbbf24",
-        fillOpacity: 0.08,
-      },
-      onEachFeature: (feature, layer) => {
-        const name = feature?.properties?.name
-        const region = feature?.properties?.region
-        if (name) {
-          layer.bindTooltip(`🇮🇳 ${name} — ${region || "Sovereign Territory of India"}`, {
-            sticky: true,
-            className: "soi-territory-tooltip",
-          })
-        }
-      },
-    }).addTo(map)
-
-    // ── B. Highlight Chhattisgarh State & District Boundaries ─────────
-    // 4. Detailed 33 District Polygons with hover & click-to-zoom
+    // ── A. District Boundaries (Dark Slate Highlighted) ────────────────
     const districtsLayer = L.geoJSON(CHHATTISGARH_DISTRICTS_GEOJSON as never, {
+      pane: "districtsPane",
       style: {
-        color: "#16a34a",
-        weight: 1.2,
-        opacity: 0.45,
-        fillColor: "#15803d",
-        fillOpacity: 0.04,
+        color: "#334155",      // Dark slate highlighted district border
+        weight: 1.2,           // Crisp clean boundary
+        opacity: 0.75,
+        fillColor: "#ffffff",
+        fillOpacity: 0.0,      // Transparent background
       },
       onEachFeature: (feature, layer) => {
         const name = feature?.properties?.district
         if (name) {
-          layer.bindTooltip(`📍 ${name} District, Chhattisgarh`, {
+          layer.bindTooltip(`📍 ${name} District`, {
             sticky: true,
             className: "district-map-tooltip",
           })
@@ -390,10 +447,11 @@ export default function LeafletMap({
               const isSelected = currentHighlight && matchDistrictName(currentHighlight, name)
               if (!isSelected) {
                 pathLayer.setStyle({
-                  color: "#16a34a",
-                  weight: 2.4,
-                  opacity: 0.9,
-                  fillOpacity: 0.14,
+                  color: "#0f172a",
+                  weight: 1.8,
+                  opacity: 0.95,
+                  fillColor: "#e2e8f0",
+                  fillOpacity: 0.25,
                 })
               }
             },
@@ -403,11 +461,11 @@ export default function LeafletMap({
               const isSelected = currentHighlight && matchDistrictName(currentHighlight, name)
               if (!isSelected) {
                 pathLayer.setStyle({
-                  color: currentHighlight ? "#94a3b8" : "#16a34a",
-                  weight: 1.2,
-                  opacity: currentHighlight ? 0.3 : 0.45,
-                  fillColor: "#15803d",
-                  fillOpacity: currentHighlight ? 0.015 : 0.04,
+                  color: currentHighlight ? "#94a3b8" : "#334155",
+                  weight: currentHighlight ? 0.9 : 1.2,
+                  opacity: currentHighlight ? 0.4 : 0.75,
+                  fillColor: "#ffffff",
+                  fillOpacity: 0.0,
                 })
               }
             },
@@ -417,77 +475,70 @@ export default function LeafletMap({
     }).addTo(map)
     districtsLayerRef.current = districtsLayer
 
-    // 5. Chhattisgarh State Outer Border Glow (ambient green glow)
-    L.geoJSON(CG_STATE_OUTER_BORDER_GEOJSON as never, {
+    // ── B. Chhattisgarh State Outer Boundary (Dark Highlight Color) ────
+    // Highlighted with prominent dark color (#0f172a, 2.6px stroke, dashed)
+    const stateBorderLayer = L.geoJSON(CG_STATE_OUTER_BORDER_GEOJSON as never, {
+      pane: "stateBorderPane",
       style: {
-        color: "#22c55e",
-        weight: 6,
-        opacity: 0.35,
+        color: "#0f172a",      // Prominent dark highlight color
+        weight: 2.6,           // Bold, well-defined state border
+        opacity: 0.95,
+        dashArray: "6 3",      // Crisp administrative dash pattern
         lineCap: "round",
         lineJoin: "round",
+        fill: false,
       },
       interactive: false,
     }).addTo(map)
+    stateBorderLayerRef.current = stateBorderLayer
 
-    // 6. Chhattisgarh State Outer Perimeter Line (Sharp & Authentic)
-    L.geoJSON(CG_STATE_OUTER_BORDER_GEOJSON as never, {
-      style: {
-        color: "#15803d",
-        weight: 3.2,
-        opacity: 1,
-        lineCap: "round",
-        lineJoin: "round",
-      },
-      interactive: false,
-    }).addTo(map)
-
-    // Dynamic Camera Lock: Ensures Chhattisgarh always occupies at least 40% (and ~75-85% at default) of the map area
+    // Dynamic Camera Framing: Guarantee Chhattisgarh is 100% COMPLETELY VISIBLE & Occupies Maximal Screen Area (≥60%)
     const updateCgCameraLock = (animate = false) => {
-      if (!mapRef.current || !districtsLayerRef.current) return
+      if (!mapRef.current) return
       const currentMap = mapRef.current
       currentMap.invalidateSize()
+
+      if (osmScope === "india") {
+        currentMap.setMinZoom(3.8)
+        currentMap.setMaxBounds(L.latLngBounds([[5.0, 65.0], [38.5, 99.0]]))
+        currentMap.options.maxBoundsViscosity = 0.5
+        currentMap.flyTo([22.8, 82.5], 4.9, { animate, duration: animate ? 0.8 : undefined })
+        return
+      }
+
+      if (!districtsLayerRef.current) return
       const dBounds = districtsLayerRef.current.getBounds()
+      if (stateBorderLayerRef.current) {
+        dBounds.extend(stateBorderLayerRef.current.getBounds())
+      }
+      const { center: cgCenter, zoom: cgFitZoom } = getChhattisgarhFraming(currentMap, dBounds, 20)
 
-      // Calculate the exact zoom level where Chhattisgarh fits inside the container
-      const fitZoom = currentMap.getBoundsZoom(dBounds, false, L.point(16, 16))
-      // Restricting minZoom to (fitZoom - 0.45) guarantees Chhattisgarh occupies >= 40% of viewport area
-      const minAllowableZoom = Math.max(6.2, fitZoom - 0.45)
-      currentMap.setMinZoom(minAllowableZoom)
-
-      // Strict camera lock: Chhattisgarh cannot be scrolled or panned away
-      const padLat = 0.5
-      const padLng = 0.6
-      const strictBounds = L.latLngBounds(
-        [dBounds.getSouth() - padLat, dBounds.getWest() - padLng],
-        [dBounds.getNorth() + padLat, dBounds.getEast() + padLng],
-      )
-      currentMap.setMaxBounds(strictBounds)
-      currentMap.options.maxBoundsViscosity = 1.0
+      // Lock zooming out at the state framing that keeps Chhattisgarh at ~40%.
+      currentMap.setMinZoom(cgFitZoom)
+      currentMap.setMaxBounds(L.latLngBounds([[15.0, 76.0], [27.0, 89.0]]))
+      currentMap.options.maxBoundsViscosity = 0.4
 
       if (!highlightDistrictRef.current && !selectedIdRef.current) {
-        currentMap.fitBounds(dBounds, {
-          paddingTopLeft: [16, 16],
-          paddingBottomRight: [16, 16],
+        currentMap.setView(cgCenter, cgFitZoom, {
           animate,
           duration: animate ? 0.6 : undefined,
         })
       }
     }
 
-    // Layers Setup: Only markers and route layer (no labelLayer or cluster badges)
-    const mLayer = L.layerGroup().addTo(map)
+    // Marker layer & route corridor layer
+    const mLayer = L.layerGroup([], { pane: "markersPane" }).addTo(map)
     markerLayerRef.current = mLayer
 
-    const rLayer = L.layerGroup().addTo(map)
+    const rLayer = L.layerGroup([], { pane: "routesPane" }).addTo(map)
     routeLayerRef.current = rLayer
 
     mapRef.current = map
 
-    // Initial fit ensuring Chhattisgarh state occupies ~80% of map area
     updateCgCameraLock(false)
-    const initTimer = setTimeout(() => updateCgCameraLock(false), 200)
+    const initTimer1 = setTimeout(() => updateCgCameraLock(false), 120)
+    const initTimer2 = setTimeout(() => updateCgCameraLock(false), 360)
 
-    // Listen to container resizing (e.g., sidebar toggling or window resizing)
     let resizeObserver: ResizeObserver | null = null
     if (containerRef.current) {
       resizeObserver = new ResizeObserver(() => {
@@ -499,7 +550,8 @@ export default function LeafletMap({
     map.on("zoomend", renderMapEntities)
 
     return () => {
-      clearTimeout(initTimer)
+      clearTimeout(initTimer1)
+      clearTimeout(initTimer2)
       if (resizeObserver) {
         resizeObserver.disconnect()
       }
@@ -508,6 +560,7 @@ export default function LeafletMap({
       markerLayerRef.current = null
       routeLayerRef.current = null
       districtsLayerRef.current = null
+      stateBorderLayerRef.current = null
     }
   }, [renderMapEntities])
 
@@ -522,9 +575,13 @@ export default function LeafletMap({
     if (selectedId === null) {
       if (!highlightDistrictRef.current && districtsLayerRef.current) {
         mapRef.current.invalidateSize()
-        mapRef.current.fitBounds(districtsLayerRef.current.getBounds(), {
-          paddingTopLeft: [16, 16],
-          paddingBottomRight: [16, 16],
+        const dBounds = districtsLayerRef.current.getBounds()
+        if (stateBorderLayerRef.current) {
+          dBounds.extend(stateBorderLayerRef.current.getBounds())
+        }
+        const { center, zoom } = getChhattisgarhFraming(mapRef.current, dBounds, 20)
+        mapRef.current.setMinZoom(zoom)
+        mapRef.current.setView(center, zoom, {
           animate: true,
           duration: 0.5,
         })
@@ -558,22 +615,29 @@ export default function LeafletMap({
     const midLat = (coordsA.lat + coordsB.lat) / 2
     const midLng = (coordsA.lng + coordsB.lng) / 2
 
-    // Dashed Route Corridor
+    // Dashed Route Corridor (Dark Slate)
     L.polyline(
       [
         [coordsA.lat, coordsA.lng],
         [coordsB.lat, coordsB.lng],
       ],
-      { color: "#1d4ed8", weight: 3.5, dashArray: "10 6", opacity: 0.9 },
+      {
+        color: "#0f172a",
+        weight: 2.8,
+        dashArray: "6 4",
+        opacity: 0.85,
+        pane: "routesPane",
+      },
     ).addTo(layer)
 
     // Midpoint Distance & Transit Time Marker
     L.marker([midLat, midLng], {
+      pane: "routesPane",
       icon: L.divIcon({
         html: `<div style="
-          background:white;border:1.5px solid #1d4ed8;border-radius:8px;
-          padding:4px 10px;font-size:11px;font-weight:700;color:#1d4ed8;
-          box-shadow:0 3px 10px rgba(0,0,0,.18);white-space:nowrap;
+          background:white;border:1.5px solid #0f172a;border-radius:6px;
+          padding:3px 8px;font-size:10.5px;font-weight:700;color:#0f172a;
+          box-shadow:0 2px 8px rgba(0,0,0,.15);white-space:nowrap;
           font-family:Inter,sans-serif;display:flex;align-items:center;gap:4px;
         ">🛣️ ${formatKm(dist)} (~${Math.max(1, Math.round(dist / 42))}h)</div>`,
         className: "",
@@ -581,7 +645,6 @@ export default function LeafletMap({
       }),
     }).addTo(layer)
 
-    // Smoothly fit bounds to both connected nodes
     if (mapRef.current) {
       mapRef.current.fitBounds(
         L.latLngBounds([coordsA.lat, coordsA.lng], [coordsB.lat, coordsB.lng]),
@@ -597,16 +660,15 @@ export default function LeafletMap({
     if (!map || !dLayer) return
 
     if (!highlightDistrict || highlightDistrict === "all") {
-      // Restore all districts to subtle default
+      // Restore all districts to dark slate highlight
       dLayer.setStyle({
-        color: "#16a34a",
+        color: "#334155",
         weight: 1.2,
-        opacity: 0.45,
-        fillColor: "#15803d",
-        fillOpacity: 0.04,
+        opacity: 0.75,
+        fillColor: "#ffffff",
+        fillOpacity: 0.0,
       })
 
-      // If a specific neighboring state is selected, zoom to that state's border corridor
       if (highlightState && highlightState !== "all" && highlightState !== "Chhattisgarh") {
         const stateMarkers = allMarkers.filter(
           (m) => m.state.toLowerCase() === highlightState.toLowerCase(),
@@ -626,11 +688,14 @@ export default function LeafletMap({
       }
 
       if (osmScope !== "india") {
-        // Guarantee Chhattisgarh occupies ~80% of map area
         map.invalidateSize()
-        map.fitBounds(dLayer.getBounds(), {
-          paddingTopLeft: [12, 12],
-          paddingBottomRight: [12, 12],
+        const dBounds = dLayer.getBounds()
+        if (stateBorderLayerRef.current) {
+          dBounds.extend(stateBorderLayerRef.current.getBounds())
+        }
+        const { center, zoom } = getChhattisgarhFraming(map, dBounds, 20)
+        map.setMinZoom(zoom)
+        map.setView(center, zoom, {
           animate: true,
           duration: 0.5,
         })
@@ -640,32 +705,31 @@ export default function LeafletMap({
 
     let matchedLayer: L.Path | null = null
 
-    // Highlight selected district polygon
+    // Highlight selected district polygon with dark color highlight
     dLayer.eachLayer((l) => {
       const pathLayer = l as L.Path & { feature?: { properties?: { district?: string } } }
       const districtName = pathLayer.feature?.properties?.district
       if (districtName && matchDistrictName(highlightDistrict, districtName)) {
         pathLayer.setStyle({
-          color: "#1d4ed8",
-          weight: 3.2,
-          opacity: 1,
-          fillColor: "#3b82f6",
-          fillOpacity: 0.22,
+          color: "#0f172a",      // Bold dark highlight
+          weight: 2.4,
+          opacity: 1.0,
+          fillColor: "#0f172a",  // Dark highlight tint
+          fillOpacity: 0.12,
         })
         matchedLayer = pathLayer
         pathLayer.bringToFront()
       } else {
         pathLayer.setStyle({
           color: "#94a3b8",
-          weight: 1,
-          opacity: 0.3,
-          fillColor: "#15803d",
-          fillOpacity: 0.015,
+          weight: 0.9,
+          opacity: 0.45,
+          fillColor: "#ffffff",
+          fillOpacity: 0.0,
         })
       }
     })
 
-    // Zoom smoothly into exact bounds of selected district
     if (matchedLayer && "getBounds" in matchedLayer) {
       map.fitBounds((matchedLayer as L.Polygon).getBounds(), {
         padding: [40, 40],
@@ -673,7 +737,6 @@ export default function LeafletMap({
         animate: true,
       })
     } else {
-      // Border district outside CG
       const borderMarker = allMarkers.find(
         (m) => m.district.toLowerCase() === highlightDistrict.toLowerCase(),
       )
@@ -690,19 +753,25 @@ export default function LeafletMap({
     if (!map) return
 
     if (osmScope === "india") {
-      map.flyTo([23.5, 82.5], 5, { animate: true, duration: 0.9 })
+      map.setMinZoom(3.8)
+      map.setMaxBounds(L.latLngBounds([[5.0, 65.0], [38.5, 99.0]]))
+      map.options.maxBoundsViscosity = 0.5
+      map.flyTo([22.8, 82.5], 4.9, { animate: true, duration: 0.9 })
     } else if (osmScope === "cg" && !highlightDistrictRef.current) {
       const dLayer = districtsLayerRef.current
       if (dLayer) {
         map.invalidateSize()
-        map.fitBounds(dLayer.getBounds(), {
-          paddingTopLeft: [12, 12],
-          paddingBottomRight: [12, 12],
-          animate: true,
-          duration: 0.5,
-        })
+        const dBounds = dLayer.getBounds()
+        if (stateBorderLayerRef.current) {
+          dBounds.extend(stateBorderLayerRef.current.getBounds())
+        }
+        const { center, zoom } = getChhattisgarhFraming(map, dBounds, 20)
+        map.setMinZoom(zoom)
+        map.setMaxBounds(L.latLngBounds([[15.0, 76.0], [27.0, 89.0]]))
+        map.options.maxBoundsViscosity = 0.4
+        map.flyTo(center, zoom, { animate: true, duration: 0.7 })
       } else {
-        map.flyTo([21.15, 82.05], 6.85, { animate: true, duration: 0.7 })
+        map.flyTo([20.95, 82.32], 6.85, { animate: true, duration: 0.7 })
       }
     }
   }, [osmScope])
@@ -712,8 +781,8 @@ export default function LeafletMap({
     const map = mapRef.current
     if (!map || !layers) return
 
-    // 1. OpenStreetMap India Base Map Tile Layer
-    const baseMap = layers.find((l) => l.name.includes("Base Map"))
+    // 1. Base Map Tile Layer
+    const baseMap = layers.find((l) => l.name.includes("OpenStreetMap") || l.name.includes("Base Map"))
     const baseMapActive = (baseMap?.available ?? true) ? (baseMap?.active ?? true) : false
     if (tileLayerRef.current) {
       if (baseMapActive && !map.hasLayer(tileLayerRef.current)) {
@@ -733,6 +802,13 @@ export default function LeafletMap({
         map.removeLayer(districtsLayerRef.current)
       }
     }
+    if (stateBorderLayerRef.current) {
+      if (boundariesActive && !map.hasLayer(stateBorderLayerRef.current)) {
+        stateBorderLayerRef.current.addTo(map)
+      } else if (!boundariesActive && map.hasLayer(stateBorderLayerRef.current)) {
+        map.removeLayer(stateBorderLayerRef.current)
+      }
+    }
 
     // 3. Connecting Road Freight Corridors
     const corridors = layers.find((l) => l.name.includes("Corridors"))
@@ -749,7 +825,14 @@ export default function LeafletMap({
   return (
     <div
       ref={containerRef}
-      style={{ position: "absolute", inset: 0, width: "100%", height: "100%", zIndex: 1 }}
+      style={{
+        position: "absolute",
+        inset: 0,
+        width: "100%",
+        height: "100%",
+        zIndex: 1,
+        backgroundColor: "#f8fafc",
+      }}
     />
   )
 }

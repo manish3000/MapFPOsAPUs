@@ -51,7 +51,7 @@ export default function MapControls({
           icon="layers"
           onClick={() => setLayersOpen(!layersOpen)}
         >
-          Layers <span className="count">{enabledCount}</span>
+          Layers
         </Button>
         {layersOpen && (
           <div className="layer-popover">

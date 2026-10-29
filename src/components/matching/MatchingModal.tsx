@@ -3,6 +3,7 @@ import Icon from "../common/Icon"
 import type { MarkerItem } from "../../types"
 import { findMatches } from "../../utils/matching"
 import { formatKm } from "../../utils/distance"
+import CropIcon from "../common/CropIcon"
 
 interface MatchingModalProps {
   isOpen: boolean
@@ -225,6 +226,7 @@ export default function MatchingModal({
                         {sharedCrops.length > 0 ? (
                           sharedCrops.map((c) => (
                             <span key={c} className="crop-tag crop-tag--matched">
+                              <CropIcon crop={c} size={13} />
                               ✓ {c}
                             </span>
                           ))

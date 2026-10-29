@@ -1,5 +1,6 @@
 import { useState } from "react"
 import type { MarkerItem } from "../../types"
+import CropIcon from "../common/CropIcon"
 
 interface OfficialRegistryDetailsProps {
   marker: MarkerItem
@@ -65,7 +66,8 @@ function DetailRow({
         <div className="registry-chips-container">
           {valid.map((crop) => (
             <span key={crop} className="registry-crop-chip">
-              🌾 {crop}
+              <CropIcon crop={crop} size={14} />
+              {crop}
             </span>
           ))}
         </div>
@@ -406,7 +408,8 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
           <div className="registry-grid">
             <DetailRow label="State Name" value={stateName} />
             <DetailRow label="District Name" value={districtName} />
-            <DetailRow label={fpoRegAddrLabel} value={fpoRegisteredAddress} />
+            <DetailRow label={fpoRegAddrLabel} value={fpoRegisteredAddress || marker.fpoAddress || marker.address} />
+            {marker.pincode && <DetailRow label="Postal PIN Code" value={marker.pincode} />}
             <DetailRow label={fpoOfficeAddrLabel} value={fpoOfficeAddress} />
           </div>
         </div>

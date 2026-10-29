@@ -5,35 +5,79 @@ export default function Legend() {
   const [collapsed, setCollapsed] = useState(false)
 
   return (
-    <div className={`legend ${collapsed ? "legend--collapsed" : ""}`}>
+    <div
+      className={`map-legend ${collapsed ? "map-legend--collapsed" : ""}`}
+      role="region"
+      aria-label="Map Legend"
+    >
       <button
         type="button"
-        className="legend-title"
+        className="map-legend__header"
         onClick={() => setCollapsed(!collapsed)}
-        style={{ background: "none", border: "none", padding: 0, cursor: "pointer", width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center" }}
+        aria-label={collapsed ? "Expand map legend" : "Collapse map legend"}
       >
-        <strong>Legend</strong>
-        <Icon name="chevron" size={14} />
+        <span className="map-legend__title">Map Legend</span>
+        <span
+          style={{
+            display: "inline-flex",
+            transform: collapsed ? "rotate(180deg)" : "rotate(0deg)",
+            transition: "transform 0.2s ease",
+            color: "#64748b",
+          }}
+        >
+          <Icon name="chevron" size={12} />
+        </span>
       </button>
 
       {!collapsed && (
-        <>
-          <div>
-            <span className="legend-marker legend-marker--fpo">
-              <Icon name="leaf" size={10} />
+        <div className="map-legend__body">
+          {/* FPO Indicator */}
+          <div className="map-legend__item">
+            <span className="legend-marker-symbol legend-marker-symbol--fpo" title="Farmer Producer Organisation">
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M20 4C12 4 5 7 5 14c0 3 2 5 5 5 7 0 10-7 10-15Z" />
+                <path d="M4 21c3-5 7-8 12-11" />
+              </svg>
             </span>
-            FPO{" "}
-            <span className="legend-marker legend-marker--apu">
-              <Icon name="factory" size={10} />
+            <div className="map-legend__desc">
+              <strong>FPO</strong>
+              <span>Farmer Collective</span>
+            </div>
+          </div>
+
+          {/* APU Indicator */}
+          <div className="map-legend__item">
+            <span className="legend-marker-symbol legend-marker-symbol--apu" title="Agro Processing Unit">
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 21V10l6 3V9l6 4V5h6v16H3Z" />
+              </svg>
             </span>
-            APU
+            <div className="map-legend__desc">
+              <strong>APU</strong>
+              <span>Processing Unit</span>
+            </div>
           </div>
-          <div>
-            <span className="legend-line" />
-            Chhattisgarh <span className="legend-line legend-line--border" />
-            Border district
+
+          <div className="map-legend__divider" />
+
+          {/* Chhattisgarh State Boundary Indicator */}
+          <div className="map-legend__item">
+            <span className="legend-line-symbol legend-line-symbol--state" />
+            <div className="map-legend__desc">
+              <strong>Chhattisgarh Border</strong>
+              <span>Dark Highlight Line</span>
+            </div>
           </div>
-        </>
+
+          {/* District Boundary Indicator */}
+          <div className="map-legend__item">
+            <span className="legend-line-symbol legend-line-symbol--district" />
+            <div className="map-legend__desc">
+              <strong>District Boundary</strong>
+              <span>Dark Slate</span>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )
