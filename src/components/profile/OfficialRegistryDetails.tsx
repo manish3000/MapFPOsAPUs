@@ -121,9 +121,6 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
   // 1. Activity/ Product Focus
   const activityOrProductFocus = marker.activityOrProductFocus
 
-  // 2. Authorized Capital
-  const authorizedCapital = marker.authorizedCapital
-
   // 3. CIN
   const cin = marker.cin
 
@@ -142,17 +139,11 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
   // 8. FPO Registered Address
   const fpoRegisteredAddress = marker.fpoRegisteredAddress || marker.registeredAddress
 
-  // 9. Paid up Capital
-  const paidUpCapital = marker.paidUpCapital
-
   // 10. RoC
   const roc = marker.roc
 
   // 11. State Name
   const stateName = marker.stateName || marker.state
-
-  // 12. Last Year's Turnover (in Lakhs)
-  const lastYearTurnoverLakhs = marker.lastYearTurnoverLakhs || marker.turnover
 
   // 13. CEO Name
   const ceoName = marker.ceoName || marker.officer
@@ -184,9 +175,6 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
   // 22. Supporting Agencies
   const supportingAgencies = marker.supportingAgencies
 
-  // 23. Total Land Coverage
-  const totalLandCoverage = marker.totalLandCoverage
-
   // 24. Commodities
   const commodities =
     marker.commodities && marker.commodities.length > 0
@@ -211,8 +199,6 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
     roc,
     dateOfIncorporation,
     fpoAge,
-    authorizedCapital,
-    paidUpCapital,
     emailAddress,
   ].some(hasValue)
 
@@ -222,8 +208,6 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
     fpoContactNumber,
     members,
     womenMembers,
-    lastYearTurnoverLakhs,
-    totalLandCoverage,
   ].some(hasValue)
 
   const hasActivity = [
@@ -250,17 +234,14 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
   const handleCopyAll = () => {
     const lines: string[] = [`=== ${marker.name} (${marker.type.toUpperCase()}) Registry Record ===`]
     if (hasValue(activityOrProductFocus)) lines.push(`Activity/ Product Focus: ${activityOrProductFocus}`)
-    if (hasValue(authorizedCapital)) lines.push(`Authorized Capital: ${authorizedCapital}`)
     if (hasValue(cin)) lines.push(`CIN: ${cin}`)
     if (hasValue(companyStatus)) lines.push(`Company Status: ${companyStatus}`)
     if (hasValue(dateOfIncorporation)) lines.push(`Date of Incorporation: ${dateOfIncorporation}`)
     if (hasValue(emailAddress)) lines.push(`Email Address (As per MCA records): ${emailAddress}`)
     if (hasValue(fpoAge)) lines.push(`${fpoAgeLabel}: ${fpoAge}`)
     if (hasValue(fpoRegisteredAddress)) lines.push(`${fpoRegAddrLabel}: ${fpoRegisteredAddress}`)
-    if (hasValue(paidUpCapital)) lines.push(`Paid up Capital: ${paidUpCapital}`)
     if (hasValue(roc)) lines.push(`RoC: ${roc}`)
     if (hasValue(stateName)) lines.push(`State Name: ${stateName}`)
-    if (hasValue(lastYearTurnoverLakhs)) lines.push(`Last Year's Turnover (in Lakhs): ${lastYearTurnoverLakhs}`)
     if (hasValue(ceoName)) lines.push(`CEO Name: ${ceoName}`)
     if (hasValue(ceoPhone)) lines.push(`CEO Phone Number: ${ceoPhone}`)
     if (hasValue(districtName)) lines.push(`District Name: ${districtName}`)
@@ -271,7 +252,6 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
     if (hasValue(womenMembers)) lines.push(`Number of Women Members: ${womenMembers}`)
     if (hasValue(otherBusinessActivities)) lines.push(`Other Major Business Activities: ${otherBusinessActivities}`)
     if (hasValue(supportingAgencies)) lines.push(`Supporting Agencies: ${supportingAgencies}`)
-    if (hasValue(totalLandCoverage)) lines.push(`Total Land Coverage: ${totalLandCoverage}`)
     if (hasValue(commodities)) lines.push(`Commodities: ${commodities?.join(", ")}`)
 
     navigator.clipboard?.writeText(lines.join("\n"))
@@ -328,8 +308,6 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
             <DetailRow label="RoC" value={roc} />
             <DetailRow label="Date of Incorporation" value={dateOfIncorporation} />
             <DetailRow label={fpoAgeLabel} value={fpoAge} />
-            <DetailRow label="Authorized Capital" value={authorizedCapital} />
-            <DetailRow label="Paid up Capital" value={paidUpCapital} />
             <DetailRow
               label="Email Address (As per MCA records)"
               value={emailAddress}
@@ -387,11 +365,6 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
             <DetailRow label={fpoContactLabel} value={fpoContactNumber} isPhone />
             <DetailRow label="Number of Members" value={members} />
             <DetailRow label="Number of Women Members" value={womenMembers} />
-            <DetailRow
-              label="Last Year's Turnover (in Lakhs)"
-              value={lastYearTurnoverLakhs}
-            />
-            <DetailRow label="Total Land Coverage" value={totalLandCoverage} />
           </div>
         </div>
       )}
@@ -435,8 +408,6 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
             <DetailRow label="CBBO / POPI Contact" value={marker.cbboContact} isPhone />
             <DetailRow label="Brand Name" value={marker.brandName} />
             <DetailRow label="Working Products" value={marker.workingProductName} />
-            <DetailRow label="Available Qty for Sale" value={marker.availableQuantityForSale} />
-            <DetailRow label="Total Produce Qty" value={marker.produceQuantity} />
             <DetailRow label="Licenses Held" value={marker.licenses} />
             <DetailRow
               label="Processing Facility"
@@ -451,11 +422,6 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
               badgeColor={marker.willingForContractFarming === "Yes" || marker.willingForContractFarming === true ? "green" : "orange"}
             />
             <DetailRow label="Main Target Markets" value={marker.mainMarkets} />
-            <DetailRow label="Annual Turnover FY1" value={marker.turnoverFY1} />
-            <DetailRow label="Annual Turnover FY2" value={marker.turnoverFY2} />
-            <DetailRow label="Annual Turnover FY3" value={marker.turnoverFY3} />
-            <DetailRow label="Net Profit/Loss FY3" value={marker.netProfitLossFY3} />
-            <DetailRow label="Turnover Growth FY2–FY3" value={marker.turnoverGrowthPercent} />
             <DetailRow label="Remarks" value={marker.remarks} />
           </div>
         </div>

@@ -21,17 +21,21 @@ import { useAuthStore, initAuth, logout } from "./admin/authStore"
 import { useAdminStore, getIntegratedMarkers } from "./admin/adminStore"
 import { ROLE_LABELS } from "./admin/authTypes"
 import "./admin/admin.css"
-import { markers, ALL_DISTRICTS } from "./data/markers"
+import { ALL_DISTRICTS } from "./data/markers"
 import { findCanonicalDistrict, matchDistrictName } from "./data/cgBoundary"
 import type { AppFilters, MarkerItem } from "./types"
 import { formatKm, haversineKm } from "./utils/distance"
 import { sharedCrops } from "./utils/matching"
+import { resolveMarkerCoordinates } from "./utils/geolocation"
+import { fetchRoadRoute } from "./utils/roadRouting"
+import type { RoadRoute } from "./utils/roadRouting"
 import { openDashboardInNewTab, isDashboardRoute, closeOrReturnToMap } from "./utils/navigation"
 
 export default function App() {
   // ── States ────────────────────────────────────────────────────────
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [activeDistrict, setActiveDistrict] = useState<string | null>(null)
+  const [districtClickStage, setDistrictClickStage] = useState<0 | 1 | 2>(0)
   const [partnerId, setPartnerId] = useState<number | null>(null)
   const [showRoute, setShowRoute] = useState<boolean>(true)
   const [borderMode] = useState<boolean>(true)
@@ -54,10 +58,10 @@ export default function App() {
   }, [sidebarCollapsed])
   const isDedicatedTab = isDashboardRoute()
 
+
   // Live integrated markers synced from admin database
   const activeMarkers = useMemo(() => {
-    const live = getIntegratedMarkers()
-    return live.length > 0 ? live : markers
+    return getIntegratedMarkers()
   }, [fpos, apus])
 
   // Viewer IP access limit tracking (1 active viewer per IP)
@@ -136,8 +140,10 @@ export default function App() {
   useEffect(() => {
     if (filters.district && filters.district !== "all") {
       setActiveDistrict(filters.district)
+      setDistrictClickStage(1)
     } else if (filters.district === "all" && activeDistrict) {
       setActiveDistrict(null)
+      setDistrictClickStage(0)
     }
   }, [filters.district])
 
@@ -163,6 +169,7 @@ export default function App() {
     })
     setSearchQuery("")
     setActiveDistrict(null)
+    setDistrictClickStage(0)
   }
 
   // ── Filter markers ────────────────────────────────────────────────
@@ -201,7 +208,7 @@ export default function App() {
       }
 
       // District filter
-      if (filters.district !== "all" && m.district !== filters.district) return false
+      if (filters.district !== "all" && !matchDistrictName(filters.district, m.district)) return false
 
       // Block filter
       if (filters.block && filters.block !== "all") {
@@ -243,9 +250,6 @@ export default function App() {
         if (filters.dataSource === "sample" && !m.isSample) return false
       }
 
-      // Health Score
-      if (m.score < filters.healthMin) return false
-
       // Lifecycle
       if (filters.lifecycle !== "all" && m.lifecycle !== filters.lifecycle) return false
 
@@ -261,15 +265,50 @@ export default function App() {
 
   const selected = useMemo(() => activeMarkers.find((m) => m.id === selectedId) || null, [selectedId, activeMarkers])
   const partner = useMemo(() => activeMarkers.find((m) => m.id === partnerId) || null, [partnerId, activeMarkers])
+  const [roadRoute, setRoadRoute] = useState<(RoadRoute & { key: string }) | null>(null)
+  const [routeLoading, setRouteLoading] = useState(false)
+  const [routeFailed, setRouteFailed] = useState(false)
+  const routeKey = selected && partner ? `${selected.id}:${partner.id}` : ""
+
+  useEffect(() => {
+    if (!selected || !partner || !routeKey) {
+      setRoadRoute(null)
+      setRouteLoading(false)
+      setRouteFailed(false)
+      return
+    }
+
+    const controller = new AbortController()
+    const origin = resolveMarkerCoordinates(selected)
+    const destination = resolveMarkerCoordinates(partner)
+    setRoadRoute(null)
+    setRouteLoading(true)
+    setRouteFailed(false)
+
+    fetchRoadRoute(origin, destination, controller.signal)
+      .then((route) => setRoadRoute({ ...route, key: routeKey }))
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          console.warn("Unable to calculate road route:", error)
+          setRouteFailed(true)
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setRouteLoading(false)
+      })
+
+    return () => controller.abort()
+  }, [selected, partner, routeKey])
 
   // Route calculation between selected and partner
   const routeStats = useMemo(() => {
     if (!selected || !partner) return null
-    const dist = haversineKm(selected.y, selected.x, partner.y, partner.x)
+    const directDist = haversineKm(selected.y, selected.x, partner.y, partner.x)
+    const road = roadRoute?.key === routeKey ? roadRoute : null
     const common = sharedCrops(selected, partner)
-    const hours = (dist / 42).toFixed(1)
-    return { dist, common, hours }
-  }, [selected, partner])
+    const hours = road ? road.durationHours.toFixed(1) : (directDist / 42).toFixed(1)
+    return { dist: road?.distanceKm ?? directDist, common, hours, isRoadRoute: Boolean(road) }
+  }, [selected, partner, roadRoute, routeKey])
 
   // ── OpenStreetMap India Dynamic Camera Target ─────────────────────
   const mapUrl = useMemo(() => {
@@ -278,7 +317,7 @@ export default function App() {
     }
     if (filters.district !== "all") {
       const distMarkers = activeMarkers.filter(
-        (m) => m.district.toLowerCase() === filters.district.toLowerCase()
+        (m) => matchDistrictName(filters.district, m.district)
       )
       if (distMarkers.length > 0) {
         const avgY = (distMarkers.reduce((sum, m) => sum + m.y, 0) / distMarkers.length).toFixed(4)
@@ -294,8 +333,8 @@ export default function App() {
 
   // ── Connect partner from matching modal or profile ────────────────
   const handleConnect = (source: MarkerItem, target: MarkerItem) => {
-    setSelectedId(source.id)
-    setPartnerId(target.id)
+    setSelectedId(target.id)
+    setPartnerId(source.id)
     setShowRoute(true)
   }
 
@@ -320,11 +359,13 @@ export default function App() {
     return () => window.removeEventListener("keydown", handleKeyDown)
   }, [])
 
-  // Dynamic counts for KPI strip
-  const cgFposCount = activeMarkers.filter((m) => m.type === "fpo" && !m.border).length
-  const cgApusCount = activeMarkers.filter((m) => m.type === "apu" && !m.border).length
-  const borderFposCount = activeMarkers.filter((m) => m.type === "fpo" && m.border).length
-  const borderApusCount = activeMarkers.filter((m) => m.type === "apu" && m.border).length
+  // Count registry records directly so the KPI never falls back to map/demo markers.
+  const isChhattisgarh = (state: string | undefined) =>
+    state?.trim().toLowerCase() === "chhattisgarh"
+  const cgFposCount = fpos.filter((fpo) => isChhattisgarh(fpo.stateName)).length
+  const cgApusCount = apus.filter((apu) => isChhattisgarh(apu.state)).length
+  const borderFposCount = fpos.length - cgFposCount
+  const borderApusCount = apus.length - cgApusCount
 
   // ── Dedicated Dashboard / Login Route (New Tab / Window) ───────────
   if (isDedicatedTab) {
@@ -536,20 +577,6 @@ export default function App() {
           </>
         )}
 
-        <div className="kpi-strip__divider" />
-
-        <div className="kpi-members">
-          <small>Farmers Mobilized</small>
-          <strong>14,800+</strong>
-        </div>
-
-        <div className="kpi-strip__divider" />
-
-        <div className="kpi-members">
-          <small>Processing Volume</small>
-          <strong>12,400 MT/yr</strong>
-        </div>
-
         <div className="kpi-showing">
           <span className="pulse-dot" />
           Showing <strong>{visibleMarkers.length}</strong> of {activeMarkers.length} Entities
@@ -589,63 +616,6 @@ export default function App() {
             <Icon name={sidebarCollapsed ? "chevronRight" : "chevronLeft"} size={13} />
           </button>
 
-          {/* Interactive Route Corridor HUD (when FPO and APU are connected) */}
-          {selected && partner && routeStats && (
-            <div className="route-corridor-hud">
-              <div className="route-corridor-hud__nodes">
-                <div className={`node-badge node-badge--${selected.type}`}>
-                  <span>{selected.type.toUpperCase()}</span>
-                  <strong>{selected.name}</strong>
-                  <small>📍 {selected.district}</small>
-                </div>
-
-                <div className="corridor-mid">
-                  <div className="corridor-line">
-                    <span className="corridor-dist">
-                      <Icon name="ruler" size={12} /> {formatKm(routeStats.dist)}
-                    </span>
-                  </div>
-                  <span className="corridor-time">
-                    ~{routeStats.hours} hrs transit · {routeStats.common.join(", ") || "General Freight"}
-                  </span>
-                </div>
-
-                <div className={`node-badge node-badge--${partner.type}`}>
-                  <span>{partner.type.toUpperCase()}</span>
-                  <strong>{partner.name}</strong>
-                  <small>📍 {partner.district}</small>
-                </div>
-              </div>
-
-              <div className="route-corridor-hud__actions">
-                <button
-                  type="button"
-                  className="corridor-btn"
-                  onClick={handleSwapRoute}
-                  title="Reverse direction"
-                >
-                  <Icon name="compare" size={13} /> Swap
-                </button>
-                <button
-                  type="button"
-                  className={`corridor-btn ${showRoute ? "corridor-btn--active" : ""}`}
-                  onClick={() => setShowRoute((v) => !v)}
-                  title="Toggle dashed polyline route on map"
-                >
-                  <Icon name="route" size={13} /> {showRoute ? "Hide Line" : "Show Line"}
-                </button>
-                <button
-                  type="button"
-                  className="corridor-btn corridor-btn--danger"
-                  onClick={() => setPartnerId(null)}
-                  title="Disconnect corridor"
-                >
-                  <Icon name="x" size={13} /> Clear
-                </button>
-              </div>
-            </div>
-          )}
-
           {/* Interactive OpenStreetMap Leaflet Canvas */}
           <LeafletMap
             visibleMarkers={visibleMarkers}
@@ -653,7 +623,10 @@ export default function App() {
             selectedId={selectedId}
             partnerId={partnerId}
             showRoute={showRoute}
+            districtClicksDisabled={partnerId !== null && showRoute}
+            roadRoute={roadRoute?.key === routeKey ? roadRoute : null}
             highlightDistrict={activeDistrict || (filters.district !== "all" ? filters.district : "")}
+            districtViewMode={districtClickStage === 2 ? "state" : "district"}
             highlightState={filters.state}
             osmScope={osmScope}
             layers={layers}
@@ -662,7 +635,8 @@ export default function App() {
                 const first = activeMarkers.find((m) => m.id === selectedId)
                 const second = activeMarkers.find((m) => m.id === id)
                 if (first && second && first.type !== second.type) {
-                  setPartnerId(id)
+                  setSelectedId(id)
+                  setPartnerId(first.id)
                   setShowRoute(true)
                   return
                 }
@@ -672,19 +646,56 @@ export default function App() {
             onSelectDistrict={(featureName) => {
               if (featureName === "all") {
                 setActiveDistrict(null)
+                setDistrictClickStage(0)
                 setFilters((f) => ({ ...f, district: "all", division: "all" }))
                 return
               }
               const canonical = findCanonicalDistrict(featureName, ALL_DISTRICTS) || featureName
+              if (activeDistrict && matchDistrictName(activeDistrict, canonical)) {
+                if (districtClickStage === 1) {
+                  setDistrictClickStage(2)
+                  return
+                }
+                if (districtClickStage === 2) {
+                  setActiveDistrict(null)
+                  setDistrictClickStage(0)
+                  setSelectedId(null)
+                  setPartnerId(null)
+                  handleResetFilters()
+                  setLayers((current) =>
+                    current.map((layer) =>
+                      layer.name.includes("Boundaries") || layer.name.includes("OpenStreetMap")
+                        ? { ...layer, active: true }
+                        : layer
+                    )
+                  )
+                  return
+                }
+              }
+              setDistrictClickStage(1)
               setActiveDistrict(canonical)
               setSelectedId(null)
               setPartnerId(null)
-              setFilters((f) => ({ ...f, district: canonical, division: "all" }))
+              setFilters((f) => ({ ...f, district: canonical, block: "all", division: "all" }))
             }}
           />
 
           {/* Map Overlay Controls */}
           <div className="map-overlay map-overlay--layers">
+            {partnerId !== null && showRoute && (
+              <button
+                type="button"
+                className="overlay-btn overlay-btn--route-close"
+                onClick={() => {
+                  setPartnerId(null)
+                  setShowRoute(false)
+                }}
+                title="Close shortest route"
+                aria-label="Close shortest route"
+              >
+                <Icon name="x" size={14} />
+              </button>
+            )}
             <button
               type="button"
               className="overlay-btn overlay-btn--layers"
@@ -767,7 +778,7 @@ export default function App() {
         </div>
 
         {/* Profile Drawer */}
-        {selected && (
+        {selected && !partner && (
           <ProfileDrawer
             marker={selected}
             allMarkers={activeMarkers}
@@ -782,6 +793,36 @@ export default function App() {
             currentPartnerId={partnerId}
             activeDistrict={activeDistrict}
             onBackToDistrict={() => setSelectedId(null)}
+            routeSummary={partner && routeStats ? (
+              <section className="route-corridor-panel" aria-live="polite">
+                <div className="route-corridor-panel__heading"><Icon name="route" size={15} /> Matched road route</div>
+                <div className="route-corridor-panel__nodes">
+                  <div className={`node-badge node-badge--${selected.type}`}>
+                    <span>{selected.type.toUpperCase()}</span><strong>{selected.name}</strong><small>📍 {selected.district}</small>
+                  </div>
+                  <div className="route-corridor-panel__connector">
+                    <span className="corridor-dist"><Icon name="ruler" size={12} /> {formatKm(routeStats.dist)} <small>{routeStats.isRoadRoute ? "road" : "direct"}</small></span>
+                    <span className="corridor-time">
+                      {routeLoading
+                        ? "Calculating road route..."
+                        : routeStats.isRoadRoute
+                          ? `~${routeStats.hours} hrs by road | ${routeStats.common.join(", ") || "General Freight"}`
+                          : routeFailed
+                            ? `~${routeStats.hours} hrs direct estimate | road route unavailable`
+                            : `~${routeStats.hours} hrs direct estimate | ${routeStats.common.join(", ") || "General Freight"}`}
+                    </span>
+                  </div>
+                  <div className={`node-badge node-badge--${partner.type}`}>
+                    <span>{partner.type.toUpperCase()}</span><strong>{partner.name}</strong><small>📍 {partner.district}</small>
+                  </div>
+                </div>
+                <div className="route-corridor-panel__actions">
+                  <button type="button" className="corridor-btn" onClick={handleSwapRoute} title="Reverse direction"><Icon name="compare" size={13} /> Swap</button>
+                  <button type="button" className={`corridor-btn ${showRoute ? "corridor-btn--active" : ""}`} onClick={() => setShowRoute((v) => !v)} title="Toggle road route on map"><Icon name="route" size={13} /> {showRoute ? "Hide Line" : "Show Line"}</button>
+                  <button type="button" className="corridor-btn corridor-btn--danger" onClick={() => setPartnerId(null)} title="Disconnect corridor"><Icon name="x" size={13} /> Clear</button>
+                </div>
+              </section>
+            ) : undefined}
           />
         )}
 
@@ -817,11 +858,13 @@ export default function App() {
       <InsightsModal
         isOpen={insightsOpen}
         onClose={() => setInsightsOpen(false)}
-        markers={visibleMarkers}
+        fpos={fpos}
+        apus={apus}
       />
 
       {/* 3. User Guide & Help Modal */}
       <HelpModal isOpen={helpOpen} onClose={() => setHelpOpen(false)} />
+
 
       {/* 4. Admin Login Page */}
       {adminView === "login" && !auth.currentUser && (

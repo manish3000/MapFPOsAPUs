@@ -23,10 +23,15 @@ export default function MatchingModal({
   const [selectedEntityId, setSelectedEntityId] = useState<number>(
     initialSelectedId || allMarkers[0]?.id || 1
   )
-  const [targetType, setTargetType] = useState<"all" | "fpo" | "apu">("all")
   const [selectedCrop, setSelectedCrop] = useState<string>("all")
-  const [sortBy, setSortBy] = useState<"score" | "distance">("score")
-  const [maxDistance, setMaxDistance] = useState<number>(300)
+  const [destinationSearch, setDestinationSearch] = useState("")
+  const [hoveredDestination, setHoveredDestination] = useState<MarkerItem | null>(null)
+  const [sortBy, setSortBy] = useState<"distance" | "capacity">("distance")
+  const [maxDistance, setMaxDistance] = useState<number>(350)
+  const [selectedDistrict, setSelectedDistrict] = useState("all")
+  const [verification, setVerification] = useState<"all" | "verified" | "unverified">("all")
+  const [organizationPickerOpen, setOrganizationPickerOpen] = useState(false)
+  const [organizationQuery, setOrganizationQuery] = useState("")
 
   const selectedEntity = useMemo(() => {
     return allMarkers.find((m) => m.id === selectedEntityId) || allMarkers[0]
@@ -35,158 +40,309 @@ export default function MatchingModal({
   // Compute matches for the selected entity
   const matches = useMemo(() => {
     if (!selectedEntity) return []
-    let list = findMatches(selectedEntity, allMarkers, sortBy)
-
-    // filter by target type if specified
-    if (targetType !== "all") {
-      list = list.filter((m) => m.marker.type === targetType)
-    }
-
-    // filter by crop
+    let list = findMatches(selectedEntity, allMarkers)
     if (selectedCrop !== "all") {
-      list = list.filter((m) => m.marker.crops.includes(selectedCrop))
+      list = list.filter((match) => match.sharedCrops.includes(selectedCrop))
     }
+    list = list.filter((match) => match.distanceKm <= maxDistance)
+    if (selectedDistrict !== "all") list = list.filter((match) => match.marker.district === selectedDistrict)
+    if (verification !== "all") list = list.filter((match) => match.marker.verified === (verification === "verified"))
+    return list.sort((a, b) => {
+      if (sortBy === "capacity") return (b.marker.capacity ?? b.marker.production ?? 0) - (a.marker.capacity ?? a.marker.production ?? 0)
+      return a.distanceKm - b.distanceKm
+    })
+  }, [selectedEntity, allMarkers, selectedCrop, maxDistance, selectedDistrict, verification, sortBy])
 
-    // filter by distance
-    list = list.filter((m) => m.distanceKm <= maxDistance)
+  const visibleMatches = useMemo(() => {
+    const query = destinationSearch.trim().toLocaleLowerCase()
+    if (!query) return matches
+    return matches.filter(({ marker }) =>
+      [marker.name, marker.type, marker.district, marker.state]
+        .filter(Boolean)
+        .join(" ")
+        .toLocaleLowerCase()
+        .includes(query)
+    )
+  }, [matches, destinationSearch])
 
-    return list
-  }, [selectedEntity, allMarkers, targetType, selectedCrop, maxDistance, sortBy])
+  const filteredOrganizations = useMemo(() => {
+    const query = organizationQuery.trim().toLocaleLowerCase()
+    if (!query) return allMarkers
+    return allMarkers.filter((organization) =>
+      [organization.name, organization.district, organization.state, ...organization.crops]
+        .join(" ")
+        .toLocaleLowerCase()
+        .includes(query)
+    )
+  }, [allMarkers, organizationQuery])
 
   if (!isOpen) return null
 
+  if (!selectedEntity) return <div className="modal-backdrop" onClick={onClose}><div className="matching-modal" onClick={(event) => event.stopPropagation()}><div className="no-matches-placeholder"><p>No organizations are available to match.</p><button className="filter-btn filter-btn--ghost" onClick={onClose}>Close</button></div></div></div>
+
   const isFpo = selectedEntity.type === "fpo"
+  const selectOrganization = (id: number) => {
+    setSelectedEntityId(id)
+    setSelectedCrop("all")
+    setSelectedDistrict("all")
+    setDestinationSearch("")
+    setHoveredDestination(null)
+    setOrganizationPickerOpen(false)
+    setOrganizationQuery("")
+  }
+  const clearFilters = () => {
+    setSelectedCrop("all")
+    setMaxDistance(350)
+    setSelectedDistrict("all")
+    setVerification("all")
+    setDestinationSearch("")
+    setHoveredDestination(null)
+    setSortBy("distance")
+  }
+  const districts = Array.from(new Set(allMarkers.filter((marker) => marker.type !== selectedEntity.type).map((marker) => marker.district))).sort()
+  const activeFilters = [
+    ...(selectedCrop !== "all" ? [{ label: `Crop: ${selectedCrop}`, clear: () => setSelectedCrop("all") }] : []),
+    ...(maxDistance < 350 ? [{ label: `Within ${maxDistance} km`, clear: () => setMaxDistance(350) }] : []),
+    ...(selectedDistrict !== "all" ? [{ label: `District: ${selectedDistrict}`, clear: () => setSelectedDistrict("all") }] : []),
+    ...(verification !== "all" ? [{ label: verification === "verified" ? "Verified only" : "Unverified only", clear: () => setVerification("all") }] : []),
+  ]
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="matching-modal" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="matching-modal__header">
-          <div className="matching-modal__title-group">
-            <div className="matching-modal__icon">
-              <Icon name="spark" size={20} />
-            </div>
-            <div>
-              <h2>FPO ↔ APU Smart Matchmaker</h2>
-              <p>Find vetted agro-processing buyers and farm collectives across Chhattisgarh</p>
-            </div>
-          </div>
           <button className="icon-btn" onClick={onClose} title="Close">
             <Icon name="x" size={18} />
           </button>
         </div>
 
-        {/* Primary Entity Selector Bar */}
+        <div className="matcher-workspace">
+          <aside className="matcher-filter-panel" aria-label="Organization and match filters">
+            {/* Primary Entity Selector Bar */}
         <div className="matching-modal__entity-bar">
-          <div className="entity-select-field">
-            <label>Select Base Organization:</label>
-            <select
-              value={selectedEntityId}
-              onChange={(e) => setSelectedEntityId(Number(e.target.value))}
-              className="entity-dropdown"
-            >
-              <optgroup label="Chhattisgarh FPOs (Suppliers)">
-                {allMarkers
-                  .filter((m) => m.type === "fpo")
-                  .map((m) => (
-                    <option key={m.id} value={m.id}>
-                      🌾 {m.name} ({m.district}) - Crops: {m.crops.join(", ")}
-                    </option>
-                  ))}
-              </optgroup>
-              <optgroup label="Agro Processing Units (Buyers)">
-                {allMarkers
-                  .filter((m) => m.type === "apu")
-                  .map((m) => (
-                    <option key={m.id} value={m.id}>
-                      🏭 {m.name} ({m.district}) - Demands: {m.crops.join(", ")}
-                    </option>
-                  ))}
-              </optgroup>
-            </select>
-          </div>
-
-          <div className="entity-stat-pill">
-            <span className={`entity-type-badge entity-type-badge--${selectedEntity.type}`}>
-              {selectedEntity.type.toUpperCase()}
-            </span>
+          <div className="entity-stat-pill matcher-direction-card">
             <div className="entity-stat-info">
-              <strong>{selectedEntity.name}</strong>
-              <small>
-                {selectedEntity.district}, {selectedEntity.state} ·{" "}
-                {isFpo ? `Yield: ${selectedEntity.production} MT` : `Capacity: ${selectedEntity.capacity} MT`}
-              </small>
+              <span className="matcher-direction-label">MATCHING DIRECTION</span>
+              <strong>
+                {isFpo ? "FPO supplier" : "APU buyer"}
+                <span className="matcher-direction-arrow" aria-hidden="true">→</span>
+                {isFpo ? "APU buyer" : "FPO supplier"}
+              </strong>
+              <small>Crop fit and distance shape the score</small>
             </div>
           </div>
         </div>
 
+        <div className="matcher-controls-heading"><div><h3>Find a partner</h3><p>Adjust crop, distance, and organization filters.</p></div></div>
+
         {/* Filter Controls Row */}
         <div className="matching-modal__controls">
           <div className="control-group">
-            <label>Commodity / Crop:</label>
+            <label htmlFor="matcher-crop">Commodity / Crop:</label>
             <select
+              id="matcher-crop"
               value={selectedCrop}
               onChange={(e) => setSelectedCrop(e.target.value)}
               className="filter-select-sm"
             >
               <option value="all">All Commodities</option>
-              {Array.from(new Set(allMarkers.flatMap((m) => m.crops))).sort().map((c) => (
+              {Array.from(new Set(selectedEntity.crops)).sort().map((c) => (
                 <option key={c} value={c}>{c}</option>
               ))}
             </select>
           </div>
 
           <div className="control-group">
-            <label>Max Distance: <strong>{maxDistance} km</strong></label>
+            <label htmlFor="matcher-distance">Max Distance: <strong>{maxDistance} km</strong></label>
             <input
+              id="matcher-distance"
               type="range"
-              min={20}
+              min={0}
               max={350}
-              step={10}
+              step={5}
               value={maxDistance}
               onChange={(e) => setMaxDistance(Number(e.target.value))}
               className="distance-range-slider"
+              aria-label="Maximum distance in kilometres"
             />
           </div>
 
           <div className="control-group">
-            <label>Sort By:</label>
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as "score" | "distance")}
-              className="filter-select-sm"
-            >
-              <option value="score">Highest Match Score</option>
-              <option value="distance">Shortest Distance</option>
+            <label htmlFor="matcher-district">District:</label>
+            <select id="matcher-district" value={selectedDistrict} onChange={(e) => setSelectedDistrict(e.target.value)} className="filter-select-sm">
+              <option value="all">All districts</option>
+              {districts.map((district) => <option key={district} value={district}>{district}</option>)}
             </select>
           </div>
 
-          <div className="matches-count-pill">
-            Found <strong>{matches.length}</strong> matching {isFpo ? "APUs" : "FPOs"}
+          <div className="control-group">
+            <label htmlFor="matcher-verification">Verification:</label>
+            <select id="matcher-verification" value={verification} onChange={(e) => setVerification(e.target.value as "all" | "verified" | "unverified")} className="filter-select-sm">
+              <option value="all">Any status</option>
+              <option value="verified">Verified only</option>
+              <option value="unverified">Unverified only</option>
+            </select>
           </div>
+
+          <div className="control-group">
+            <label htmlFor="matcher-sort">Sort by:</label>
+            <select
+              id="matcher-sort"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as "distance" | "capacity")}
+              className="filter-select-sm"
+            >
+              <option value="distance">Shortest Distance</option>
+              <option value="capacity">Highest Capacity / Yield</option>
+            </select>
+          </div>
+
+          <div className="matcher-filter-actions">
+            <button type="button" className="matcher-clear-filters" onClick={clearFilters}>Clear all filters</button>
+          </div>
+        </div>
+
+        {activeFilters.length > 0 && <div className="matcher-active-filters" aria-label="Active filters">
+          <span>Filters:</span>
+          {activeFilters.map((filter) => <button type="button" className="matcher-filter-chip" key={filter.label} onClick={filter.clear} title={`Remove ${filter.label}`}>{filter.label}<span aria-hidden="true">{"\u00d7"}</span></button>)}
+          <button type="button" className="matcher-clear-inline" onClick={clearFilters}>Clear all</button>
+        </div>}
+
+          </aside>
+
+          <section className="matcher-results-panel" aria-label="Best-fit partners">
+
+        <div className="matcher-list-title">
+          <div className="matching-modal__icon"><Icon name="spark" size={18} /></div>
+          <div>
+            <h2>FPO–APU Matcher</h2>
+            <p>Find vetted agro-processing buyers and farm collectives across Chhattisgarh</p>
+          </div>
+        </div>
+
+        <div className="matcher-results-heading">
+          <div className="matcher-location-preview" aria-live="polite">
+            <div className="matcher-location-preview__point">
+              <span>Start location</span>
+              <div className="entity-select-field">
+            <button
+              type="button"
+              className="entity-dropdown entity-dropdown__trigger"
+              title={selectedEntity.name}
+              aria-haspopup="listbox"
+              aria-expanded={organizationPickerOpen}
+              onClick={() => {
+                setOrganizationPickerOpen((open) => !open)
+                setOrganizationQuery("")
+              }}
+            >
+              <span className="entity-dropdown__current">
+                <span className={`entity-type-badge entity-type-badge--${selectedEntity.type}`}>{selectedEntity.type.toUpperCase()}</span>
+                <span className="entity-dropdown__current-copy">
+                  <strong>{selectedEntity.name}</strong>
+                  <small>{selectedEntity.district}, {selectedEntity.state} · {selectedEntity.crops.slice(0, 3).join(", ") || "No crops listed"}</small>
+                </span>
+              </span>
+              <Icon name="chevron" size={16} />
+            </button>
+            {organizationPickerOpen && (
+              <div className="organization-picker">
+                <div className="organization-picker__search">
+                  <Icon name="search" size={15} />
+                  <input
+                    autoFocus
+                    type="search"
+                    value={organizationQuery}
+                    onChange={(event) => setOrganizationQuery(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") setOrganizationPickerOpen(false)
+                      if (event.key === "Enter" && filteredOrganizations[0]) {
+                        selectOrganization(filteredOrganizations[0].id)
+                      }
+                    }}
+                    placeholder="Search by organization, district, or crop"
+                    aria-label="Search organizations"
+                  />
+                </div>
+                <div className="organization-picker__options" role="listbox" aria-label="Organizations">
+                  {(["fpo", "apu"] as const).map((type) => {
+                    const group = filteredOrganizations.filter((organization) => organization.type === type)
+                    if (!group.length) return null
+                    return <div className="organization-picker__group" key={type}>
+                      <span className="organization-picker__group-label">{type === "fpo" ? "FPOs · Suppliers" : "APUs · Processing units"} <span>{group.length}</span></span>
+                      {group.map((organization) => (
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={organization.id === selectedEntityId}
+                          className={`organization-picker__option ${organization.id === selectedEntityId ? "is-selected" : ""}`}
+                          title={organization.name}
+                          key={organization.id}
+                          onClick={() => {
+                            selectOrganization(organization.id)
+                          }}
+                        >
+                          <span className={`entity-type-badge entity-type-badge--${organization.type}`}>{organization.type.toUpperCase()}</span>
+                          <span className="organization-picker__option-copy">
+                            <strong>{organization.name}</strong>
+                            <small>{organization.district}, {organization.state} · {organization.crops.slice(0, 4).join(", ") || "No crops listed"}</small>
+                          </span>
+                          {organization.id === selectedEntityId && <span className="organization-picker__check" aria-hidden="true">✓</span>}
+                        </button>
+                      ))}
+                    </div>
+                  })}
+                  {filteredOrganizations.length === 0 && <p className="organization-picker__empty">No organizations match that search.</p>}
+                </div>
+              </div>
+            )}
+          </div>
+            </div>
+            <span className="matcher-location-preview__arrow" aria-hidden="true">→</span>
+            <div className="matcher-location-preview__point">
+              <span>Destination</span>
+              <input
+                type="search"
+                className="matcher-destination-search"
+                value={hoveredDestination?.name ?? destinationSearch}
+                onChange={(event) => {
+                  setHoveredDestination(null)
+                  setDestinationSearch(event.target.value)
+                }}
+                placeholder="Search FPO or APU"
+                aria-label="Search destination FPOs and APUs"
+              />
+              <small>
+                {hoveredDestination
+                  ? `${hoveredDestination.type.toUpperCase()} · ${hoveredDestination.district}, ${hoveredDestination.state}`
+                  : "Search destination organizations"}
+              </small>
+            </div>
+          </div>
+          <span className="matcher-result-count"><strong>{visibleMatches.length}</strong> {isFpo ? "APUs" : "FPOs"} found</span>
         </div>
 
         {/* Matches Grid */}
         <div className="matching-modal__results">
-          {matches.length === 0 ? (
+          {visibleMatches.length === 0 ? (
             <div className="no-matches-placeholder">
               <Icon name="info" size={32} />
-              <p>No matching partners within {maxDistance} km for selected crop.</p>
-              <button
-                className="filter-btn filter-btn--ghost"
-                onClick={() => {
-                  setSelectedCrop("all")
-                  setMaxDistance(350)
-                }}
-              >
-                Reset Distance & Crop Filters
-              </button>
+              <h3>{destinationSearch ? "No destinations found" : "No matching organizations found"}</h3>
+              <p>{destinationSearch ? "Try another organization name, district, or state." : `Try widening the distance or clearing filters to see more ${isFpo ? "APUs" : "FPOs"}.`}</p>
+              <button type="button" className="filter-btn filter-btn--ghost" onClick={destinationSearch ? () => setDestinationSearch("") : clearFilters}>{destinationSearch ? "Clear search" : "Clear all filters"}</button>
             </div>
           ) : (
-            matches.map(({ marker: partner, score, distanceKm, sharedCrops }) => {
-              const partnerIsFpo = partner.type === "fpo"
+            visibleMatches.map(({ marker: partner, score, distanceKm, sharedCrops }) => {
+              const fpo = isFpo ? selectedEntity : partner
+              const apu = isFpo ? partner : selectedEntity
               return (
-                <div key={partner.id} className="match-result-card">
+                <div
+                  key={partner.id}
+                  className="match-result-card"
+                  onMouseEnter={() => setHoveredDestination(partner)}
+                  onMouseLeave={() => setHoveredDestination(null)}
+                >
                   <div className="match-result-card__top">
                     <div className="match-score-bubble" style={{
                       background: score >= 80 ? "#15803d" : score >= 65 ? "#1b6b3a" : "#d97706"
@@ -197,23 +353,22 @@ export default function MatchingModal({
 
                     <div className="match-result-card__info">
                       <div className="match-card-tags">
-                        <span className={`mini-badge mini-badge--${partner.type}`}>
-                          {partner.type.toUpperCase()}
-                        </span>
-                        {partner.verified && (
+                        <span className="mini-badge mini-badge--fpo">FPO supplier</span>
+                        <span className="mini-badge mini-badge--apu">APU buyer</span>
+                        {fpo.verified && apu.verified && (
                           <span className="mini-badge mini-badge--verified">✓ Verified</span>
                         )}
-                        {partner.border && (
+                        {apu.border && (
                           <span className="mini-badge mini-badge--border">Border Hub</span>
                         )}
                       </div>
                       <h3>{partner.name}</h3>
                       <p>
                         <Icon name="location" size={12} />
-                        {partner.district}, {partner.state}
+                        FPO: {fpo.district} · APU: {apu.district}
                         <span className="dot-sep">·</span>
                         <span className="dist-highlight">
-                          <Icon name="ruler" size={11} /> {formatKm(distanceKm)} away
+                          <Icon name="ruler" size={11} /> {formatKm(distanceKm)} direct
                         </span>
                       </p>
                     </div>
@@ -238,18 +393,8 @@ export default function MatchingModal({
 
                     <div className="metrics-row">
                       <div>
-                        <span>{partnerIsFpo ? "Farm Production" : "Processing Capacity"}</span>
-                        <strong>
-                          {partnerIsFpo ? `${partner.production} MT` : `${partner.capacity} MT/yr`}
-                        </strong>
-                      </div>
-                      <div>
-                        <span>Health Rating</span>
-                        <strong style={{ color: "#16a34a" }}>{partner.score}/100</strong>
-                      </div>
-                      <div>
-                        <span>Status</span>
-                        <strong>{partner.availability}</strong>
+                        <span>Processing Capacity</span>
+                        <strong>{apu.capacity === undefined ? "—" : `${apu.capacity.toLocaleString()} MT/season`}</strong>
                       </div>
                     </div>
                   </div>
@@ -258,17 +403,19 @@ export default function MatchingModal({
                     <button
                       className="map-route-btn"
                       onClick={() => {
-                        onConnect(selectedEntity, partner)
+                        onConnect(fpo, apu)
                         onClose()
                       }}
                     >
-                      <Icon name="route" size={14} /> Map Supply Route ({formatKm(distanceKm)})
+                      <Icon name="route" size={14} /> Map road route
                     </button>
                   </div>
                 </div>
               )
             })
           )}
+        </div>
+          </section>
         </div>
       </div>
     </div>

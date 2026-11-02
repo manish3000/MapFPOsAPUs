@@ -1,9 +1,9 @@
-import { useState, useMemo } from "react"
+import { useState, useMemo, type ReactNode } from "react"
 import Icon from "../common/Icon"
 import Tag from "../common/Tag"
 import type { MarkerItem } from "../../types"
 import { findMatches } from "../../utils/matching"
-import { formatKm, haversineKm } from "../../utils/distance"
+import { formatKm } from "../../utils/distance"
 import OfficialRegistryDetails from "./OfficialRegistryDetails"
 import CropIcon from "../common/CropIcon"
 
@@ -15,45 +15,10 @@ interface ProfileDrawerProps {
   currentPartnerId?: number | null
   activeDistrict?: string | null
   onBackToDistrict?: () => void
+  routeSummary?: ReactNode
 }
 
 const tabs = ["Overview", "MCA & Registry", "Products & Capacity", "Partner Matches", "Contact & Logistics"]
-
-function scoreColor(score: number) {
-  if (score >= 85) return "#16a34a"
-  if (score >= 70) return "#1b6b3a"
-  if (score >= 55) return "#d97706"
-  return "#b91c1c"
-}
-
-// Semicircle gauge using SVG arc
-function HealthGauge({ score }: { score: number }) {
-  const r = 42
-  const cx = 47
-  const cy = 51
-  const totalArc = Math.PI * r
-  const fill = (score / 100) * totalArc
-  return (
-    <div className="health-gauge">
-      <svg viewBox="0 0 94 56" style={{ overflow: "visible" }}>
-        <path
-          className="health-gauge__track"
-          d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`}
-        />
-        <path
-          className="health-gauge__value"
-          d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`}
-          stroke={scoreColor(score)}
-          strokeDasharray={`${fill} ${totalArc}`}
-        />
-      </svg>
-      <div className="health-gauge__num">
-        <strong style={{ color: scoreColor(score) }}>{score}</strong>
-        <small>/ 100</small>
-      </div>
-    </div>
-  )
-}
 
 export default function ProfileDrawer({
   marker,
@@ -63,28 +28,40 @@ export default function ProfileDrawer({
   currentPartnerId,
   activeDistrict,
   onBackToDistrict,
+  routeSummary,
 }: ProfileDrawerProps) {
   const [tab, setTab] = useState("Overview")
-  const [copied, setCopied] = useState(false)
-  const [sortBy, setSortBy] = useState<"score" | "distance">("score")
+  const [sortBy, setSortBy] = useState<"distance" | "name">("distance")
 
   const matches = useMemo(() => {
     return findMatches(marker, allMarkers, sortBy)
   }, [marker, allMarkers, sortBy])
 
-  const handleShare = () => {
-    navigator.clipboard?.writeText(
-      `${marker.name} (${marker.type.toUpperCase()}) - ${marker.district}, ${marker.state}. Crops: ${marker.crops.join(", ")}`
-    )
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+  const isFpo = marker.type === "fpo"
+  const hasOfficialData = marker.isSample !== true &&
+    (marker.recordSource === "official" || marker.recordSource === "imported" || marker.recordSource === "manual")
+  const members = hasOfficialData ? marker.members : undefined
+  const volume = hasOfficialData
+    ? (isFpo ? (marker.produceQuantity || marker.availableQuantityForSale) : marker.processingCapacity)
+    : undefined
+  const annualProductionForCrop = (crop: string) => {
+    if (!hasOfficialData || !marker.produceQuantity) return undefined
+    const normalize = (value: string) => value.trim().toLocaleLowerCase()
+    const cropNames = (marker.cropName || "").split(/[;,|]/).map(normalize).filter(Boolean)
+    if (cropNames.length === 1 && cropNames[0] === normalize(crop)) return marker.produceQuantity
+    if (marker.crops.length === 1 && normalize(marker.crops[0]) === normalize(crop)) return marker.produceQuantity
+
+    return marker.produceQuantity.split(/[;,|]/).map((entry) => {
+      const match = entry.match(/^\s*(.+?)\s*[:=]\s*(.+?)\s*$/)
+      return match && normalize(match[1]) === normalize(crop) ? match[2] : undefined
+    }).find(Boolean)
   }
 
-  const isFpo = marker.type === "fpo"
-
   return (
-    <aside className="profile-drawer">
+    <aside className={`profile-drawer ${routeSummary ? "profile-drawer--route-only" : ""}`}>
       <div className="sheet-grabber" />
+
+      {routeSummary}
 
       {activeDistrict && onBackToDistrict && (
         <button
@@ -99,21 +76,9 @@ export default function ProfileDrawer({
       )}
 
       <div className="drawer-top">
-        <div className={`profile-symbol profile-symbol--${marker.type}`}>
-          <Icon name={isFpo ? "leaf" : "factory"} size={18} />
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <button
-            className="icon-btn"
-            onClick={handleShare}
-            title={copied ? "Copied!" : "Share profile"}
-          >
-            <Icon name={copied ? "check" : "share"} size={16} />
-          </button>
-          <button className="icon-btn" onClick={onClose} title="Close drawer">
-            <Icon name="x" size={17} />
-          </button>
-        </div>
+        <button className="icon-btn" onClick={onClose} title="Close drawer">
+          <Icon name="x" size={17} />
+        </button>
       </div>
 
       <div className="profile-title">
@@ -130,14 +95,14 @@ export default function ProfileDrawer({
           {marker.border && <Tag tone="blue">Border District</Tag>}
         </div>
         <h2>{marker.name}</h2>
-        <p>
+        <p className="profile-title__location">
           <Icon name="location" size={13} />
           {marker.district}, {marker.state} {marker.pincode ? `· PIN: ${marker.pincode}` : ""}
           <span style={{ color: "#cbd5e1" }}>·</span>
           <span>Lat: {marker.y.toFixed(2)}°, Lng: {marker.x.toFixed(2)}°</span>
         </p>
         {(marker.fpoAddress || marker.address) && (
-          <p style={{ fontSize: "11.5px", color: "#475569", marginTop: "4px", lineHeight: 1.35 }}>
+          <p className="profile-title__address">
             📍 {marker.fpoAddress || marker.address}
           </p>
         )}
@@ -146,11 +111,13 @@ export default function ProfileDrawer({
       {/* Quick Action Bar */}
       <div className="profile-actions">
         <button
-          className="paction-btn paction-btn--primary"
+          className={`paction-btn paction-btn--primary ${!isFpo ? "paction-btn--supplier" : ""}`}
           onClick={() => setTab("Partner Matches")}
+          aria-label={`Find ${matches.length} ${isFpo ? "APU buyers" : "FPO suppliers"}`}
         >
-          <Icon name="spark" size={14} />
-          Find {isFpo ? "APU Buyers" : "FPO Suppliers"} ({matches.length})
+          <Icon name="users" size={16} />
+          <span>Find {isFpo ? "APU Buyers" : "FPO Suppliers"}</span>
+          <span className="paction-btn__count">{matches.length}</span>
         </button>
         <button
           className="paction-btn paction-btn--secondary"
@@ -173,7 +140,11 @@ export default function ProfileDrawer({
             key={t}
             type="button"
             className={tab === t ? "active" : ""}
-            onClick={() => setTab(t)}
+            onClick={(event) => {
+              setTab(t)
+              event.currentTarget.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" })
+            }}
+            aria-label={t}
           >
             {t}
             {t === "Partner Matches" && (
@@ -201,73 +172,29 @@ export default function ProfileDrawer({
               </div>
             </div>
 
-            {/* Health card */}
-            <div className="health-card">
-              <div className="card-head">
-                <div className="card-head-title">
-                  <span>Organizational Health Score</span>
-                  <small>Calculated from audit, compliance & logistics records</small>
-                </div>
-                <Tag tone={marker.score >= 80 ? "green" : marker.score >= 65 ? "neutral" : "orange"}>
-                  {marker.score >= 80 ? "Strong" : marker.score >= 65 ? "Good" : "Needs Support"}
-                </Tag>
-              </div>
-              <div className="health-content">
-                <HealthGauge score={marker.score} />
-                <div className="score-list">
-                  {[
-                    { label: "Statutory Compliance", val: Math.min(100, marker.score + 6) },
-                    { label: "Financial Solvency", val: Math.max(45, marker.score - 4) },
-                    { label: "Operations & Logistics", val: marker.score },
-                  ].map(({ label, val }) => (
-                    <div key={label} className="score-row">
-                      <span>{label}</span>
-                      <div className="score-row-right">
-                        <div className="score-bar">
-                          <div
-                            className="score-bar-fill"
-                            style={{ width: `${val}%`, background: scoreColor(val) }}
-                          />
-                        </div>
-                        <strong style={{ color: scoreColor(val) }}>{val}</strong>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
             {/* Key facts */}
             <div className="facts-card">
               <div className="card-head">
                 <div className="card-head-title">
                   <span>Operational Statistics</span>
-                  <small>FY 2024–25</small>
+                  <small>{hasOfficialData ? "Registry data" : "Official figures unavailable"}</small>
                 </div>
               </div>
               <div className="facts-grid">
                 <div className="fact-cell">
                   <small>{isFpo ? "Member Farmers" : "Associated Staff"}</small>
-                  <strong>{marker.members ? marker.members.toLocaleString() : "—"}</strong>
-                  <span>{isFpo ? "+8% growth YoY" : "Permanent units"}</span>
-                </div>
-                <div className="fact-cell">
-                  <small>Annual Turnover</small>
-                  <strong>{marker.turnover ?? "—"}</strong>
-                  <span>Audited financial</span>
+                  <strong>{members != null ? members.toLocaleString() : "—"}</strong>
                 </div>
                 <div className="fact-cell">
                   <small>{isFpo ? "Annual Yield" : "Processing Capacity"}</small>
-                  <strong>
-                    {isFpo ? `${marker.production} MT` : `${marker.capacity} MT/yr`}
-                  </strong>
-                  <span>{marker.availability}</span>
+                  <strong>{volume || "—"}</strong>
                 </div>
-                <div className="fact-cell">
-                  <small>Service Radius</small>
-                  <strong>80–120 km</strong>
-                  <span>Road connected</span>
-                </div>
+                {!isFpo && marker.permanentUnits != null && hasOfficialData && (
+                  <div className="fact-cell">
+                    <small>Permanent Units</small>
+                    <strong>{marker.permanentUnits.toLocaleString()}</strong>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -279,8 +206,7 @@ export default function ProfileDrawer({
               <div className="quick-match-promo">
                 <div className="quick-match-promo__head">
                   <Icon name="link" size={14} />
-                  <strong>Top Recommended Partner</strong>
-                  <span className="match-tag">{matches[0].score}% Match</span>
+                  <strong>Nearest Partner</strong>
                 </div>
                 <div className="quick-match-promo__body">
                   <div>
@@ -311,58 +237,56 @@ export default function ProfileDrawer({
           <div className="supply-card">
             <div className="supply-head">
               <div>
-                <span>{isFpo ? "Commodity Production Breakdown" : "Intake & Processing Demand"}</span>
+                <span>{isFpo ? "Annual Crop Production" : "Intake & Processing Demand"}</span>
                 <small style={{ display: "block", marginTop: 2, color: "#64748b", fontSize: 10 }}>
-                  Status: <strong>{marker.availability}</strong> · Seasonal cycles active
+                  {isFpo
+                    ? "Annual production is shown when the record identifies it by crop"
+                    : hasOfficialData ? "Values shown from the organization registry" : "Official commodity figures unavailable"}
                 </small>
               </div>
             </div>
 
             <div className="crop-capsules-grid">
-              {marker.crops.map((crop) => {
-                const approxQty = isFpo
-                  ? Math.round(((marker.production ?? 500) / marker.crops.length) * 1.1)
-                  : Math.round(((marker.capacity ?? 800) / marker.crops.length) * 1.2)
-                return (
-                  <div key={crop} className="crop-card">
-                    <div className="crop-card__header">
-                      <div className="crop-card__icon">
-                        <CropIcon crop={crop} size={17} />
-                      </div>
-                      <div className="crop-card__title">
-                        <strong>{crop}</strong>
-                        <small>{isFpo ? "Harvested / Supplied" : "Raw Commodity Demanded"}</small>
-                      </div>
-                    </div>
-                    <div className="crop-card__metrics">
-                      <div>
-                        <span>{isFpo ? "Available Volume" : "Capacity"}</span>
-                        <strong>{approxQty} MT</strong>
-                      </div>
-                      <div>
-                        <span>Quality Grade</span>
-                        <strong style={{ color: "#16a34a" }}>Grade A</strong>
-                      </div>
+              {marker.crops.map((crop) => (
+                <div key={crop} className="crop-card">
+                  <div className="crop-card__header">
+                    <div className="crop-card__icon"><CropIcon crop={crop} size={17} /></div>
+                    <div className="crop-card__title">
+                      <strong>{crop}</strong>
+                      <small>{isFpo ? "FPO crop" : "Raw Commodity Demanded"}</small>
                     </div>
                   </div>
-                )
-              })}
+                  <div className="crop-card__metrics">
+                    {isFpo ? (
+                      <div>
+                        <span>Annual production</span>
+                        <strong>{annualProductionForCrop(crop) || "-"}</strong>
+                      </div>
+                    ) : (
+                      <>
+                        <div>
+                          <span>Procurement Quantity</span>
+                          <strong>{hasOfficialData ? (marker.procurementQuantity || "-") : "-"}</strong>
+                        </div>
+                        <div>
+                          <span>Raw material</span>
+                          <strong>{hasOfficialData ? (marker.rawMaterialRequirements || "-") : "-"}</strong>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
             </div>
 
-            <div className="capacity-summary-card">
-              <div className="capacity-summary-row">
-                <span>Total {isFpo ? "Production Volume" : "Processing Capacity"}</span>
-                <strong>{isFpo ? `${marker.production ?? 500} MT` : `${marker.capacity ?? 800} MT`}</strong>
+            {!isFpo && (
+              <div className="capacity-summary-card">
+                <div className="capacity-summary-row">
+                  <span>Processing Capacity</span>
+                  <strong>{volume || "-"}</strong>
+                </div>
               </div>
-              <div className="capacity-summary-row">
-                <span>Supply Window</span>
-                <strong>October – March (Kharif/Rabi)</strong>
-              </div>
-              <div className="capacity-summary-row">
-                <span>Packaging / Storage</span>
-                <strong>50kg HDPE Bags / Cold Stored</strong>
-              </div>
-            </div>
+            )}
           </div>
         )}
 
@@ -372,17 +296,17 @@ export default function ProfileDrawer({
             <div className="matches-toolbar">
               <div className="matches-info">
                 <strong>{matches.length} Compatible {isFpo ? "APU Buyers" : "FPO Suppliers"}</strong>
-                <small>Ranked by crop alignment, distance & capacity</small>
+                <small>Sorted by nearest distance or partner name</small>
               </div>
               <div className="matches-sort">
                 <span>Sort:</span>
                 <select
                   value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as "score" | "distance")}
+                  onChange={(e) => setSortBy(e.target.value as "distance" | "name")}
                   className="matches-sort-select"
                 >
-                  <option value="score">Highest Match</option>
                   <option value="distance">Nearest Distance</option>
+                  <option value="name">Name (A–Z)</option>
                 </select>
               </div>
             </div>
@@ -390,25 +314,33 @@ export default function ProfileDrawer({
             <div className="matches-list">
               {matches.map((m) => {
                 const isSelectedPartner = currentPartnerId === m.marker.id
+                const partnerHasOfficialData = m.marker.isSample !== true &&
+                  (m.marker.recordSource === "official" || m.marker.recordSource === "imported" || m.marker.recordSource === "manual")
+                const partnerVolume = partnerHasOfficialData
+                  ? (isFpo ? m.marker.processingCapacity : (m.marker.produceQuantity || m.marker.availableQuantityForSale))
+                  : undefined
                 return (
                   <div
                     key={m.marker.id}
                     className={`match-card ${isSelectedPartner ? "match-card--active" : ""}`}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Show shortest route to ${m.marker.name}`}
+                    aria-pressed={isSelectedPartner}
+                    onClick={() => onSelectPartner?.(m.marker)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault()
+                        onSelectPartner?.(m.marker)
+                      }
+                    }}
                   >
                     <div className="match-card__head">
-                      <div className="match-card__score-badge" style={{ background: scoreColor(m.score) }}>
-                        <span>{m.score}%</span>
-                        <small>MATCH</small>
-                      </div>
                       <div className="match-card__identity">
                         <strong>{m.marker.name}</strong>
                         <p>
                           <Icon name="location" size={12} />
                           {m.marker.district}, {m.marker.state}
-                          <span className="dot-sep">·</span>
-                          <span className="dist-text">
-                            <Icon name="ruler" size={11} /> {formatKm(m.distanceKm)}
-                          </span>
                         </p>
                       </div>
                     </div>
@@ -431,25 +363,9 @@ export default function ProfileDrawer({
                       <div>
                         <small>{isFpo ? "Their Processing Demand" : "Their Farm Supply"}</small>
                         <strong>
-                          {isFpo
-                            ? `${m.marker.capacity ?? 0} MT/yr`
-                            : `${m.marker.production ?? 0} MT`}
+                          {partnerVolume || "—"}
                         </strong>
                       </div>
-                      <div>
-                        <small>Est. Transit Time</small>
-                        <strong>~{Math.max(1, Math.round(m.distanceKm / 40))} hrs</strong>
-                      </div>
-                    </div>
-
-                    <div className="match-card__actions">
-                      <button
-                        className={`route-action-btn ${isSelectedPartner ? "route-action-btn--active" : ""}`}
-                        onClick={() => onSelectPartner?.(m.marker)}
-                      >
-                        <Icon name="route" size={14} />
-                        {isSelectedPartner ? "Route Displayed on Map" : "Calculate & Map Route"}
-                      </button>
                     </div>
                   </div>
                 )
@@ -493,19 +409,6 @@ export default function ProfileDrawer({
                   <strong>{marker.fpoAddress || marker.address || marker.registeredAddress || `Block Development Complex, ${marker.district}`}</strong>
                   <span>{marker.pincode ? `Pincode: ${marker.pincode}, ${marker.state}` : `${marker.district}, ${marker.state}`}</span>
                 </div>
-              </div>
-            </div>
-
-            <div className="logistics-card">
-              <div className="card-head-title">
-                <span>Logistics & Connectivity</span>
-                <small>Infrastructure access ratings</small>
-              </div>
-              <div className="logistics-pills">
-                <span className="logistics-pill">🛣️ NH / State Highway Connected (Within 6 km)</span>
-                <span className="logistics-pill">🚛 16-wheel Truck Weighbridge Accessible</span>
-                <span className="logistics-pill">🌾 Nearest e-NAM Mandi: 14 km</span>
-                <span className="logistics-pill">❄️ Associated Cold Storage: 22 km</span>
               </div>
             </div>
 

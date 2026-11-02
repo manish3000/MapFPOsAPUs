@@ -403,7 +403,7 @@ export default function FilterSidebar({
         </div>
 
         {/* Health Score Slider */}
-        <div className="filter-group">
+        <div className="filter-group filter-group--disabled">
           <div className="filter-label-row">
             <label className="filter-label">Min Health Score</label>
             <strong className="filter-val-badge">{filters.healthMin} – 100</strong>
@@ -414,7 +414,8 @@ export default function FilterSidebar({
             max={95}
             step={5}
             value={filters.healthMin}
-            onChange={(e) => setFilters((f) => ({ ...f, healthMin: Number(e.target.value) }))}
+            disabled
+            aria-label="Minimum health score filter is disabled"
             className="interactive-slider"
           />
           <div className="slider-ticks">
@@ -426,7 +427,7 @@ export default function FilterSidebar({
         </div>
 
         {/* Border Distance Slider */}
-        <div className="filter-group">
+        <div className="filter-group filter-group--disabled">
           <div className="filter-label-row">
             <label className="filter-label">Border Proximity Radius</label>
             <strong className="filter-val-badge">{filters.maxDistance} km</strong>
@@ -437,7 +438,8 @@ export default function FilterSidebar({
             max={200}
             step={10}
             value={filters.maxDistance}
-            onChange={(e) => setFilters((f) => ({ ...f, maxDistance: Number(e.target.value) }))}
+            disabled
+            aria-label="Border proximity radius filter is disabled"
             className="interactive-slider"
           />
         </div>
@@ -611,16 +613,6 @@ export default function FilterSidebar({
                     </div>
                   </div>
                 </div>
-                <span
-                  style={{
-                    fontSize: "11px",
-                    fontWeight: 800,
-                    color: m.score >= 80 ? "#16a34a" : m.score >= 60 ? "#d97706" : "#b91c1c",
-                    flexShrink: 0,
-                  }}
-                >
-                  {m.score}
-                </span>
               </div>
             ))}
           </div>
@@ -693,7 +685,6 @@ function AppliedFilters({
       remove: () => setFilters((f) => ({ ...f, crops: f.crops.filter((item) => item !== crop) })),
     })
   })
-  if (filters.healthMin > 40) add("health", `Score ≥ ${filters.healthMin}`, () => setFilters((f) => ({ ...f, healthMin: 40 })))
   if (filters.verifiedOnly) add("verified", "Verified only", () => setFilters((f) => ({ ...f, verifiedOnly: false })))
   if (searchQuery.trim()) add("search", `Search: “${searchQuery}”`, () => setSearchQuery?.(""))
 

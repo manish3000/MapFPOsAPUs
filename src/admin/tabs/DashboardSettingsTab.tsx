@@ -1,13 +1,15 @@
 // ── Dashboard Settings Tab ──────────────────────────────────────────
 import { useState } from "react"
-import { useAdminStore, updateSettings, resetAllData } from "../adminStore"
+import { useAdminStore, updateSettings, resetAllData, addSeedData, clearSeedData, clearOriginalData } from "../adminStore"
 import type { DashboardSettings } from "../adminTypes"
 
 export default function DashboardSettingsTab() {
-  const { settings } = useAdminStore()
+  const { settings, fpos, apus } = useAdminStore()
   const [form, setForm] = useState<DashboardSettings>({ ...settings })
   const [saved, setSaved] = useState(false)
   const [resetConfirm, setResetConfirm] = useState(false)
+  const [dataAction, setDataAction] = useState<"add-seed" | "delete-seed" | "delete-original" | null>(null)
+  const [dataActionMessage, setDataActionMessage] = useState("")
 
   const handleSave = () => {
     updateSettings(form)
@@ -19,6 +21,29 @@ export default function DashboardSettingsTab() {
     resetAllData()
     setForm({ ...settings })
     setResetConfirm(false)
+  }
+
+  const confirmDataAction = () => {
+    if (!dataAction) return
+    try {
+      if (dataAction === "add-seed") addSeedData()
+      if (dataAction === "delete-seed") clearSeedData()
+      if (dataAction === "delete-original") clearOriginalData()
+      setDataActionMessage(dataAction === "delete-seed"
+        ? "Seed FPO and APU data deleted."
+        : dataAction === "delete-original"
+          ? "Original FPO and APU data deleted."
+          : "Seed data added.")
+      setDataAction(null)
+    } catch (error) {
+      setDataActionMessage(error instanceof Error ? error.message : "Could not update data. Please try again.")
+    }
+  }
+
+  const actionCopy = {
+    "add-seed": { title: "Add seed data?", body: "Add any missing demo FPO and APU records. Existing records will be kept." },
+    "delete-seed": { title: "Delete seed data?", body: "All demo FPO and APU records will be removed. Original records will be kept." },
+    "delete-original": { title: "Delete original data?", body: "All non-seed FPO and APU records will be removed. This cannot be undone." },
   }
 
   return (
@@ -149,6 +174,24 @@ export default function DashboardSettingsTab() {
         </section>
 
         {/* Danger Zone */}
+        <section className="settings-section">
+          <h3 className="settings-section__title">Data Management</h3>
+          <p>Seed data is marked as demo data. Original data includes imported and manually entered records.</p>
+          <p className="settings-section__description">
+            Current totals: {fpos.filter((record) => record.isSample).length} seed FPOs, {apus.filter((record) => record.isSample).length} seed APUs; {fpos.filter((record) => !record.isSample).length} original FPOs, {apus.filter((record) => !record.isSample).length} original APUs.
+          </p>
+          {dataActionMessage && <p role="status" className="settings-saved-msg">{dataActionMessage}</p>}
+          <div className="admin-form-grid">
+            <div className="admin-field admin-field--full" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <button className="admin-btn admin-btn--primary" onClick={() => setDataAction("add-seed")}>Add Seed Data</button>
+              <button className="admin-btn admin-btn--danger" onClick={() => setDataAction("delete-seed")}>Delete Seed Data</button>
+              <button className="admin-btn admin-btn--danger" onClick={() => setDataAction("delete-original")}>Delete Original Data</button>
+            </div>
+          </div>
+          <p>Add original data through the FPO/APU management tabs or Bulk Upload. New records created or imported there are saved as original data.</p>
+        </section>
+
+        {/* Danger Zone */}
         <section className="settings-section settings-section--danger">
           <h3 className="settings-section__title">⚠️ Danger Zone</h3>
           <p>Reset all data back to the original seed data. This will delete all custom records, users, and audit logs.</p>
@@ -183,6 +226,18 @@ export default function DashboardSettingsTab() {
               <button className="admin-btn admin-btn--danger" onClick={handleReset}>
                 🔄 Confirm Reset
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {dataAction && (
+        <div className="admin-modal-overlay">
+          <div className="admin-modal admin-modal--sm">
+            <h3>{actionCopy[dataAction].title}</h3>
+            <p>{actionCopy[dataAction].body}</p>
+            <div className="admin-modal-actions">
+              <button type="button" className="admin-btn admin-btn--ghost" onClick={() => setDataAction(null)}>Cancel</button>
+              <button type="button" className={dataAction === "add-seed" ? "admin-btn admin-btn--primary" : "admin-btn admin-btn--danger"} onClick={confirmDataAction}>Confirm</button>
             </div>
           </div>
         </div>

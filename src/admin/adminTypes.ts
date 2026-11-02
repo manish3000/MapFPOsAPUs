@@ -88,6 +88,8 @@ export interface FPORecord {
 
 export interface APURecord {
   id: string
+  isSample?: boolean
+  recordSource?: "official" | "sample" | "imported" | "manual"
   apuName: string
   state: string
   district: string

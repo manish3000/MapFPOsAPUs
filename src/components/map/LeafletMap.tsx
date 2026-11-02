@@ -11,6 +11,7 @@ import {
 } from "../../data/cgBoundary"
 import { haversineKm, formatKm } from "../../utils/distance"
 import { resolveMarkerCoordinates, extractPincode } from "../../utils/geolocation"
+import type { RoadRoute } from "../../utils/roadRouting"
 
 const cropIconMarkupCache = new Map<string, string>()
 
@@ -202,7 +203,10 @@ interface LeafletMapProps {
   selectedId: number | null
   partnerId: number | null
   showRoute: boolean
+  districtClicksDisabled?: boolean
+  roadRoute: RoadRoute | null
   highlightDistrict: string
+  districtViewMode?: "district" | "state"
   highlightState?: string
   osmScope?: "cg" | "india"
   layers?: Array<{ name: string; active: boolean; available?: boolean }>
@@ -216,7 +220,10 @@ export default function LeafletMap({
   selectedId,
   partnerId,
   showRoute,
+  districtClicksDisabled = false,
+  roadRoute,
   highlightDistrict,
+  districtViewMode = "district",
   highlightState,
   osmScope = "cg",
   layers,
@@ -230,7 +237,6 @@ export default function LeafletMap({
   const routeLayerRef = useRef<L.LayerGroup | null>(null)
   const districtsLayerRef = useRef<L.GeoJSON | null>(null)
   const stateBorderLayerRef = useRef<L.GeoJSON | null>(null)
-  const instancesRef = useRef<Map<number, L.Marker>>(new Map())
 
   const highlightDistrictRef = useRef(highlightDistrict)
   highlightDistrictRef.current = highlightDistrict
@@ -240,6 +246,18 @@ export default function LeafletMap({
   onSelectRef.current = onSelect
   const selectedIdRef = useRef(selectedId)
   selectedIdRef.current = selectedId
+  const districtClicksDisabledRef = useRef(districtClicksDisabled)
+  districtClicksDisabledRef.current = districtClicksDisabled
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+
+    map.getContainer().classList.toggle("route-connected", partnerId !== null)
+    if (partnerId !== null) {
+      districtsLayerRef.current?.eachLayer((layer) => layer.closeTooltip())
+    }
+  }, [partnerId])
 
   // ── Render Individual FPO & APU Markers Directly ─────────────────────
   const renderMapEntities = useCallback(() => {
@@ -249,7 +267,6 @@ export default function LeafletMap({
     if (!map || !markerLayer) return
 
     markerLayer.clearLayers()
-    instancesRef.current.clear()
 
     // 1. Resolve coordinates: Primary = Latitude/Longitude, Fallback = PIN Code
     const resolvedList = visibleMarkers.map((m) => {
@@ -333,25 +350,13 @@ export default function LeafletMap({
         },
       )
 
-      // Clickable details popup
-      marker.bindPopup(buildPopupHtml(m), {
-        closeButton: false,
-        offset: [0, -16],
-        className: "fpo-popup",
-        maxWidth: 280,
-      })
-
       marker.on("click", (e) => {
         L.DomEvent.stopPropagation(e)
         onSelectRef.current(m.id)
       })
 
       marker.addTo(markerLayer)
-      instancesRef.current.set(m.id, marker)
 
-      if (m.id === selectedId || m.id === partnerId) {
-        marker.openPopup()
-      }
     })
   }, [visibleMarkers, selectedId, partnerId])
 
@@ -393,6 +398,9 @@ export default function LeafletMap({
     map.createPane("routesPane")
     map.getPane("routesPane")!.style.zIndex = "450"
 
+    map.createPane("routeDistancePane")
+    map.getPane("routeDistancePane")!.style.zIndex = "700"
+
     map.createPane("markersPane")
     map.getPane("markersPane")!.style.zIndex = "600"
 
@@ -415,7 +423,7 @@ export default function LeafletMap({
 
     // Clicking map background resets district selection
     map.on("click", () => {
-      onSelectDistrictRef.current?.("all")
+      if (!districtClicksDisabledRef.current) onSelectDistrictRef.current?.("all")
     })
 
     // ── A. District Boundaries (Dark Slate Highlighted) ────────────────
@@ -439,6 +447,7 @@ export default function LeafletMap({
           layer.on({
             click: (e) => {
               L.DomEvent.stopPropagation(e)
+              if (districtClicksDisabledRef.current) return
               onSelectDistrictRef.current?.(name)
             },
             mouseover: () => {
@@ -549,6 +558,27 @@ export default function LeafletMap({
 
     map.on("zoomend", renderMapEntities)
 
+    const closeTransientTooltips = () => {
+      markerLayerRef.current?.eachLayer((layer) => layer.closeTooltip())
+      districtsLayerRef.current?.eachLayer((layer) => layer.closeTooltip())
+      stateBorderLayerRef.current?.eachLayer((layer) => layer.closeTooltip())
+    }
+
+    const closeCompetingTooltips = (event: L.TooltipEvent) => {
+      const closeOther = (layer: L.Layer) => {
+        const tooltip = layer.getTooltip()
+        if (tooltip && tooltip !== event.tooltip) layer.closeTooltip()
+      }
+
+      markerLayerRef.current?.eachLayer(closeOther)
+      districtsLayerRef.current?.eachLayer(closeOther)
+      stateBorderLayerRef.current?.eachLayer(closeOther)
+    }
+
+    map.on("tooltipopen", closeCompetingTooltips)
+    map.on("dragstart", closeTransientTooltips)
+    map.on("dragend", closeTransientTooltips)
+
     return () => {
       clearTimeout(initTimer1)
       clearTimeout(initTimer2)
@@ -592,8 +622,6 @@ export default function LeafletMap({
     if (m) {
       const coords = resolveMarkerCoordinates(m)
       mapRef.current.panTo([coords.lat, coords.lng], { animate: true, duration: 0.4 })
-      const inst = instancesRef.current.get(selectedId)
-      if (inst) inst.openPopup()
     }
   }, [selectedId, allMarkers])
 
@@ -608,50 +636,50 @@ export default function LeafletMap({
     const B = allMarkers.find((m) => m.id === partnerId)
     if (!A || !B) return
 
-    const coordsA = resolveMarkerCoordinates(A)
-    const coordsB = resolveMarkerCoordinates(B)
+    if (!roadRoute || roadRoute.coordinates.length < 2) return
 
-    const dist = haversineKm(coordsA.lat, coordsA.lng, coordsB.lat, coordsB.lng)
-    const midLat = (coordsA.lat + coordsB.lat) / 2
-    const midLng = (coordsA.lng + coordsB.lng) / 2
-
-    // Dashed Route Corridor (Dark Slate)
-    L.polyline(
-      [
-        [coordsA.lat, coordsA.lng],
-        [coordsB.lat, coordsB.lng],
-      ],
-      {
-        color: "#0f172a",
-        weight: 2.8,
-        dashArray: "6 4",
-        opacity: 0.85,
-        pane: "routesPane",
-      },
-    ).addTo(layer)
-
-    // Midpoint Distance & Transit Time Marker
-    L.marker([midLat, midLng], {
+    const routeLatLngs = roadRoute.coordinates.map(([lng, lat]) => [lat, lng] as L.LatLngExpression)
+    L.polyline(routeLatLngs, {
+      color: "#ffffff",
+      weight: 10,
+      opacity: 0.95,
       pane: "routesPane",
+    }).addTo(layer)
+    const routeLine = L.polyline(routeLatLngs, {
+      color: "#1d4ed8",
+      weight: 5,
+      opacity: 1,
+      pane: "routesPane",
+    }).addTo(layer)
+    const midpoint = routeLatLngs[Math.floor(routeLatLngs.length / 2)]
+
+    L.marker(midpoint, {
+      pane: "routeDistancePane",
       icon: L.divIcon({
-        html: `<div style="
-          background:white;border:1.5px solid #0f172a;border-radius:6px;
-          padding:3px 8px;font-size:10.5px;font-weight:700;color:#0f172a;
-          box-shadow:0 2px 8px rgba(0,0,0,.15);white-space:nowrap;
-          font-family:Inter,sans-serif;display:flex;align-items:center;gap:4px;
-        ">🛣️ ${formatKm(dist)} (~${Math.max(1, Math.round(dist / 42))}h)</div>`,
-        className: "",
-        iconAnchor: [45, 14],
+        html: `<div class="road-distance-label"><span>~${formatKm(roadRoute.distanceKm)}</span></div>`,
+        className: "road-distance-marker",
+        iconSize: [100, 34],
+        iconAnchor: [50, 17],
       }),
     }).addTo(layer)
 
     if (mapRef.current) {
-      mapRef.current.fitBounds(
-        L.latLngBounds([coordsA.lat, coordsA.lng], [coordsB.lat, coordsB.lng]),
-        { padding: [80, 80], animate: true },
-      )
+      // Road geometry can stop short of an organization's mapped point. Include
+      // both actual marker coordinates so the route framing always keeps both
+      // endpoints visible.
+      const start = resolveMarkerCoordinates(A)
+      const end = resolveMarkerCoordinates(B)
+      const bounds = routeLine.getBounds()
+        .extend([start.lat, start.lng])
+        .extend([end.lat, end.lng])
+
+      mapRef.current.fitBounds(bounds, {
+        padding: [80, 80],
+        maxZoom: 12,
+        animate: true,
+      })
     }
-  }, [showRoute, selectedId, partnerId, allMarkers])
+  }, [showRoute, selectedId, partnerId, allMarkers, roadRoute])
 
   // ── 5. State & District Selection + Dynamic Zooming ───────────────
   useEffect(() => {
@@ -730,6 +758,26 @@ export default function LeafletMap({
       }
     })
 
+    if (districtViewMode === "state") {
+      // The district filter remains active for marker visibility, but restore
+      // every boundary to the normal visible style at the state-wide zoom.
+      dLayer.setStyle({
+        color: "#334155",
+        weight: 1.25,
+        opacity: 0.85,
+        fillColor: "#ffffff",
+        fillOpacity: 0,
+      })
+      map.invalidateSize()
+      const stateBounds = dLayer.getBounds()
+      if (stateBorderLayerRef.current) {
+        stateBounds.extend(stateBorderLayerRef.current.getBounds())
+      }
+      const { center, zoom } = getChhattisgarhFraming(map, stateBounds, 20)
+      map.setView(center, zoom, { animate: true, duration: 0.5 })
+      return
+    }
+
     if (matchedLayer && "getBounds" in matchedLayer) {
       map.fitBounds((matchedLayer as L.Polygon).getBounds(), {
         padding: [40, 40],
@@ -745,7 +793,7 @@ export default function LeafletMap({
         map.flyTo([coords.lat, coords.lng], 9, { animate: true, duration: 0.8 })
       }
     }
-  }, [highlightDistrict, highlightState, allMarkers, osmScope])
+  }, [highlightDistrict, highlightState, allMarkers, osmScope, districtViewMode])
 
   // ── 6. All India View vs Chhattisgarh Focus Scope ─────────────────
   useEffect(() => {

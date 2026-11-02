@@ -116,18 +116,7 @@ export function migrateFPOs(rawList: any[]): FPORecord[] {
     const assignedBlock = f.block || (blocks.length > 0 ? blocks[i % blocks.length] : f.district || "Main Block")
     const village = f.village || `Gram ${assignedBlock}`
     const agency = f.promotingAgency || (i % 3 === 0 ? "NABARD" : i % 3 === 1 ? "SFAC" : "NCDC")
-    const mem = f.members || 850
-    const women = f.womenMembers !== undefined ? f.womenMembers : Math.round(mem * 0.38)
-
-    const fy3Num = f.lastYearTurnoverLakhs
-      ? parseFloat(String(f.lastYearTurnoverLakhs).replace(/[^0-9.]/g, "") || "120")
-      : f.turnover
-        ? parseFloat(String(f.turnover).replace(/[^0-9.]/g, "") || "1.2") * (f.turnover.includes("Cr") ? 100 : 1)
-        : 120
-    const fy2Num = Math.round(fy3Num * 0.82)
-    const fy1Num = Math.round(fy2Num * 0.85)
-    const growth = fy2Num > 0 ? `${(((fy3Num - fy2Num) / fy2Num) * 100).toFixed(1)}%` : "15.0%"
-    const profitNum = Math.round(fy3Num * 0.12)
+    const women = f.womenMembers
 
     return {
       ...f,
@@ -153,24 +142,24 @@ export function migrateFPOs(rawList: any[]): FPORecord[] {
       ceoName: f.ceoName || f.officer || "Rameshwar Mandavi",
       ceoContact: f.ceoContact || f.ceoPhone || f.phone || "+91-98261-00000",
       alternativeContact: f.alternativeContact || "+91-94060-00000",
-      members: mem,
+      members: f.members,
       womenMembers: women,
       licenses: f.licenses || "Seed, Fertilizer & FSSAI Food License",
       cropName: f.cropName || (f.majorCrops ? f.majorCrops.join("; ") : "Paddy; Pulses"),
-      availableQuantityForSale: f.availableQuantityForSale || `${Math.round(mem * 0.4)} MT`,
+      availableQuantityForSale: f.availableQuantityForSale,
       brandName: f.brandName || "Chhattisgarh Kisan Brand",
       workingProductName: f.workingProductName || "Graded Grains, Cold-pressed Oils, Packaged Pulses",
-      produceQuantity: f.produceQuantity || `${Math.round(mem * 0.9)} MT`,
+      produceQuantity: f.produceQuantity,
       latitude: f.latitude || 21.25,
       longitude: f.longitude || 81.63,
       hasProcessingFacility: f.hasProcessingFacility ?? (i % 2 === 0 ? "Yes" : "No"),
       willingForContractFarming: f.willingForContractFarming ?? (i % 3 !== 0 ? "Yes" : "No"),
       mainMarkets: f.mainMarkets || "District Krishi Mandi, e-NAM, Local APMC",
-      turnoverFY1: f.turnoverFY1 || `₹${fy1Num}.00 Lakh`,
-      turnoverFY2: f.turnoverFY2 || `₹${fy2Num}.00 Lakh`,
-      turnoverFY3: f.turnoverFY3 || `₹${fy3Num}.00 Lakh`,
-      netProfitLossFY3: f.netProfitLossFY3 || `₹${profitNum}.00 Lakh (Profit)`,
-      turnoverGrowthPercent: f.turnoverGrowthPercent || growth,
+      turnoverFY1: f.turnoverFY1,
+      turnoverFY2: f.turnoverFY2,
+      turnoverFY3: f.turnoverFY3,
+      netProfitLossFY3: f.netProfitLossFY3,
+      turnoverGrowthPercent: f.turnoverGrowthPercent,
       remarks: f.remarks || (isSampleRecord ? "Sample/Demo Data for system verification & testing" : "Official Verified Record"),
       isSample: isSampleRecord,
       recordSource: f.recordSource || (isSampleRecord ? "sample" : "official"),
@@ -308,6 +297,8 @@ function seedAPUs(): APURecord[] {
 
       return {
         id: `apu-${m.id}`,
+        isSample: true,
+        recordSource: "sample",
         apuName: m.name,
         state: m.state,
         district: m.district,
@@ -358,6 +349,19 @@ function seedAPUs(): APURecord[] {
         commodities: m.crops,
       }
     })
+}
+
+function migrateAPUs(records: APURecord[]): APURecord[] {
+  return records.map((record) => {
+    const isSampleRecord = record.isSample ?? (record.recordSource === "sample")
+    const isSeedRecord = typeof record.id === "string" && record.id.startsWith("apu-")
+    const isSample = isSampleRecord || isSeedRecord
+    return {
+      ...record,
+      isSample,
+      recordSource: record.recordSource || (isSample ? "sample" : "manual"),
+    }
+  })
 }
 
 const defaultUsers: AdminUser[] = [
@@ -422,7 +426,7 @@ function emit() {
 
 let state: AdminState = {
   fpos: migrateFPOs(loadJson(STORAGE_KEYS.fpos, seedFPOs())),
-  apus: loadJson(STORAGE_KEYS.apus, seedAPUs()),
+  apus: migrateAPUs(loadJson(STORAGE_KEYS.apus, seedAPUs())),
   users: loadJson(STORAGE_KEYS.users, defaultUsers),
   auditLogs: loadJson(STORAGE_KEYS.auditLogs, [] as AuditLogEntry[]),
   settings: loadJson(STORAGE_KEYS.settings, defaultSettings),
@@ -641,6 +645,8 @@ export function createAPU(data: Omit<APURecord, "id" | "createdAt" | "updatedAt"
   }
   const record: APURecord = {
     ...data,
+    isSample: data.isSample ?? false,
+    recordSource: data.recordSource || (data.isSample ? "sample" : "manual"),
     latitude: lat,
     longitude: lng,
     pincode: pin || data.pincode,
@@ -852,6 +858,8 @@ export function bulkImportAPUs(records: Omit<APURecord, "id" | "createdAt" | "up
   requireAdminAuth("bulkImportAPUs")
   const newRecords = records.map((r) => ({
     ...r,
+    isSample: r.isSample ?? false,
+    recordSource: r.recordSource || (r.isSample ? "sample" : "imported"),
     id: generateId(),
     createdAt: now(),
     updatedAt: now(),
@@ -1046,7 +1054,11 @@ export function getIntegratedMarkers(): MarkerItem[] {
       state: f.stateName,
       members: f.members,
       turnover: f.turnover,
-      production: f.members ? Math.round(f.members * 0.5) : undefined,
+      production: (() => {
+        const sourceQuantity = f.produceQuantity || f.availableQuantityForSale
+        const value = Number(String(sourceQuantity || "").replace(/,/g, "").match(/\d+(?:\.\d+)?/)?.[0])
+        return Number.isFinite(value) && value > 0 ? value : undefined
+      })(),
       lifecycle: (f.lifecycle as MarkerItem["lifecycle"]) || "Active",
       availability: (f.availability as MarkerItem["availability"]) || "Available",
       verified: f.verified,
@@ -1145,7 +1157,15 @@ export function getIntegratedMarkers(): MarkerItem[] {
       state: a.state,
       members: a.members,
       turnover: a.turnover,
-      capacity: parseInt(a.processingCapacity) || 500,
+      capacity: (() => {
+        const value = Number(String(a.processingCapacity || "").replace(/,/g, "").match(/\d+(?:\.\d+)?/)?.[0])
+        return Number.isFinite(value) && value > 0 ? value : undefined
+      })(),
+      processingCapacity: a.processingCapacity,
+      procurementQuantity: a.procurementQuantity,
+      rawMaterialRequirements: a.rawMaterialRequirements,
+      isSample: a.isSample,
+      recordSource: a.recordSource,
       lifecycle: (a.lifecycle as MarkerItem["lifecycle"]) || "Active",
       availability: (a.availability as MarkerItem["availability"]) || "Available",
       verified: a.verified,
@@ -1193,6 +1213,42 @@ export function resetSampleData(): void {
   const freshSeeds = seedFPOs()
   state = { ...state, fpos: [...officialFpos, ...freshSeeds] }
   addAuditLog("CREATE", "FPO", undefined, undefined, `Reset demonstration sample data (${freshSeeds.length} records)`)
+  persist()
+  emit()
+}
+
+export function addSeedData(): void {
+  requireAdminAuth("addSeedData")
+  const existingFpoIds = new Set(state.fpos.map((record) => record.id))
+  const existingApuIds = new Set(state.apus.map((record) => record.id))
+  const fpos = seedFPOs().filter((record) => !existingFpoIds.has(record.id))
+  const apus = seedAPUs().filter((record) => !existingApuIds.has(record.id))
+  state = { ...state, fpos: [...state.fpos, ...fpos], apus: [...state.apus, ...apus] }
+  addAuditLog("CREATE", "Settings", undefined, undefined, `Added ${fpos.length} seed FPOs and ${apus.length} seed APUs`)
+  persist()
+  emit()
+}
+
+export function clearSeedData(): void {
+  requireAdminAuth("clearSeedData")
+  const fpos = state.fpos.filter((record) => !record.isSample)
+  const apus = state.apus.filter((record) => !record.isSample)
+  const removedFpos = state.fpos.length - fpos.length
+  const removedApus = state.apus.length - apus.length
+  state = { ...state, fpos, apus }
+  addAuditLog("DELETE", "Settings", undefined, undefined, `Deleted ${removedFpos} seed FPOs and ${removedApus} seed APUs`)
+  persist()
+  emit()
+}
+
+export function clearOriginalData(): void {
+  requireAdminAuth("clearOriginalData")
+  const fpos = state.fpos.filter((record) => record.isSample)
+  const apus = state.apus.filter((record) => record.isSample)
+  const removedFpos = state.fpos.length - fpos.length
+  const removedApus = state.apus.length - apus.length
+  state = { ...state, fpos, apus }
+  addAuditLog("DELETE", "Settings", undefined, undefined, `Deleted ${removedFpos} original FPOs and ${removedApus} original APUs`)
   persist()
   emit()
 }

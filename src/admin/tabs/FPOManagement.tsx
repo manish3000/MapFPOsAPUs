@@ -327,8 +327,8 @@ export default function FPOManagement() {
       brandName: "",
       workingProductName: "Graded Grains, Cold-pressed Oils, Packaged Pulses",
       produceQuantity: "1200 MT",
-      latitude: 21.2514,
-      longitude: 81.6296,
+      latitude: 0,
+      longitude: 0,
       hasProcessingFacility: "Yes",
       willingForContractFarming: "Yes",
       mainMarkets: "District Krishi Mandi, e-NAM",
@@ -376,7 +376,7 @@ export default function FPOManagement() {
   // ── Postal PIN Code Geocoding & Auto-Pin Handler ────────────────────
   const handlePincodeChange = async (raw: string) => {
     const cleaned = raw.replace(/\D/g, "").slice(0, 6)
-    setFormData((d) => ({ ...d, pincode: cleaned }))
+    setFormData((d) => ({ ...d, pincode: cleaned, latitude: 0, longitude: 0 }))
 
     if (cleaned.length === 6) {
       setPincodeStatus({ loading: true, isFound: false, message: "Looking up postal coordinates..." })
@@ -630,7 +630,6 @@ export default function FPOManagement() {
             { id: "E", label: "E. Crops & Products" },
             { id: "F", label: "F. Location & GPS" },
             { id: "G", label: "G. Facilities" },
-            { id: "H", label: "H. Financials" },
             { id: "I", label: "I. Remarks & Status" },
           ].map((tab) => (
             <button
@@ -951,28 +950,6 @@ export default function FPOManagement() {
                 </div>
 
                 <div className="admin-field">
-                  <label className="admin-field__label">
-                    Available Quantity for Sale (विक्रय योग्य उपलब्ध मात्रा)
-                  </label>
-                  <input
-                    value={formData.availableQuantityForSale || ""}
-                    onChange={(e) => setFormData((d) => ({ ...d, availableQuantityForSale: e.target.value }))}
-                    placeholder="e.g. 500 MT or 2,500 Quintals"
-                    className="admin-input"
-                  />
-                </div>
-
-                <div className="admin-field">
-                  <label className="admin-field__label">Brand Name (ब्रांड का नाम)</label>
-                  <input
-                    value={formData.brandName || ""}
-                    onChange={(e) => setFormData((d) => ({ ...d, brandName: e.target.value }))}
-                    placeholder="e.g. Bihan Gold, Bastar Natural..."
-                    className="admin-input"
-                  />
-                </div>
-
-                <div className="admin-field">
                   <label className="admin-field__label">Working Product Name (कार्यरत उत्पाद/वस्तु का नाम)</label>
                   <input
                     value={formData.workingProductName || ""}
@@ -1108,81 +1085,6 @@ export default function FPOManagement() {
                     value={formData.mainMarkets || ""}
                     onChange={(e) => setFormData((d) => ({ ...d, mainMarkets: e.target.value }))}
                     placeholder="e.g. Raipur Mandi, Bilaspur APMC, e-NAM Portal, ITC Procurement..."
-                    className="admin-input"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* SECTION H: FINANCIAL PERFORMANCE */}
-          {(activeFormSection === "all" || activeFormSection === "H") && (
-            <div className="admin-field-group admin-field--full">
-              <h3 className="admin-field-group__title">💰 Section H: Financial Performance (3-Year History)</h3>
-              <div className="admin-field-group__grid">
-                <div className="admin-field">
-                  <label className="admin-field__label">Annual Turnover FY1 (वार्षिक टर्नओवर FY1) (₹)</label>
-                  <input
-                    value={formData.turnoverFY1 || ""}
-                    onChange={(e) => setFormData((d) => ({ ...d, turnoverFY1: e.target.value }))}
-                    placeholder="e.g. ₹45.00 Lakh"
-                    className="admin-input"
-                  />
-                </div>
-
-                <div className="admin-field">
-                  <label className="admin-field__label">Annual Turnover FY2 (वार्षिक टर्नओवर FY2) (₹)</label>
-                  <input
-                    value={formData.turnoverFY2 || ""}
-                    onChange={(e) => {
-                      const fy2Val = e.target.value
-                      const autoGrowth = calculateGrowth(fy2Val, formData.turnoverFY3)
-                      setFormData((d) => ({
-                        ...d,
-                        turnoverFY2: fy2Val,
-                        turnoverGrowthPercent: autoGrowth || d.turnoverGrowthPercent,
-                      }))
-                    }}
-                    placeholder="e.g. ₹75.00 Lakh"
-                    className="admin-input"
-                  />
-                </div>
-
-                <div className="admin-field">
-                  <label className="admin-field__label">Annual Turnover FY3 (वार्षिक टर्नओवर FY3) (₹)</label>
-                  <input
-                    value={formData.turnoverFY3 || ""}
-                    onChange={(e) => {
-                      const fy3Val = e.target.value
-                      const autoGrowth = calculateGrowth(formData.turnoverFY2, fy3Val)
-                      setFormData((d) => ({
-                        ...d,
-                        turnoverFY3: fy3Val,
-                        turnover: fy3Val,
-                        turnoverGrowthPercent: autoGrowth || d.turnoverGrowthPercent,
-                      }))
-                    }}
-                    placeholder="e.g. ₹110.00 Lakh"
-                    className="admin-input"
-                  />
-                </div>
-
-                <div className="admin-field">
-                  <label className="admin-field__label">Net Profit/Loss FY3 (शुद्ध लाभ/हानि) (₹)</label>
-                  <input
-                    value={formData.netProfitLossFY3 || ""}
-                    onChange={(e) => setFormData((d) => ({ ...d, netProfitLossFY3: e.target.value }))}
-                    placeholder="e.g. ₹14.50 Lakh (Profit)"
-                    className="admin-input"
-                  />
-                </div>
-
-                <div className="admin-field">
-                  <label className="admin-field__label">Turnover Growth FY2–FY3 (%)</label>
-                  <input
-                    value={formData.turnoverGrowthPercent || ""}
-                    onChange={(e) => setFormData((d) => ({ ...d, turnoverGrowthPercent: e.target.value }))}
-                    placeholder="Auto-calculated (e.g. 46.7%)"
                     className="admin-input"
                   />
                 </div>

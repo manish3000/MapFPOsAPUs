@@ -60,6 +60,12 @@ export interface MarkerItem {
   district: string
   state: string
   members?: number
+  /** APU: number of permanent processing units, when supplied by the registry */
+  permanentUnits?: number
+  /** Raw registry capacity and procurement fields for APUs */
+  processingCapacity?: string
+  procurementQuantity?: string
+  rawMaterialRequirements?: string
   turnover?: string
   /** FPO: seasonal production volume (MT) */
   production?: number

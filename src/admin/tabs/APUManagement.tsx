@@ -196,8 +196,8 @@ export default function APUManagement() {
       rawMaterialRequirements: "Paddy (Common & Fine Variety)",
       processingCapacity: "2,500 MT/year",
       procurementQuantity: "2,000 MT",
-      latitude: 22.0796,
-      longitude: 82.1391,
+      latitude: 0,
+      longitude: 0,
       verified: requiresApproval ? false : true,
       healthScore: 78,
       lifecycle: "Active",
@@ -235,7 +235,7 @@ export default function APUManagement() {
   // ── Postal PIN Code Geocoding & Auto-Pin Handler ────────────────────
   const handlePincodeChange = async (raw: string) => {
     const cleaned = raw.replace(/\D/g, "").slice(0, 6)
-    setFormData((d) => ({ ...d, pincode: cleaned }))
+    setFormData((d) => ({ ...d, pincode: cleaned, latitude: 0, longitude: 0 }))
 
     if (cleaned.length === 6) {
       setPincodeStatus({ loading: true, isFound: false, message: "Looking up postal coordinates..." })
@@ -692,43 +692,6 @@ export default function APUManagement() {
                 />
               </div>
 
-              <div className="admin-field">
-                <label className="admin-field__label">Annual Plant Turnover</label>
-                <input
-                  value={formData.turnover || ""}
-                  onChange={(e) => setFormData((d) => ({ ...d, turnover: e.target.value }))}
-                  placeholder="e.g. ₹2.5 - ₹5.0 Cr"
-                  className="admin-input"
-                />
-              </div>
-
-              <SearchableSelect
-                label="Lifecycle Status"
-                value={formData.lifecycle || "Active"}
-                options={LIFECYCLE_OPTIONS}
-                onChange={(val) => setFormData((d) => ({ ...d, lifecycle: val }))}
-              />
-
-              <SearchableSelect
-                label="Procurement Availability"
-                value={formData.availability || "Available"}
-                options={AVAILABILITY_OPTIONS}
-                onChange={(val) => setFormData((d) => ({ ...d, availability: val }))}
-              />
-
-              <div className="admin-field">
-                <label className="admin-field__label">Health Score (0 - 100)</label>
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  value={formData.healthScore ?? 75}
-                  onChange={(e) =>
-                    setFormData((d) => ({ ...d, healthScore: Math.min(100, Math.max(0, parseInt(e.target.value) || 0)) }))
-                  }
-                  className="admin-input"
-                />
-              </div>
             </div>
           </div>
 

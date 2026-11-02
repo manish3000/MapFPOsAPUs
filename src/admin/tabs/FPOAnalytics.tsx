@@ -163,9 +163,10 @@ export default function FPOAnalytics() {
   }, [activeFPOs])
 
   return (
-    <div className="admin-tab-content">
+    <div className="admin-tab-content admin-analytics">
       {/* Top Filter Bar */}
       <div
+        className="analytics-toolbar"
         style={{
           display: "flex",
           justifyContent: "space-between",
@@ -179,49 +180,49 @@ export default function FPOAnalytics() {
           marginBottom: 16,
         }}
       >
-        <div>
-          <h2 style={{ margin: 0, fontSize: 18, color: "#14532d", fontWeight: 800 }}>
-            📊 State Agriculture FPO Performance Dashboard
-          </h2>
-          <p style={{ margin: 0, fontSize: 12, color: "#166534" }}>
-            Real-time analytics across 38 authoritative data fields (Excluded sample data from official KPIs by default).
+        <div className="analytics-heading">
+          <h2>Chhattisgarh FPO Analytics</h2>
+          <p>
+            FPO coverage, membership, facilities and financial performance across the selected dataset.
           </p>
         </div>
 
-        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+        <div className="analytics-controls">
           {/* Dataset Selector */}
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ fontSize: 12, fontWeight: 600 }}>Dataset:</span>
+          <label className="analytics-filter">
+            <span>Dataset</span>
             <select
               value={datasetMode}
               onChange={(e) => setDatasetMode(e.target.value as any)}
               className="admin-filter-select"
-              style={{ fontWeight: 700 }}
             >
-              <option value="official">🏛️ Official Verified Records Only (Default)</option>
-              <option value="sample">🧪 Sample / Demonstration Data Only</option>
-              <option value="all">🌐 Combined (Official + Demo)</option>
+              <option value="official">Official records</option>
+              <option value="sample">Sample records</option>
+              <option value="all">All records</option>
             </select>
-          </div>
+          </label>
 
           {/* District Scope */}
-          <select
-            value={selectedDistrict}
-            onChange={(e) => setSelectedDistrict(e.target.value)}
-            className="admin-filter-select"
-          >
-            <option value="all">All Districts ({allDistricts.length})</option>
-            {allDistricts.map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </select>
+          <label className="analytics-filter">
+            <span>District</span>
+            <select
+              value={selectedDistrict}
+              onChange={(e) => setSelectedDistrict(e.target.value)}
+              className="admin-filter-select"
+            >
+              <option value="all">All Districts ({allDistricts.length})</option>
+              {allDistricts.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
       </div>
 
       {/* ── 12 Comprehensive KPI Cards ─────────────────────────────────── */}
-      <div className="admin-overview-grid" style={{ marginBottom: 20 }}>
+      <div className="admin-overview-grid analytics-kpi-grid">
         {/* KPI 1: Total FPOs */}
         <div className="admin-overview-card">
           <span className="admin-overview-card__icon" style={{ backgroundColor: "#dcfce7", color: "#15803d" }}>
@@ -233,7 +234,7 @@ export default function FPOAnalytics() {
               {kpis.total}
             </strong>
             <small style={{ color: "var(--muted)" }}>
-              {datasetMode === "official" ? "Verified Official FPOs" : datasetMode === "sample" ? "Demo Test Records" : "Combined"}
+              {datasetMode === "official" ? "Official FPO records" : datasetMode === "sample" ? "Sample FPO records" : "Official + sample records"}
             </small>
           </div>
         </div>
@@ -396,7 +397,7 @@ export default function FPOAnalytics() {
       </div>
 
       {/* ── Visualizations & Charts Grid ──────────────────────────────── */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(460px, 1fr))", gap: 16 }}>
+      <div className="analytics-chart-grid">
         {/* Chart 1: 3-Year Turnover Progression (FY1 vs FY2 vs FY3) */}
         <div className="admin-details-card">
           <h4 style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -417,7 +418,7 @@ export default function FPOAnalytics() {
                 style={{
                   width: "70%",
                   height: `${Math.max(15, (kpis.fy1TotalLakhs / (kpis.fy3TotalLakhs || 1)) * 100)}%`,
-                  background: "linear-gradient(to top, #94a3b8, #cbd5e1)",
+                  background: "#cbd5e1",
                   borderRadius: "6px 6px 0 0",
                   transition: "height 0.4s ease",
                 }}
@@ -432,7 +433,7 @@ export default function FPOAnalytics() {
                 style={{
                   width: "70%",
                   height: `${Math.max(20, (kpis.fy2TotalLakhs / (kpis.fy3TotalLakhs || 1)) * 100)}%`,
-                  background: "linear-gradient(to top, #3b82f6, #93c5fd)",
+                  background: "#7ca98a",
                   borderRadius: "6px 6px 0 0",
                   transition: "height 0.4s ease",
                 }}
@@ -447,7 +448,7 @@ export default function FPOAnalytics() {
                 style={{
                   width: "70%",
                   height: "100%",
-                  background: "linear-gradient(to top, #16a34a, #86efac)",
+                  background: "#176b3a",
                   borderRadius: "6px 6px 0 0",
                   transition: "height 0.4s ease",
                 }}
@@ -555,6 +556,59 @@ export default function FPOAnalytics() {
           <p style={{ fontSize: 12, color: "var(--muted)", margin: "0 0 12px 0" }}>
             Number of registered collectives and total farmer membership per district.
           </p>
+
+          <div className="analytics-district-charts">
+            <section className="analytics-mini-chart" aria-label="District FPO distribution chart">
+              <div className="analytics-mini-chart__head">
+                <strong>FPO distribution</strong>
+                <span>Top districts</span>
+              </div>
+              {districtDistribution.slice(0, 8).map(([dist, data]) => {
+                const maxFpos = Math.max(...districtDistribution.map(([, value]) => value.fpos), 1)
+                return (
+                  <div className="analytics-bar-row" key={`fpos-${dist}`}>
+                    <span className="analytics-bar-row__label">{dist}</span>
+                    <div className="analytics-bar-track"><div className="analytics-bar-fill" style={{ width: `${(data.fpos / maxFpos) * 100}%` }} /></div>
+                    <strong>{data.fpos}</strong>
+                  </div>
+                )
+              })}
+            </section>
+
+            <section className="analytics-mini-chart" aria-label="Farmer membership by district">
+              <div className="analytics-mini-chart__head">
+                <strong>Farmer membership</strong>
+                <span>Members by district</span>
+              </div>
+              {districtDistribution.slice(0, 8).map(([dist, data]) => {
+                const maxMembers = Math.max(...districtDistribution.map(([, value]) => value.members), 1)
+                return (
+                  <div className="analytics-bar-row" key={`members-${dist}`}>
+                    <span className="analytics-bar-row__label">{dist}</span>
+                    <div className="analytics-bar-track"><div className="analytics-bar-fill" style={{ width: `${(data.members / maxMembers) * 100}%` }} /></div>
+                    <strong>{data.members.toLocaleString()}</strong>
+                  </div>
+                )
+              })}
+            </section>
+
+            <section className="analytics-mini-chart" aria-label="Women farmer participation by district">
+              <div className="analytics-mini-chart__head">
+                <strong>Women participation</strong>
+                <span>Share of members</span>
+              </div>
+              {districtDistribution.slice(0, 8).map(([dist, data]) => {
+                const percent = data.members > 0 ? (data.women / data.members) * 100 : 0
+                return (
+                  <div className="analytics-bar-row" key={`women-${dist}`}>
+                    <span className="analytics-bar-row__label">{dist}</span>
+                    <div className="analytics-bar-track"><div className="analytics-bar-fill analytics-bar-fill--women" style={{ width: `${percent}%` }} /></div>
+                    <strong>{percent.toFixed(0)}%</strong>
+                  </div>
+                )
+              })}
+            </section>
+          </div>
 
           <div className="admin-table-wrap" style={{ maxHeight: 260 }}>
             <table className="admin-table admin-table--compact">

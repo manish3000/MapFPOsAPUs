@@ -252,14 +252,6 @@ export default function RecordDetailsModal({
                 <strong>{isFpo ? fpo?.cropName || fpo?.majorCrops?.join("; ") || "—" : apu?.majorCrops?.join("; ")}</strong>
               </div>
               <div>
-                <small>Available Qty for Sale:</small>
-                <strong style={{ color: "var(--primary)" }}>{isFpo ? fpo?.availableQuantityForSale || "—" : "—"}</strong>
-              </div>
-              <div>
-                <small>Brand Name (ब्रांड का नाम):</small>
-                <strong>{isFpo ? fpo?.brandName || "—" : "—"}</strong>
-              </div>
-              <div>
                 <small>Working Product Name:</small>
                 <span>{isFpo ? fpo?.workingProductName || "—" : "—"}</span>
               </div>
@@ -334,35 +326,6 @@ export default function RecordDetailsModal({
               </div>
             </div>
           </div>
-
-          {/* Section H: Financial Performance */}
-          {isFpo && (
-            <div className="admin-details-card admin-details-card--full">
-              <h4>💰 Section H: Financial Performance</h4>
-              <div className="admin-details-kpis">
-                <div>
-                  <small>Annual Turnover FY1 (₹)</small>
-                  <strong>{fpo?.turnoverFY1 || "—"}</strong>
-                </div>
-                <div>
-                  <small>Annual Turnover FY2 (₹)</small>
-                  <strong>{fpo?.turnoverFY2 || "—"}</strong>
-                </div>
-                <div>
-                  <small>Annual Turnover FY3 (₹)</small>
-                  <strong style={{ color: "var(--primary)" }}>{fpo?.turnoverFY3 || fpo?.turnover || "—"}</strong>
-                </div>
-                <div>
-                  <small>Net Profit/Loss FY3 (₹)</small>
-                  <strong style={{ color: "#16a34a" }}>{fpo?.netProfitLossFY3 || "—"}</strong>
-                </div>
-                <div>
-                  <small>Growth FY2–FY3 (%)</small>
-                  <strong style={{ color: "#2563eb" }}>{fpo?.turnoverGrowthPercent || "—"}</strong>
-                </div>
-              </div>
-            </div>
-          )}
 
           {/* Section I: Additional Information */}
           <div className="admin-details-card admin-details-card--full">
