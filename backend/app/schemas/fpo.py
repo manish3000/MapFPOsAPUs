@@ -1,0 +1,123 @@
+"""Pydantic schemas for FPO endpoints."""
+from __future__ import annotations
+from pydantic import BaseModel, Field, field_validator
+from typing import Optional
+from datetime import datetime
+
+
+class FPOBase(BaseModel):
+    fpo_name: str
+    district: str
+    block: str
+    village: Optional[str] = None
+    state_name: str = "Chhattisgarh"
+    programme_name: Optional[str] = None
+    legal_form: Optional[str] = None
+    registration_number: Optional[str] = None
+    registration_date: Optional[str] = None
+    date_of_incorporation: Optional[str] = None
+    cin: Optional[str] = None
+    company_status: Optional[str] = None
+    roc: Optional[str] = None
+    fpo_address: Optional[str] = None
+    fpo_registered_address: Optional[str] = None
+    fpo_office_address: Optional[str] = None
+    pincode: Optional[str] = None
+    email_id: Optional[str] = None
+    email_address: Optional[str] = None
+    contact_details: Optional[str] = None
+    contact_number: Optional[str] = None
+    ceo_name: Optional[str] = None
+    ceo_contact: Optional[str] = None
+    ceo_phone: Optional[str] = None
+    alternative_contact: Optional[str] = None
+    officer: Optional[str] = None
+    phone: Optional[str] = None
+    promoting_agency: Optional[str] = None
+    other_promoting_agency: Optional[str] = None
+    fund_name: Optional[str] = None
+    resource_institution: Optional[str] = None
+    cbbo_name: Optional[str] = None
+    cbbo_contact: Optional[str] = None
+    supporting_agencies: Optional[str] = None
+    members: Optional[int] = None
+    women_members: Optional[int] = None
+    crop_name: Optional[str] = None
+    major_crops: Optional[str] = None
+    available_quantity_for_sale: Optional[str] = None
+    brand_name: Optional[str] = None
+    working_product_name: Optional[str] = None
+    produce_quantity: Optional[str] = None
+    activity_or_product_focus: Optional[str] = None
+    commodities: Optional[str] = None
+    total_land_coverage: Optional[str] = None
+    licenses: Optional[str] = None
+    turnover_fy1: Optional[str] = None
+    turnover_fy2: Optional[str] = None
+    turnover_fy3: Optional[str] = None
+    turnover: Optional[str] = None
+    net_profit_loss_fy3: Optional[str] = None
+    turnover_growth_percent: Optional[str] = None
+    last_year_turnover_lakhs: Optional[str] = None
+    authorized_capital: Optional[str] = None
+    paid_up_capital: Optional[str] = None
+    has_processing_facility: str = "No"
+    willing_for_contract_farming: str = "No"
+    involved_in_inputs: Optional[str] = None
+    other_business_activities: Optional[str] = None
+    main_markets: Optional[str] = None
+    latitude: float = 21.25
+    longitude: float = 81.63
+    verified: bool = False
+    health_score: Optional[float] = None
+    lifecycle: Optional[str] = None
+    availability: Optional[str] = None
+    is_sample: bool = False
+    record_source: str = "manual"
+    remarks: Optional[str] = None
+    s_no: Optional[int] = None
+    fpo_age: Optional[str] = None
+    district_name: Optional[str] = None
+
+    @field_validator("latitude")
+    @classmethod
+    def valid_latitude(cls, value: float) -> float:
+        if not -90 <= value <= 90:
+            raise ValueError("Latitude must be between -90 and 90")
+        return value
+
+    @field_validator("longitude")
+    @classmethod
+    def valid_longitude(cls, value: float) -> float:
+        if not -180 <= value <= 180:
+            raise ValueError("Longitude must be between -180 and 180")
+        return value
+
+
+class FPOCreate(FPOBase):
+    pass
+
+
+class FPOUpdate(FPOBase):
+    fpo_name: Optional[str] = None
+    district: Optional[str] = None
+    block: Optional[str] = None
+
+
+class FPOOut(FPOBase):
+    id: str
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+    created_by: str
+
+    model_config = {"from_attributes": True}
+
+
+class FPOListResponse(BaseModel):
+    items: list[FPOOut]
+    total: int
+    page: int
+    page_size: int
+    pages: int
+

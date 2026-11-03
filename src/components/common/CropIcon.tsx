@@ -123,7 +123,7 @@ export default function CropIcon({ crop, size = 16, className = "" }: CropIconPr
       strokeWidth="1.35"
       strokeLinecap="round"
       strokeLinejoin="round"
-      title={crop}
+      aria-label={crop}
       aria-hidden="true"
       focusable="false"
     >

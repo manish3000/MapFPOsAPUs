@@ -1,9 +1,10 @@
-import { useState, useMemo } from "react"
+import { useState, useMemo, useEffect } from "react"
 import Icon from "../common/Icon"
 import type { MarkerItem } from "../../types"
-import { findMatches } from "../../utils/matching"
+import type { MatchResult } from "../../types"
 import { formatKm } from "../../utils/distance"
 import CropIcon from "../common/CropIcon"
+import { analyticsApi } from "../../lib/apiClient"
 
 interface MatchingModalProps {
   isOpen: boolean
@@ -32,26 +33,34 @@ export default function MatchingModal({
   const [verification, setVerification] = useState<"all" | "verified" | "unverified">("all")
   const [organizationPickerOpen, setOrganizationPickerOpen] = useState(false)
   const [organizationQuery, setOrganizationQuery] = useState("")
+  const [matches, setMatches] = useState<MatchResult[]>([])
 
   const selectedEntity = useMemo(() => {
     return allMarkers.find((m) => m.id === selectedEntityId) || allMarkers[0]
   }, [allMarkers, selectedEntityId])
 
-  // Compute matches for the selected entity
-  const matches = useMemo(() => {
-    if (!selectedEntity) return []
-    let list = findMatches(selectedEntity, allMarkers)
-    if (selectedCrop !== "all") {
-      list = list.filter((match) => match.sharedCrops.includes(selectedCrop))
-    }
-    list = list.filter((match) => match.distanceKm <= maxDistance)
-    if (selectedDistrict !== "all") list = list.filter((match) => match.marker.district === selectedDistrict)
-    if (verification !== "all") list = list.filter((match) => match.marker.verified === (verification === "verified"))
-    return list.sort((a, b) => {
-      if (sortBy === "capacity") return (b.marker.capacity ?? b.marker.production ?? 0) - (a.marker.capacity ?? a.marker.production ?? 0)
-      return a.distanceKm - b.distanceKm
-    })
-  }, [selectedEntity, allMarkers, selectedCrop, maxDistance, selectedDistrict, verification, sortBy])
+  useEffect(() => {
+    if (!isOpen || !selectedEntity?.apiId) { setMatches([]); return }
+    let active = true
+    analyticsApi.matching({
+      [selectedEntity.type === "fpo" ? "fpo_id" : "apu_id"]: selectedEntity.apiId,
+      max_distance_km: maxDistance,
+      crop: selectedCrop === "all" ? undefined : selectedCrop,
+      district: selectedDistrict === "all" ? undefined : selectedDistrict,
+      verified: verification === "all" ? undefined : verification === "verified",
+      limit: 100,
+    }).then(({ matches: records }) => {
+      if (!active) return
+      const mapped = records.flatMap((record) => {
+        const marker = allMarkers.find((item) => item.apiId === record.id)
+        return marker ? [{ marker, score: record.score, distanceKm: record.distance_km, sharedCrops: record.shared_crops }] : []
+      })
+      setMatches(mapped.sort((a, b) => sortBy === "capacity"
+        ? (b.marker.capacity ?? b.marker.production ?? 0) - (a.marker.capacity ?? a.marker.production ?? 0)
+        : a.distanceKm - b.distanceKm))
+    }).catch((error) => { if (active) { setMatches([]); console.error("Server matching request failed", error) } })
+    return () => { active = false }
+  }, [isOpen, selectedEntity, allMarkers, maxDistance, selectedCrop, selectedDistrict, verification, sortBy])
 
   const visibleMatches = useMemo(() => {
     const query = destinationSearch.trim().toLocaleLowerCase()

@@ -1,0 +1,288 @@
+// ── API Client ─────────────────────────────────────────────────────────
+// Centralised fetch wrapper that communicates with the FastAPI backend.
+// All registry data is read from and written to the FastAPI service.
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL || ""
+
+// ── Token storage ───────────────────────────────────────────────────
+const TOKEN_KEY = "cg-api-access-token"
+const REFRESH_KEY = "cg-api-refresh-token"
+
+export function getAccessToken(): string | null {
+  return sessionStorage.getItem(TOKEN_KEY)
+}
+
+export function setTokens(access: string, refresh: string) {
+  sessionStorage.setItem(TOKEN_KEY, access)
+  sessionStorage.setItem(REFRESH_KEY, refresh)
+}
+
+export function clearTokens() {
+  sessionStorage.removeItem(TOKEN_KEY)
+  sessionStorage.removeItem(REFRESH_KEY)
+}
+
+export function getRefreshToken(): string | null {
+  return sessionStorage.getItem(REFRESH_KEY)
+}
+
+// ── Core fetch wrapper ──────────────────────────────────────────────
+async function apiFetch<T>(
+  path: string,
+  options: RequestInit = {},
+  retry = true,
+): Promise<T> {
+  const token = getAccessToken()
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(options.headers as Record<string, string>),
+  }
+  if (token) headers["Authorization"] = `Bearer ${token}`
+
+  const res = await fetch(`${API_BASE}${path}`, { ...options, headers })
+
+  // Auto-refresh on 401
+  if (res.status === 401 && retry) {
+    const refreshToken = getRefreshToken()
+    if (refreshToken) {
+      const refreshRes = await fetch(`${API_BASE}/api/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      })
+      if (refreshRes.ok) {
+        const data = await refreshRes.json()
+        setTokens(data.access_token, data.refresh_token)
+        return apiFetch<T>(path, options, false)
+      } else {
+        clearTokens()
+        window.dispatchEvent(new Event("cg-session-expired"))
+        throw new Error("Session expired — please log in again")
+      }
+    }
+  }
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }))
+    throw new Error(err.detail || `API error ${res.status}`)
+  }
+
+  if (res.status === 204) return undefined as unknown as T
+  return res.json() as Promise<T>
+}
+
+// ── Auth API ────────────────────────────────────────────────────────
+export const authApi = {
+  testCredentials() {
+    return apiFetch<{ admin: { username: string; password: string }; viewer: { username: string; password: string } }>("/api/auth/test-credentials")
+  },
+  async login(username: string, password: string) {
+    const data = await apiFetch<{
+      access_token: string
+      refresh_token: string
+      user: Record<string, unknown>
+    }>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username, password }),
+    })
+    setTokens(data.access_token, data.refresh_token)
+    // Keep the token pair and user together; authStore consumes result.user.
+    return data
+  },
+
+  async logout() {
+    clearTokens()
+  },
+
+  async getMe() {
+    return apiFetch<Record<string, unknown>>("/api/auth/me")
+  },
+
+  async changePassword(currentPassword: string, newPassword: string) {
+    return apiFetch("/api/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    })
+  },
+}
+
+// ── FPO API ─────────────────────────────────────────────────────────
+export const fpoApi = {
+  list(params?: { district?: string; search?: string; page?: number; page_size?: number }) {
+    const q = new URLSearchParams(
+      Object.fromEntries(Object.entries(params || {}).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)])),
+    )
+    return apiFetch<{ items: unknown[]; total: number; page: number; pages: number }>(`/api/fpos?${q}`)
+  },
+  get(id: string) {
+    return apiFetch<Record<string, unknown>>(`/api/fpos/${id}`)
+  },
+  create(data: Record<string, unknown>) {
+    return apiFetch("/api/fpos", { method: "POST", body: JSON.stringify(data) })
+  },
+  update(id: string, data: Record<string, unknown>) {
+    return apiFetch(`/api/fpos/${id}`, { method: "PUT", body: JSON.stringify(data) })
+  },
+  delete(id: string) {
+    return apiFetch(`/api/fpos/${id}`, { method: "DELETE" })
+  },
+  verify(id: string) {
+    return apiFetch(`/api/fpos/${id}/verify`, { method: "PATCH" })
+  },
+}
+
+// ── APU API ─────────────────────────────────────────────────────────
+export const apuApi = {
+  list(params?: { district?: string; search?: string; page?: number; page_size?: number }) {
+    const q = new URLSearchParams(
+      Object.fromEntries(Object.entries(params || {}).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)])),
+    )
+    return apiFetch<{ items: unknown[]; total: number; page: number; pages: number }>(`/api/apus?${q}`)
+  },
+  get(id: string) {
+    return apiFetch<Record<string, unknown>>(`/api/apus/${id}`)
+  },
+  create(data: Record<string, unknown>) {
+    return apiFetch("/api/apus", { method: "POST", body: JSON.stringify(data) })
+  },
+  update(id: string, data: Record<string, unknown>) {
+    return apiFetch(`/api/apus/${id}`, { method: "PUT", body: JSON.stringify(data) })
+  },
+  delete(id: string) {
+    return apiFetch(`/api/apus/${id}`, { method: "DELETE" })
+  },
+  verify(id: string) {
+    return apiFetch(`/api/apus/${id}/verify`, { method: "PATCH" })
+  },
+}
+
+// ── Markers API ─────────────────────────────────────────────────────
+export const markersApi = {
+  getAll() {
+    return apiFetch<{ markers: unknown[]; total: number }>("/api/markers")
+  },
+}
+
+// ── Analytics API ────────────────────────────────────────────────────
+export const analyticsApi = {
+  kpi() {
+    return apiFetch<Record<string, unknown>>("/api/analytics/kpi")
+  },
+  districts() {
+    return apiFetch<{ districts: unknown[] }>("/api/analytics/districts")
+  },
+  distance(fpo_id: string, apu_id: string) {
+    return apiFetch<{ distance_km: number }>(`/api/analytics/distance?fpo_id=${fpo_id}&apu_id=${apu_id}`)
+  },
+  matching(params: { fpo_id?: string; apu_id?: string; max_distance_km?: number; crop?: string; district?: string; verified?: boolean; limit?: number }) {
+    const query = new URLSearchParams(Object.entries(params).filter(([, value]) => value != null).map(([key, value]) => [key, String(value)]))
+    return apiFetch<{ matches: { id: string; type: "fpo" | "apu"; distance_km: number; shared_crops: string[]; score: number }[] }>(`/api/analytics/matching?${query}`)
+  },
+}
+
+// ── Bulk Import API ─────────────────────────────────────────────────
+async function bulkErrorMessage(res: Response, fallback: string): Promise<string> {
+  const body = await res.text()
+  if (body) {
+    try {
+      const parsed = JSON.parse(body)
+      if (parsed.detail != null) {
+        return typeof parsed.detail === "string" ? parsed.detail : JSON.stringify(parsed.detail)
+      }
+    } catch {
+      return body
+    }
+  }
+  return fallback
+}
+
+export const bulkApi = {
+  seed(fpos: Record<string, unknown>[], apus: Record<string, unknown>[]) {
+    return apiFetch<{ seeded: boolean }>("/api/bulk/initial-seed", { method: "POST", body: JSON.stringify({ fpos, apus }) })
+  },
+  deleteSeedData() {
+    return apiFetch<{ deleted_fpos: number; deleted_apus: number }>("/api/bulk/seed-data", { method: "DELETE" })
+  },
+  async importFPOs(file: File, mode: "insert" | "update" | "upsert" = "insert") {
+    const form = new FormData()
+    form.append("file", file)
+    form.append("mode", mode)
+    const token = getAccessToken()
+    const res = await fetch(`${API_BASE}/api/bulk/fpos`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    })
+    if (!res.ok) throw new Error(await bulkErrorMessage(res, "Bulk import failed"))
+    return res.json()
+  },
+
+  async importAPUs(file: File, mode: "insert" | "update" | "upsert" = "insert") {
+    const form = new FormData()
+    form.append("file", file)
+    form.append("mode", mode)
+    const token = getAccessToken()
+    const res = await fetch(`${API_BASE}/api/bulk/apus`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    })
+    if (!res.ok) throw new Error(await bulkErrorMessage(res, "Bulk import failed"))
+    return res.json()
+  },
+
+  async preview(file: File, entityType: "fpo" | "apu" = "fpo") {
+    const form = new FormData()
+    form.append("file", file)
+    form.append("entity_type", entityType)
+    const token = getAccessToken()
+    const res = await fetch(`${API_BASE}/api/bulk/preview`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    })
+    if (!res.ok) throw new Error(await bulkErrorMessage(res, "Preview failed"))
+    return res.json()
+  },
+}
+
+// ── Audit API ────────────────────────────────────────────────────────
+export const auditApi = {
+  list(page = 1) { return apiFetch<{ items: unknown[]; total: number; pages: number }>(`/api/audit?page=${page}&page_size=200`) },
+  create(data: Record<string, unknown>) { return apiFetch("/api/audit", { method: "POST", body: JSON.stringify(data) }) },
+}
+
+// ── Users API ────────────────────────────────────────────────────────
+export const usersApi = {
+  list(page = 1) {
+    return apiFetch<{ items: unknown[]; total: number }>(`/api/users?page=${page}&page_size=100`)
+  },
+  create(data: Record<string, unknown>) {
+    return apiFetch("/api/users", { method: "POST", body: JSON.stringify(data) })
+  },
+  update(id: string, data: Record<string, unknown>) {
+    return apiFetch(`/api/users/${id}`, { method: "PUT", body: JSON.stringify(data) })
+  },
+  delete(id: string) {
+    return apiFetch(`/api/users/${id}`, { method: "DELETE" })
+  },
+  resetPassword(id: string, password: string) {
+    return apiFetch(`/api/users/${id}/password`, { method: "PUT", body: JSON.stringify({ password }) })
+  },
+}
+
+export const settingsApi = {
+  get() { return apiFetch<{ value: Record<string, unknown> }>("/api/settings") },
+  update(value: Record<string, unknown>) { return apiFetch<{ value: Record<string, unknown> }>("/api/settings", { method: "PUT", body: JSON.stringify({ value }) }) },
+}
+
+// ── Health check ────────────────────────────────────────────────────
+export async function checkApiHealth(): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_BASE}/api/health`, { signal: AbortSignal.timeout(3000) })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+

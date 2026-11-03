@@ -1,4 +1,4 @@
-// ── Auth Store ───────────────────────────────────────────────────────
+﻿// ── Auth Store ───────────────────────────────────────────────────────
 // Complete client-side authentication engine with:
 // - SHA-256 password hashing (browser-native SubtleCrypto)
 // - Token-based sessions with refresh tokens
@@ -20,6 +20,7 @@ import type {
   RolePermissions,
 } from "./authTypes"
 import { ROLE_PERMISSIONS, AUTH_CONFIG } from "./authTypes"
+import { authApi, auditApi, clearTokens, getAccessToken, usersApi } from "../lib/apiClient"
 
 // ── Crypto Helpers ──────────────────────────────────────────────────
 async function sha256(message: string): Promise<string> {
@@ -102,61 +103,7 @@ function saveJson(key: string, data: unknown): void {
   localStorage.setItem(key, JSON.stringify(data))
 }
 
-// ── Default Super Admin (seeded with hashed password) ───────────────
-// Default credentials: admin@cgagri.gov.in / Admin@123
-// SHA-256 of "Admin@123" = pre-computed
-const DEFAULT_ADMIN_HASH = "0" // Will be computed on init
-
-let _defaultHashReady = false
-let _defaultHash = ""
-
-async function getDefaultHash(): Promise<string> {
-  if (_defaultHashReady) return _defaultHash
-  const adminPassword = (import.meta.env?.VITE_SUPER_ADMIN_PASSWORD as string) || "Admin@123"
-  _defaultHash = await sha256(adminPassword)
-  _defaultHashReady = true
-  return _defaultHash
-}
-
-async function seedDefaultUsers(): Promise<AuthUser[]> {
-  const hash = await getDefaultHash()
-  const adminUsername = (import.meta.env?.VITE_SUPER_ADMIN_USERNAME as string) || "admin"
-  const adminEmail = (import.meta.env?.VITE_SUPER_ADMIN_EMAIL as string) || "admin@cgagri.gov.in"
-  const adminName = (import.meta.env?.VITE_SUPER_ADMIN_NAME as string) || "CG Agriculture Admin"
-
-  return [
-    {
-      id: "auth-user-1",
-      username: adminUsername,
-      email: adminEmail,
-      fullName: adminName,
-      role: "admin",
-      active: true,
-      locked: false,
-      failedAttempts: 0,
-      passwordHash: hash,
-      mustChangePassword: false,
-      lastLogin: now(),
-      createdAt: "2023-01-01T00:00:00.000Z",
-      updatedAt: now(),
-    },
-    {
-      id: "auth-user-2",
-      username: "viewer",
-      email: "viewer@cgagri.gov.in",
-      fullName: "Public Dashboard Viewer",
-      role: "viewer",
-      active: true,
-      locked: false,
-      failedAttempts: 0,
-      passwordHash: await sha256("Viewer@123"),
-      mustChangePassword: false,
-      createdAt: "2024-03-01T00:00:00.000Z",
-      updatedAt: now(),
-    },
-  ]
-}
-
+async function seedDefaultUsers(): Promise<AuthUser[]> { return [] }
 // ── Auth State ──────────────────────────────────────────────────────
 interface AuthState {
   initialized: boolean
@@ -184,7 +131,7 @@ let state: AuthState = {
   users: [],
   session: null,
   currentUser: null,
-  auditLogs: loadJson(AUTH_KEYS.auditLogs, []),
+  auditLogs: [],
   otps: loadJson(AUTH_KEYS.otps, []),
   pendingOTP: false,
   pendingUserId: null,
@@ -266,6 +213,22 @@ let _initPromise: Promise<void> | null = null
 export function initAuth(): Promise<void> {
   if (_initPromise) return _initPromise
   _initPromise = (async () => {
+    let serverCurrentUser: AuthUser | null = null
+    const serverUsers: AuthUser[] = []
+    if (getAccessToken()) {
+      try {
+        const remote = await authApi.getMe() as Record<string, unknown>
+        serverCurrentUser = { id: String(remote.id), username: String(remote.username), email: String(remote.email), fullName: String(remote.fullName), role: remote.role as AuthRole, active: true, locked: false, failedAttempts: 0, passwordHash: "", mustChangePassword: Boolean(remote.forcePasswordChange), lastLogin: String(remote.lastLogin || ""), createdAt: "", updatedAt: "" }
+        if (serverCurrentUser.role === "super_admin") {
+          const response = await usersApi.list() as { items: Record<string, unknown>[] }
+          serverUsers.push(...response.items.map((entry) => ({ id: String(entry.id), username: String(entry.username), email: String(entry.email), fullName: String(entry.fullName), role: entry.role as AuthRole, active: Boolean(entry.isActive), locked: false, failedAttempts: 0, passwordHash: "", mustChangePassword: false, lastLogin: String(entry.lastLogin || ""), createdAt: String(entry.createdAt || ""), updatedAt: "" })))
+        }
+      } catch { clearTokens() }
+    }
+    const serverSession = serverCurrentUser ? { userId: serverCurrentUser.id, token: getAccessToken()!, refreshToken: "", expiresAt: new Date(Date.now() + 3600000).toISOString(), refreshExpiresAt: "", createdAt: now(), lastActivity: now(), rememberMe: false, ip: "" } : null
+    setState({ initialized: true, users: serverUsers, currentUser: serverCurrentUser, session: serverSession, forcePasswordChange: Boolean(serverCurrentUser?.mustChangePassword) })
+    return
+    /* Legacy browser-backed initialization removed.
     // Load stored users or seed defaults
     const storedUsers = loadJson<AuthUser[]>(AUTH_KEYS.users, [])
     let users: AuthUser[]
@@ -331,6 +294,7 @@ export function initAuth(): Promise<void> {
       currentUser,
       forcePasswordChange,
     })
+    */
   })()
   return _initPromise
 }
@@ -355,7 +319,7 @@ function addAuthAudit(
   }
   const logs = [entry, ...state.auditLogs].slice(0, 5000)
   state = { ...state, auditLogs: logs }
-  saveJson(AUTH_KEYS.auditLogs, logs)
+  if (getAccessToken()) void auditApi.create({ action, details: `${details}${success ? " (success)" : " (failure)"}` }).catch((error) => console.error("Could not write auth audit event", error))
 }
 
 // ── Rate Limiting ───────────────────────────────────────────────────
@@ -421,6 +385,26 @@ export async function login(
   requiresOTP?: boolean
   captchaRequired?: boolean
 }> {
+  setState({ loading: true, lastError: null })
+  try {
+    const result = await authApi.login(usernameOrEmail, password) as Record<string, unknown>
+    const data = result.user as Record<string, unknown>
+    const user: AuthUser = { id: String(data.id), username: String(data.username), email: String(data.email), fullName: String(data.fullName), role: data.role as AuthRole, active: true, locked: false, failedAttempts: 0, passwordHash: "", mustChangePassword: Boolean(data.forcePasswordChange), lastLogin: String(data.lastLogin || ""), createdAt: "", updatedAt: "" }
+    let users = state.users
+    if (user.role === "super_admin") {
+      const response = await usersApi.list() as { items: Record<string, unknown>[] }
+      users = response.items.map((entry) => ({ id: String(entry.id), username: String(entry.username), email: String(entry.email), fullName: String(entry.fullName), role: entry.role as AuthRole, active: Boolean(entry.isActive), locked: false, failedAttempts: 0, passwordHash: "", mustChangePassword: false, lastLogin: String(entry.lastLogin || ""), createdAt: String(entry.createdAt || ""), updatedAt: "" }))
+    }
+    const session: AuthSession = { userId: user.id, token: getAccessToken() || "", refreshToken: "", expiresAt: new Date(Date.now() + 3600000).toISOString(), refreshExpiresAt: "", createdAt: now(), lastActivity: now(), rememberMe, ip: "" }
+    setState({ initialized: true, loading: false, currentUser: user, users, session, forcePasswordChange: user.mustChangePassword, lastError: null })
+    return { success: true }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Sign in failed"
+    setState({ loading: false, lastError: message })
+    return { success: false, error: message }
+  }
+}
+/* Legacy browser-backed login removed.
   setState({ loading: true, lastError: null })
 
   // Rate limit check
@@ -534,6 +518,7 @@ export async function login(
   // Direct login for testing phase (no OTP needed)
   return await completeLogin(user, rememberMe)
 }
+*/
 
 // ── Complete Login (after OTP if needed) ────────────────────────────
 async function completeLogin(
@@ -563,7 +548,7 @@ async function completeLogin(
     rememberMe,
     ip: getClientIP(),
   }
-  saveJson(AUTH_KEYS.session, session)
+  // Authentication tokens are kept in this tab's session storage by the API client.
 
   addAuthAudit("LOGIN", user.id, user.username, `Successful login (${user.role})`, true)
 
@@ -680,7 +665,7 @@ export function logout(): void {
   if (state.currentUser) {
     addAuthAudit("LOGOUT", state.currentUser.id, state.currentUser.username, "User logged out", true)
   }
-  localStorage.removeItem(AUTH_KEYS.session)
+  clearTokens()
   stopInactivityTimer()
   setState({
     session: null,
@@ -701,24 +686,14 @@ export async function changePassword(
 ): Promise<{ success: boolean; error?: string }> {
   if (!state.currentUser) return { success: false, error: "Not authenticated." }
 
-  const currentHash = await sha256(currentPassword)
-  if (currentHash !== state.currentUser.passwordHash) {
-    return { success: false, error: "Current password is incorrect." }
-  }
-
   const strength = checkPasswordStrength(newPassword)
   if (strength.score < 2) {
     return { success: false, error: "New password is too weak. " + strength.feedback.join(", ") }
   }
 
-  const newHash = await sha256(newPassword)
-  const user = state.users.find((u) => u.id === state.currentUser!.id)
-  if (!user) return { success: false, error: "User not found." }
-
-  user.passwordHash = newHash
-  user.mustChangePassword = false
-  user.updatedAt = now()
-  persistUsers()
+  try { await authApi.changePassword(currentPassword, newPassword) }
+  catch (error) { return { success: false, error: error instanceof Error ? error.message : "Password change failed" } }
+  const user = { ...state.currentUser, mustChangePassword: false, updatedAt: now() }
 
   addAuthAudit("PASSWORD_CHANGE", user.id, user.username, "Password changed successfully", true)
 
@@ -840,6 +815,11 @@ export async function adminCreateUser(data: {
     updatedAt: now(),
   }
 
+  try {
+    const result = await usersApi.create({ username: data.username, email: data.email, full_name: data.fullName, role: data.role, password: data.password }) as Record<string, unknown>
+    newUser.id = String(result.id)
+  } catch (error) { return { success: false, error: error instanceof Error ? error.message : "User creation failed" } }
+
   const users = [...state.users, newUser]
   setState({ users })
   persistUsers()
@@ -863,6 +843,9 @@ export async function adminUpdateUser(
   const old = state.users[idx]
   const roleChanged = updates.role && updates.role !== old.role
 
+  try { await usersApi.update(userId, { full_name: updates.fullName, email: updates.email, role: updates.role, is_active: updates.active }) }
+  catch (error) { return { success: false, error: error instanceof Error ? error.message : "User update failed" } }
+
   const updated = { ...old, ...updates, updatedAt: now() }
   const users = [...state.users]
   users[idx] = updated
@@ -876,7 +859,7 @@ export async function adminUpdateUser(
   return { success: true }
 }
 
-export function adminDeleteUser(userId: string): { success: boolean; error?: string } {
+export async function adminDeleteUser(userId: string): Promise<{ success: boolean; error?: string }> {
   if (!state.currentUser || (state.currentUser.role !== "admin" && (state.currentUser.role as string) !== "super_admin")) {
     return { success: false, error: "Insufficient permissions. Admin access required." }
   }
@@ -888,6 +871,8 @@ export function adminDeleteUser(userId: string): { success: boolean; error?: str
     return { success: false, error: "Cannot delete your own account." }
   }
 
+  try { await usersApi.delete(userId) }
+  catch (error) { return { success: false, error: error instanceof Error ? error.message : "User deactivation failed" } }
   setState({ users: state.users.filter((u) => u.id !== userId) })
   persistUsers()
 
@@ -904,6 +889,9 @@ export async function adminResetPassword(
 
   const idx = state.users.findIndex((u) => u.id === userId)
   if (idx === -1) return { success: false, error: "User not found." }
+
+  try { await usersApi.resetPassword(userId, newPassword) }
+  catch (error) { return { success: false, error: error instanceof Error ? error.message : "Password reset failed" } }
 
   const users = [...state.users]
   users[idx] = {
@@ -970,7 +958,7 @@ export function extendSession() {
     expiresAt: new Date(Date.now() + 20 * 60 * 1000).toISOString(),
     lastActivity: now(),
   }
-  saveJson(AUTH_KEYS.session, session)
+  // API access tokens are refreshed by apiClient; no browser-persisted session state.
   setState({ session, sessionWarningVisible: false })
   startInactivityTimer()
 }
@@ -1034,5 +1022,5 @@ export function getAuthState(): AuthState {
  * Convenient 1-click login for Viewer testing credentials.
  */
 export async function quickLoginAsViewer(rememberMe = false): Promise<{ success: boolean; error?: string }> {
-  return await login("viewer@cgagri.gov.in", "Viewer@123", rememberMe)
+  return { success: false, error: "Viewer accounts must be provisioned by a system administrator." }
 }

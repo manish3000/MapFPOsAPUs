@@ -681,6 +681,8 @@ export function rowsToFPORecords(
         y: lat,
         pincode: extractedPin,
         address: d.fpoAddress,
+        city: d.village,
+        block: cleanBlk,
         district: cleanDist,
         state: d.stateName || "Chhattisgarh",
       })

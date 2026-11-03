@@ -2,9 +2,10 @@
 // Full admin dashboard with role-based tab visibility, session info,
 // logout, and all management tabs.
 
-import { useState, useMemo, useCallback } from "react"
+import { useState, useMemo, useCallback, useEffect } from "react"
 import type { AdminTab } from "./adminTypes"
 import { useAdminStore } from "./adminStore"
+import { analyticsApi } from "../lib/apiClient"
 import { useAuthStore, logout, hasPermission } from "./authStore"
 import { ROLE_LABELS } from "./authTypes"
 import FPOManagement from "./tabs/FPOManagement"
@@ -40,6 +41,14 @@ const ALL_TABS: TabConfig[] = [
 export default function AdminDashboard({ onClose }: AdminDashboardProps) {
   const store = useAdminStore()
   const auth = useAuthStore()
+  const [serverKpi, setServerKpi] = useState<Record<string, number> | null>(null)
+
+  useEffect(() => {
+    let active = true
+    analyticsApi.kpi().then((result) => { if (active) setServerKpi(result as Record<string, number>) })
+      .catch((error) => console.error("Dashboard KPI request failed", error))
+    return () => { active = false }
+  }, [store.fpos.length, store.apus.length, store.users.length])
 
   // Filter tabs based on user permissions
   const visibleTabs = useMemo(() => {
@@ -53,14 +62,14 @@ export default function AdminDashboard({ onClose }: AdminDashboardProps) {
 
   const stats = useMemo(
     () => ({
-      totalFPOs: store.fpos.length,
-      totalAPUs: store.apus.length,
-      verifiedFPOs: store.fpos.filter((f) => f.verified).length,
-      verifiedAPUs: store.apus.filter((a) => a.verified).length,
+      totalFPOs: serverKpi?.fpo_total ?? store.fpos.length,
+      totalAPUs: serverKpi?.apu_total ?? store.apus.length,
+      verifiedFPOs: serverKpi?.fpo_verified ?? store.fpos.filter((f) => f.verified).length,
+      verifiedAPUs: serverKpi?.apu_verified ?? store.apus.filter((a) => a.verified).length,
       totalUsers: store.users.length,
       recentLogs: store.auditLogs.length,
     }),
-    [store]
+    [store, serverKpi]
   )
 
   const canEdit = hasPermission("canEditFPOs")

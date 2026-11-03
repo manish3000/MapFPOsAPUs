@@ -23,14 +23,15 @@ export default function DashboardSettingsTab() {
     setResetConfirm(false)
   }
 
-  const confirmDataAction = () => {
+  const confirmDataAction = async () => {
     if (!dataAction) return
     try {
       if (dataAction === "add-seed") addSeedData()
-      if (dataAction === "delete-seed") clearSeedData()
+      let deletedSeedCounts: { deletedFpos: number; deletedApus: number } | undefined
+      if (dataAction === "delete-seed") deletedSeedCounts = await clearSeedData()
       if (dataAction === "delete-original") clearOriginalData()
       setDataActionMessage(dataAction === "delete-seed"
-        ? "Seed FPO and APU data deleted."
+        ? `Deleted ${deletedSeedCounts?.deletedFpos ?? 0} seed FPOs and ${deletedSeedCounts?.deletedApus ?? 0} seed APUs.`
         : dataAction === "delete-original"
           ? "Original FPO and APU data deleted."
           : "Seed data added.")

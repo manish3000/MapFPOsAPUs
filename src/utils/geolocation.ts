@@ -33,13 +33,22 @@ export function resolveMarkerCoordinates(item: {
   address?: string
   fpoAddress?: string
   district?: string
+  city?: string
+  block?: string
   state?: string
 }): CoordinateResult {
   const rawLat = item.y !== undefined ? item.y : item.latitude
   const rawLng = item.x !== undefined ? item.x : item.longitude
 
   // 1. Primary: Check valid explicit latitude and longitude
+  const isDefaultImportedPlaceholder =
+    typeof rawLat === "number" &&
+    typeof rawLng === "number" &&
+    Math.abs(rawLat - 21.25) < 0.000001 &&
+    Math.abs(rawLng - 81.63) < 0.000001
+
   const hasValidCoordinates =
+    !isDefaultImportedPlaceholder &&
     typeof rawLat === "number" &&
     !isNaN(rawLat) &&
     rawLat !== 0 &&
@@ -106,22 +115,20 @@ export function resolveMarkerCoordinates(item: {
   }
 
   // 3. Fallback: District centroid coordinates
-  if (item.district) {
-    const normalizedDistrict = item.district.trim()
-    const distCoords =
-      DISTRICT_COORDINATES[normalizedDistrict] ||
+  for (const placeName of [item.city, item.block, item.district]) {
+    if (!placeName) continue
+    const normalizedPlace = placeName.trim().toLowerCase().replace(/[^a-z]/g, "")
+    const placeCoords =
+      DISTRICT_COORDINATES[placeName.trim()] ||
       Object.entries(DISTRICT_COORDINATES).find(
-        ([key]) =>
-          key.toLowerCase().replace(/[^a-z]/g, "") ===
-          normalizedDistrict.toLowerCase().replace(/[^a-z]/g, ""),
+        ([key]) => {
+          const normalizedKey = key.toLowerCase().replace(/[^a-z]/g, "")
+          return normalizedKey === normalizedPlace || normalizedPlace.startsWith(normalizedKey)
+        },
       )?.[1]
 
-    if (distCoords) {
-      return {
-        lat: distCoords.lat,
-        lng: distCoords.lng,
-        source: "district",
-      }
+    if (placeCoords) {
+      return { lat: placeCoords.lat, lng: placeCoords.lng, source: "district" }
     }
   }
 

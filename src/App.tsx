@@ -18,7 +18,7 @@ import {
 } from "./admin/viewerIpGuard"
 import type { ViewerIPStatus } from "./admin/viewerIpGuard"
 import { useAuthStore, initAuth, logout } from "./admin/authStore"
-import { useAdminStore, getIntegratedMarkers } from "./admin/adminStore"
+import { useAdminStore, getIntegratedMarkers, refreshAdminRecords, refreshDashboardSettings, refreshAuditLogs, refreshAdminUsers, seedServerRegistryIfEmpty } from "./admin/adminStore"
 import { ROLE_LABELS } from "./admin/authTypes"
 import "./admin/admin.css"
 import { ALL_DISTRICTS } from "./data/markers"
@@ -31,23 +31,69 @@ import { fetchRoadRoute } from "./utils/roadRouting"
 import type { RoadRoute } from "./utils/roadRouting"
 import { openDashboardInNewTab, isDashboardRoute, closeOrReturnToMap } from "./utils/navigation"
 
+const MAP_PREFERENCES_KEY = "cg-fpo-apu-map-preferences-v1"
+
+const defaultFilters: AppFilters = {
+  type: "all",
+  state: "all",
+  division: "all",
+  district: "all",
+  block: "all",
+  crops: [],
+  healthMin: 40,
+  healthMax: 100,
+  lifecycle: "all",
+  availability: "all",
+  verifiedOnly: false,
+  maxDistance: 200,
+  processingFacility: "all",
+  willingContractFarming: "all",
+  promotingAgency: "all",
+  dataSource: "all",
+}
+
+function loadMapPreferences(): Record<string, unknown> {
+  try {
+    const saved = localStorage.getItem(MAP_PREFERENCES_KEY)
+    return saved ? JSON.parse(saved) as Record<string, unknown> : {}
+  } catch {
+    return {}
+  }
+}
+
+const savedMapPreferences = loadMapPreferences()
+
+function persistedValue<T>(key: string, fallback: T): T {
+  return (savedMapPreferences[key] as T | undefined) ?? fallback
+}
+
 export default function App() {
   // ── States ────────────────────────────────────────────────────────
-  const [selectedId, setSelectedId] = useState<number | null>(null)
-  const [activeDistrict, setActiveDistrict] = useState<string | null>(null)
-  const [districtClickStage, setDistrictClickStage] = useState<0 | 1 | 2>(0)
-  const [partnerId, setPartnerId] = useState<number | null>(null)
-  const [showRoute, setShowRoute] = useState<boolean>(true)
+  const [selectedId, setSelectedId] = useState<number | null>(() => persistedValue("selectedId", null))
+  const [activeDistrict, setActiveDistrict] = useState<string | null>(() => persistedValue("activeDistrict", null))
+  const [districtClickStage, setDistrictClickStage] = useState<0 | 1 | 2>(() => persistedValue("districtClickStage", 0))
+  const [partnerId, setPartnerId] = useState<number | null>(() => persistedValue("partnerId", null))
+  const [showRoute, setShowRoute] = useState<boolean>(() => persistedValue("showRoute", true))
   const [borderMode] = useState<boolean>(true)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => persistedValue("sidebarCollapsed", false))
   const [mobileFilters, setMobileFilters] = useState<boolean>(false)
-  const [searchQuery, setSearchQuery] = useState<string>("")
+  const [searchQuery, setSearchQuery] = useState<string>(() => persistedValue("searchQuery", ""))
   const [matchmakerOpen, setMatchmakerOpen] = useState<boolean>(false)
   const [insightsOpen, setInsightsOpen] = useState<boolean>(false)
   const [helpOpen, setHelpOpen] = useState<boolean>(false)
   const [adminView, setAdminView] = useState<"closed" | "login" | "dashboard">("closed")
   const auth = useAuthStore()
   const { fpos, apus } = useAdminStore()
+
+  useEffect(() => { void refreshAdminRecords() }, [])
+  useEffect(() => {
+    if (auth.currentUser && (auth.currentUser.role === "admin" || auth.currentUser.role === "super_admin")) {
+      void seedServerRegistryIfEmpty()
+      void refreshDashboardSettings()
+      void refreshAuditLogs()
+      if (auth.currentUser.role === "super_admin") void refreshAdminUsers()
+    }
+  }, [auth.currentUser])
 
   // Invalidate map size when sidebar collapses or expands
   useEffect(() => {
@@ -90,38 +136,32 @@ export default function App() {
       unsub()
     }
   }, [auth.currentUser, isDedicatedTab])
-  const [lang, setLang] = useState<"en" | "hi">("en")
+  const [lang, setLang] = useState<"en" | "hi">(() => persistedValue("lang", "en"))
   const [layersOpen, setLayersOpen] = useState<boolean>(false)
-  const osmScope = "cg" as const
+  const [osmScope] = useState<"cg" | "india">("cg")
 
   // Map layer toggle states (e-NAM Mandis, Warehouses & Road Corridors disabled until datasets are linked)
-  const [layers, setLayers] = useState([
+  const [layers, setLayers] = useState(() => persistedValue("layers", [
     { name: "OpenStreetMap (India Sovereign Focus)", active: true, available: true },
     { name: "State & District Boundaries", active: true, available: true },
     { name: "e-NAM Mandis & APMCs", active: false, available: false },
     { name: "Agri Warehouses & Cold Storages", active: false, available: false },
     { name: "Connecting Road Freight Corridors", active: false, available: false },
-  ])
+  ]))
 
   // Filters state
-  const [filters, setFilters] = useState<AppFilters>({
-    type: "all",
-    state: "all",
-    division: "all",
-    district: "all",
-    block: "all",
-    crops: [],
-    healthMin: 40,
-    healthMax: 100,
-    lifecycle: "all",
-    availability: "all",
-    verifiedOnly: false,
-    maxDistance: 200,
-    processingFacility: "all",
-    willingContractFarming: "all",
-    promotingAgency: "all",
-    dataSource: "all",
-  })
+  const [filters, setFilters] = useState<AppFilters>(() => ({ ...defaultFilters, ...(persistedValue<Partial<AppFilters> | null>("filters", null) ?? {}) }))
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(MAP_PREFERENCES_KEY, JSON.stringify({
+        selectedId, activeDistrict, districtClickStage, partnerId, showRoute,
+        sidebarCollapsed, searchQuery, lang, layers, filters,
+      }))
+    } catch {
+      // Keep the map usable when browser storage is unavailable or full.
+    }
+  }, [selectedId, activeDistrict, districtClickStage, partnerId, showRoute, sidebarCollapsed, searchQuery, lang, layers, filters])
 
   // Markers located in the active district
   const districtMarkers = useMemo(() => {
@@ -264,7 +304,7 @@ export default function App() {
   }, [borderMode, searchQuery, filters, activeMarkers])
 
   const selected = useMemo(() => activeMarkers.find((m) => m.id === selectedId) || null, [selectedId, activeMarkers])
-  const partner = useMemo(() => activeMarkers.find((m) => m.id === partnerId) || null, [partnerId, activeMarkers])
+  const partner = useMemo<MarkerItem | null>(() => activeMarkers.find((m) => m.id === partnerId) || null, [partnerId, activeMarkers])
   const [roadRoute, setRoadRoute] = useState<(RoadRoute & { key: string }) | null>(null)
   const [routeLoading, setRouteLoading] = useState(false)
   const [routeFailed, setRouteFailed] = useState(false)
@@ -584,7 +624,7 @@ export default function App() {
       </div>
 
       {/* ── Main Workspace: Sidebar + Map + Drawer ─────────────────── */}
-      <div className="workspace">
+      <div className={`workspace ${sidebarCollapsed ? "workspace--sidebar-collapsed" : ""}`}>
         {/* Desktop Filter Sidebar */}
         <FilterSidebar
           className={sidebarCollapsed ? "filter-sidebar--collapsed" : ""}
@@ -778,7 +818,7 @@ export default function App() {
         </div>
 
         {/* Profile Drawer */}
-        {selected && !partner && (
+        {selected && (
           <ProfileDrawer
             marker={selected}
             allMarkers={activeMarkers}
@@ -793,7 +833,7 @@ export default function App() {
             currentPartnerId={partnerId}
             activeDistrict={activeDistrict}
             onBackToDistrict={() => setSelectedId(null)}
-            routeSummary={partner && routeStats ? (
+            routeSummary={selected && partner && routeStats ? (
               <section className="route-corridor-panel" aria-live="polite">
                 <div className="route-corridor-panel__heading"><Icon name="route" size={15} /> Matched road route</div>
                 <div className="route-corridor-panel__nodes">

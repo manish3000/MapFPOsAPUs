@@ -1,8 +1,9 @@
-import { useState, useMemo, type ReactNode } from "react"
+import { useState, useMemo, useEffect, type ReactNode } from "react"
 import Icon from "../common/Icon"
 import Tag from "../common/Tag"
 import type { MarkerItem } from "../../types"
-import { findMatches } from "../../utils/matching"
+import type { MatchResult } from "../../types"
+import { analyticsApi } from "../../lib/apiClient"
 import { formatKm } from "../../utils/distance"
 import OfficialRegistryDetails from "./OfficialRegistryDetails"
 import CropIcon from "../common/CropIcon"
@@ -32,9 +33,21 @@ export default function ProfileDrawer({
 }: ProfileDrawerProps) {
   const [tab, setTab] = useState("Overview")
   const [sortBy, setSortBy] = useState<"distance" | "name">("distance")
+  const [matches, setMatches] = useState<MatchResult[]>([])
 
-  const matches = useMemo(() => {
-    return findMatches(marker, allMarkers, sortBy)
+  useEffect(() => {
+    if (!marker.apiId) { setMatches([]); return }
+    let active = true
+    analyticsApi.matching({ [marker.type === "fpo" ? "fpo_id" : "apu_id"]: marker.apiId, max_distance_km: 20000, limit: 100 })
+      .then(({ matches: records }) => {
+        if (!active) return
+        const results = records.flatMap((record) => {
+          const candidate = allMarkers.find((item) => item.apiId === record.id)
+          return candidate ? [{ marker: candidate, score: record.score, distanceKm: record.distance_km, sharedCrops: record.shared_crops }] : []
+        })
+        setMatches(results.sort((a, b) => sortBy === "name" ? a.marker.name.localeCompare(b.marker.name) : a.distanceKm - b.distanceKm))
+      }).catch((error) => { if (active) { setMatches([]); console.error("Server partner lookup failed", error) } })
+    return () => { active = false }
   }, [marker, allMarkers, sortBy])
 
   const isFpo = marker.type === "fpo"

@@ -185,24 +185,24 @@ export default function APUManagement() {
     setCustomIndustry("")
     setPincodeStatus({ loading: false, isFound: false, message: null })
     setFormData({
-      state: "Chhattisgarh",
-      district: canViewOwnDistrictOnly && userDistrict ? userDistrict : "Bilaspur",
+      state: "",
+      district: canViewOwnDistrictOnly && userDistrict ? userDistrict : "",
       pincode: "",
-      industryType: "Rice Milling & Processing",
+      industryType: "",
       apuName: "",
       address: "",
-      contactDetails: "+91-98",
-      majorCrops: ["Paddy", "Rice"],
-      rawMaterialRequirements: "Paddy (Common & Fine Variety)",
-      processingCapacity: "2,500 MT/year",
-      procurementQuantity: "2,000 MT",
-      latitude: 0,
-      longitude: 0,
+      contactDetails: "",
+      majorCrops: [],
+      rawMaterialRequirements: "",
+      processingCapacity: "",
+      procurementQuantity: "",
+      latitude: undefined,
+      longitude: undefined,
       verified: requiresApproval ? false : true,
-      healthScore: 78,
-      lifecycle: "Active",
-      availability: "Available",
-      turnover: "₹1.5 - ₹3.0 Cr",
+      healthScore: undefined,
+      lifecycle: "",
+      availability: "",
+      turnover: "",
     })
     setShowForm(true)
   }
@@ -401,14 +401,14 @@ export default function APUManagement() {
     const finalIndustry =
       formData.industryType === "Other" && customIndustry.trim()
         ? customIndustry.trim()
-        : formData.industryType || "Agro Processing (General)"
+        : formData.industryType || ""
 
     const payload: Partial<APURecord> = {
       ...formData,
       industryType: finalIndustry,
       rawMaterialRequirements: formData.rawMaterialRequirements || (formData.majorCrops || []).join(", "),
-      processingCapacity: formData.processingCapacity || "1,000 MT/year",
-      procurementQuantity: formData.procurementQuantity || "800 MT",
+      processingCapacity: formData.processingCapacity || "",
+      procurementQuantity: formData.procurementQuantity || "",
       phone: formData.phone || formData.contactDetails,
       pincode: extractedPin,
       latitude: lat,
@@ -510,7 +510,7 @@ export default function APUManagement() {
 
               <SearchableSelect
                 label="Industry Type"
-                value={formData.industryType || "Rice Milling & Processing"}
+                value={formData.industryType || ""}
                 options={Array.from(new Set([...INDUSTRY_TYPES, ...savedIndustryTypes]))}
                 onChange={(val) => setFormData((d) => ({ ...d, industryType: val }))}
                 allowCustom
@@ -564,7 +564,7 @@ export default function APUManagement() {
 
               <SearchableSelect
                 label="State"
-                value={formData.state || "Chhattisgarh"}
+                value={formData.state || ""}
                 options={INDIAN_STATES}
                 onChange={(val) => {
                   setFormData((d) => ({ ...d, state: val, district: "" }))
@@ -595,7 +595,7 @@ export default function APUManagement() {
                   step="0.0001"
                   value={formData.latitude ?? ""}
                   onChange={(e) => {
-                    setFormData((d) => ({ ...d, latitude: parseFloat(e.target.value) || 0 }))
+                    setFormData((d) => ({ ...d, latitude: e.target.value ? parseFloat(e.target.value) : undefined }))
                     if (formErrors.latitude) setFormErrors((p) => ({ ...p, latitude: "" }))
                   }}
                   placeholder="e.g. 22.0796"
@@ -614,7 +614,7 @@ export default function APUManagement() {
                   step="0.0001"
                   value={formData.longitude ?? ""}
                   onChange={(e) => {
-                    setFormData((d) => ({ ...d, longitude: parseFloat(e.target.value) || 0 }))
+                    setFormData((d) => ({ ...d, longitude: e.target.value ? parseFloat(e.target.value) : undefined }))
                     if (formErrors.longitude) setFormErrors((p) => ({ ...p, longitude: "" }))
                   }}
                   placeholder="e.g. 82.1391"

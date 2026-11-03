@@ -1,6 +1,5 @@
 // ── Admin Data Store ─────────────────────────────────────────────────
-// Centralized state management for admin dashboard with localStorage persistence,
-// audit logging, and integration with public marker data.
+// Client state is hydrated from the FastAPI database APIs.
 
 import { useSyncExternalStore } from "react"
 import type {
@@ -16,6 +15,7 @@ import { getAuthState } from "./authStore"
 import { resolveMarkerCoordinates, extractPincode } from "../utils/geolocation"
 import { getBlocksForDistrict, PINCODE_DIRECTORY } from "./components/geoData"
 import { BILINGUAL_FPO_HEADERS } from "./csvParser"
+import { fpoApi, apuApi, settingsApi, auditApi, usersApi, bulkApi } from "../lib/apiClient"
 
 export class AuthorizationError extends Error {
   status: number
@@ -65,40 +65,8 @@ export function computeAge(dateStr?: string): string {
   return `${years} Years ${months} Months`
 }
 
-const STORAGE_KEYS = {
-  fpos: "cg-admin-fpos",
-  apus: "cg-admin-apus",
-  users: "cg-admin-users",
-  auditLogs: "cg-admin-audit-logs",
-  settings: "cg-admin-settings",
-  currentUser: "cg-admin-current-user",
-} as const
-
-function loadJson<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key)
-    if (!raw) return fallback
-    return JSON.parse(raw) as T
-  } catch {
-    return fallback
-  }
-}
-
-function saveJson(key: string, data: unknown): void {
-  localStorage.setItem(key, JSON.stringify(data))
-}
-
 // ── Migration & Safe Backup of Legacy/Sample Records ────────────────
 export function backupFPOsToLocalStorage(): boolean {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.fpos)
-    if (raw) {
-      localStorage.setItem("cg-admin-fpos-backup-v1", raw)
-      return true
-    }
-  } catch (err) {
-    console.warn("Failed to create backup in localStorage:", err)
-  }
   return false
 }
 
@@ -364,39 +332,6 @@ function migrateAPUs(records: APURecord[]): APURecord[] {
   })
 }
 
-const defaultUsers: AdminUser[] = [
-  {
-    id: "user-1",
-    username: "admin",
-    fullName: "CG Agriculture Admin",
-    email: "admin@cgagri.gov.in",
-    role: "super_admin",
-    active: true,
-    lastLogin: now(),
-    createdAt: "2023-01-01T00:00:00.000Z",
-  },
-  {
-    id: "user-2",
-    username: "editor1",
-    fullName: "District Data Officer",
-    email: "editor@cgagri.gov.in",
-    role: "editor",
-    active: true,
-    lastLogin: "2024-10-20T09:30:00.000Z",
-    createdAt: "2023-06-15T00:00:00.000Z",
-  },
-  {
-    id: "user-3",
-    username: "viewer1",
-    fullName: "Public Portal Viewer",
-    email: "viewer@cgagri.gov.in",
-    role: "viewer",
-    active: true,
-    lastLogin: "2024-10-22T14:00:00.000Z",
-    createdAt: "2024-01-10T00:00:00.000Z",
-  },
-]
-
 const defaultSettings: DashboardSettings = {
   dashboardTitle: "CG FPO & APU Mapping Dashboard",
   defaultMapCenter: { lat: 21.2, lng: 81.8 },
@@ -425,28 +360,150 @@ function emit() {
 }
 
 let state: AdminState = {
-  fpos: migrateFPOs(loadJson(STORAGE_KEYS.fpos, seedFPOs())),
-  apus: migrateAPUs(loadJson(STORAGE_KEYS.apus, seedAPUs())),
-  users: loadJson(STORAGE_KEYS.users, defaultUsers),
-  auditLogs: loadJson(STORAGE_KEYS.auditLogs, [] as AuditLogEntry[]),
-  settings: loadJson(STORAGE_KEYS.settings, defaultSettings),
-  currentUser: loadJson(STORAGE_KEYS.currentUser, "CG Agriculture Admin"),
+  // Registry data must come from the server. Browser storage is never used as
+  // a source of truth for FPO/APU records.
+  fpos: [],
+  apus: [],
+  users: [],
+  auditLogs: [],
+  settings: defaultSettings,
+  currentUser: "CG Agriculture Admin",
 }
 
-// Persist on first run if empty
-if (!localStorage.getItem(STORAGE_KEYS.fpos)) {
-  saveJson(STORAGE_KEYS.fpos, state.fpos)
-  saveJson(STORAGE_KEYS.apus, state.apus)
-  saveJson(STORAGE_KEYS.users, state.users)
-  saveJson(STORAGE_KEYS.settings, state.settings)
+const fromApi = (row: Record<string, unknown>) => Object.fromEntries(
+  Object.entries(row).map(([key, value]) => [key.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase()), value]),
+)
+const toApi = (record: Record<string, unknown>) => Object.fromEntries(
+  Object.entries(record).filter(([key]) => !["id", "createdAt", "updatedAt", "createdBy"].includes(key))
+    .map(([key, value]) => [key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`), Array.isArray(value) ? value.join(";") : value]),
+)
+
+let hydration: Promise<void> | null = null
+let registryHydrated = false
+// Track IDs this browser has actually loaded so reconciliation never deletes
+// records another user created after this browser's last refresh.
+const knownFpoIds = new Set<string>()
+const knownApuIds = new Set<string>()
+async function listAll<T>(list: (params: { page: number; page_size: number }) => Promise<{ items: T[]; pages: number }>): Promise<T[]> {
+  const first = await list({ page: 1, page_size: 500 })
+  const rest = await Promise.all(Array.from({ length: Math.max(0, first.pages - 1) }, (_, index) => list({ page: index + 2, page_size: 500 })))
+  return [...first.items, ...rest.flatMap((page) => page.items)]
+}
+export function refreshAdminRecords(force = false): Promise<void> {
+  if (force) { hydration = null; registryHydrated = false }
+  if (hydration) return hydration
+  hydration = Promise.all([listAll(fpoApi.list), listAll(apuApi.list)])
+    .then(([fpoItems, apuItems]) => {
+      const fpos = fpoItems.map((item) => {
+        const raw = fromApi(item as Record<string, unknown>)
+        const row = raw as unknown as FPORecord
+        row.majorCrops = typeof raw.majorCrops === "string" ? raw.majorCrops.split(";").filter(Boolean) : []
+        row.commodities = typeof raw.commodities === "string" ? raw.commodities.split(";").filter(Boolean) : []
+        return row
+      })
+      const apus = apuItems.map((item) => {
+        const raw = fromApi(item as Record<string, unknown>)
+        const row = raw as unknown as APURecord
+        row.majorCrops = typeof raw.majorCrops === "string" ? raw.majorCrops.split(";").filter(Boolean) : []
+        row.commodities = typeof raw.commodities === "string" ? raw.commodities.split(";").filter(Boolean) : []
+        return row
+      })
+      state = { ...state, fpos, apus }
+      knownFpoIds.clear()
+      knownApuIds.clear()
+      fpos.forEach((row) => knownFpoIds.add(row.id))
+      apus.forEach((row) => knownApuIds.add(row.id))
+      registryHydrated = true
+      emit()
+    }).catch((error) => {
+      hydration = null
+      console.error("Could not hydrate FPO/APU records from the API", error)
+    })
+  return hydration
+}
+
+export async function seedServerRegistryIfEmpty(): Promise<void> {
+  if (!getAuthState().currentUser) return
+  try {
+    const [existingFpos, existingApus] = await Promise.all([fpoApi.list({ page: 1, page_size: 1 }), apuApi.list({ page: 1, page_size: 1 })])
+    if (existingFpos.total || existingApus.total) return
+    const fpos = seedFPOs().map((row) => toApi(row as unknown as Record<string, unknown>))
+    const apus = seedAPUs().map((row) => toApi(row as unknown as Record<string, unknown>))
+    await bulkApi.seed(fpos, apus)
+    await refreshAdminRecords(true)
+  } catch (error) { console.error("Could not transfer starter registry into the database", error) }
+}
+
+export async function refreshDashboardSettings(): Promise<void> {
+  try {
+    const result = await settingsApi.get()
+    state = { ...state, settings: { ...state.settings, ...result.value } as DashboardSettings }
+    emit()
+  } catch (error) { console.error("Could not load dashboard settings", error) }
+}
+
+export async function refreshAuditLogs(): Promise<void> {
+  try {
+    const first = await auditApi.list(1)
+    const rest = await Promise.all(Array.from({ length: Math.max(0, first.pages - 1) }, (_, index) => auditApi.list(index + 2)))
+    state = { ...state, auditLogs: [...first.items, ...rest.flatMap((page) => page.items)] as AuditLogEntry[] }
+    emit()
+  } catch (error) { console.error("Could not load server audit history", error) }
+}
+
+export async function refreshAdminUsers(): Promise<void> {
+  try {
+    const result = await usersApi.list() as { items: Record<string, unknown>[] }
+    state = { ...state, users: result.items.map((row) => ({ id: String(row.id), username: String(row.username), fullName: String(row.fullName), email: String(row.email), role: row.role as AdminUser["role"], active: Boolean(row.isActive), lastLogin: String(row.lastLogin || ""), createdAt: String(row.createdAt || "") })) }
+    emit()
+  } catch (error) { console.error("Could not load server users", error) }
+}
+
+let syncPending = false
+let syncAgain = false
+let syncTimer: ReturnType<typeof setTimeout> | undefined
+async function syncRegistry() {
+  if (syncPending) { syncAgain = true; return }
+  syncPending = true
+  try {
+    if (!registryHydrated) await refreshAdminRecords()
+    if (!registryHydrated) return
+    for (const [kind, records, api, knownIds] of [["FPO", state.fpos, fpoApi, knownFpoIds], ["APU", state.apus, apuApi, knownApuIds]] as const) {
+      const remote = await listAll(api.list)
+      const existing = new Map(remote.map((row) => [String((row as Record<string, unknown>).id), row as Record<string, unknown>]))
+      for (const record of records) {
+        const payload = toApi(record as unknown as Record<string, unknown>)
+        if (existing.has(record.id)) {
+          await api.update(record.id, payload)
+          existing.delete(record.id)
+        } else {
+          const created = await api.create(payload) as Record<string, unknown>
+          const local = kind === "FPO" ? state.fpos : state.apus
+          const updated = local.map((item) => item === record ? { ...item, id: String(created.id) } : item)
+          state = kind === "FPO" ? { ...state, fpos: updated as FPORecord[] } : { ...state, apus: updated as APURecord[] }
+          knownIds.add(String(created.id))
+          emit()
+        }
+      }
+      const currentRecords = kind === "FPO" ? state.fpos : state.apus
+      const currentIds = new Set(currentRecords.map((record) => record.id))
+      for (const id of knownIds) {
+        if (!currentIds.has(id) && existing.has(id)) await api.delete(id)
+      }
+      knownIds.clear()
+      currentIds.forEach((id) => knownIds.add(id))
+    }
+  } catch (error) {
+    console.error("Registry changes could not be saved to the server", error)
+  } finally {
+    syncPending = false
+    if (syncAgain) { syncAgain = false; void syncRegistry() }
+  }
 }
 
 function persist() {
-  saveJson(STORAGE_KEYS.fpos, state.fpos)
-  saveJson(STORAGE_KEYS.apus, state.apus)
-  saveJson(STORAGE_KEYS.users, state.users)
-  saveJson(STORAGE_KEYS.auditLogs, state.auditLogs)
-  saveJson(STORAGE_KEYS.settings, state.settings)
+  if (syncTimer) clearTimeout(syncTimer)
+  syncTimer = setTimeout(() => { void syncRegistry() }, 0)
 }
 
 // ── Audit Logging ───────────────────────────────────────────────────
@@ -925,8 +982,7 @@ export function updateSettings(updates: Partial<DashboardSettings>): void {
     }
   }
   state = { ...state, settings: { ...state.settings, ...updates } }
-  addAuditLog("SETTINGS_CHANGE", "Settings", undefined, undefined, "Dashboard settings updated", changes)
-  persist()
+  void settingsApi.update(state.settings as unknown as Record<string, unknown>).catch((error) => console.error("Dashboard settings could not be saved", error))
   emit()
 }
 
@@ -1037,12 +1093,15 @@ export function getIntegratedMarkers(): MarkerItem[] {
       pincode: extractedPin,
       address: fullAddress,
       fpoAddress: f.fpoAddress,
+      city: f.village,
+      block: f.block,
       district: f.district,
       state: f.stateName,
     })
 
     return {
       id: 10000 + i,
+      apiId: f.id,
       name: f.fpoName,
       type: "fpo" as const,
       x: coords.lng,
@@ -1147,6 +1206,7 @@ export function getIntegratedMarkers(): MarkerItem[] {
 
     return {
       id: 20000 + i,
+      apiId: a.id,
       name: a.apuName,
       type: "apu" as const,
       x: coords.lng,
@@ -1229,16 +1289,17 @@ export function addSeedData(): void {
   emit()
 }
 
-export function clearSeedData(): void {
+export async function clearSeedData(): Promise<{ deletedFpos: number; deletedApus: number }> {
   requireAdminAuth("clearSeedData")
+  const result = await bulkApi.deleteSeedData()
   const fpos = state.fpos.filter((record) => !record.isSample)
   const apus = state.apus.filter((record) => !record.isSample)
-  const removedFpos = state.fpos.length - fpos.length
-  const removedApus = state.apus.length - apus.length
   state = { ...state, fpos, apus }
+  const removedFpos = result.deleted_fpos
+  const removedApus = result.deleted_apus
   addAuditLog("DELETE", "Settings", undefined, undefined, `Deleted ${removedFpos} seed FPOs and ${removedApus} seed APUs`)
-  persist()
   emit()
+  return { deletedFpos: removedFpos, deletedApus: removedApus }
 }
 
 export function clearOriginalData(): void {
@@ -1265,19 +1326,6 @@ export function clearSampleData(): void {
 
 export function restoreFPOsBackup(): boolean {
   requireAdminAuth("restoreFPOsBackup")
-  try {
-    const raw = localStorage.getItem("cg-admin-fpos-backup-v1")
-    if (raw) {
-      const parsed = JSON.parse(raw) as FPORecord[]
-      state = { ...state, fpos: migrateFPOs(parsed) }
-      addAuditLog("SETTINGS_CHANGE", "FPO", undefined, undefined, `Restored ${state.fpos.length} records from backup`)
-      persist()
-      emit()
-      return true
-    }
-  } catch (err) {
-    console.error("Failed to restore backup:", err)
-  }
   return false
 }
 
@@ -1286,7 +1334,7 @@ export function resetAllData(): void {
   state = {
     fpos: seedFPOs(),
     apus: seedAPUs(),
-    users: defaultUsers,
+    users: [],
     auditLogs: [],
     settings: defaultSettings,
     currentUser: "CG Agriculture Admin",

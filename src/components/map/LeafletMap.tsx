@@ -180,7 +180,7 @@ function buildMarkerIcon(
 
   const html = `
     <div class="cg-marker-container" style="opacity:${isDimmed ? 0.35 : 1};">
-      <div class="${pinClass} ${selectedClass}" style="width:${pinSize}px;height:${pinSize}px;background:${color};border-radius:50%;">
+      <div class="${pinClass} ${selectedClass}" style="width:${pinSize}px;height:${pinSize}px;background:${color};border-radius:50%;${isSelected ? "display:none;" : ""}">
         ${pulseHtml}
         ${iconSvg}
       </div>
@@ -439,11 +439,6 @@ export default function LeafletMap({
       onEachFeature: (feature, layer) => {
         const name = feature?.properties?.district
         if (name) {
-          layer.bindTooltip(`📍 ${name} District`, {
-            sticky: true,
-            className: "district-map-tooltip",
-          })
-
           layer.on({
             click: (e) => {
               L.DomEvent.stopPropagation(e)

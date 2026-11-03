@@ -1325,8 +1325,40 @@ svg {
 }
 
 .profile-drawer--route-only {
-  width: 330px;
+  position: absolute;
+  top: 0;
+  right: auto;
+  left: 298px;
+  bottom: auto;
+  width: min(320px, 100%);
+  height: auto;
+  max-height: calc(100% - 16px);
+  flex: none;
   overflow: visible;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  animation: none;
+}
+
+.workspace--sidebar-collapsed .profile-drawer--route-only {
+  left: 0;
+}
+
+@media (max-width: 1100px) and (min-width: 769px) {
+  .profile-drawer--route-only {
+    left: 260px;
+  }
+
+  .workspace--sidebar-collapsed .profile-drawer--route-only {
+    left: 0;
+  }
+}
+
+@media (max-width: 768px) {
+  .profile-drawer--route-only {
+    left: 0;
+  }
 }
 
 .profile-drawer--route-only > :not(.route-corridor-panel) {
@@ -2448,8 +2480,8 @@ svg {
   top: 0;
   z-index: 5;
   flex: none;
-  margin: 8px 10px 2px;
-  padding: 10px;
+  margin: 5px 6px 2px;
+  padding: 6px;
   border: 1px solid #d7e6ff;
   border-radius: 14px;
   background: linear-gradient(145deg, #f5f9ff 0%, #ffffff 78%);
@@ -2459,10 +2491,10 @@ svg {
 .route-corridor-panel__heading {
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin-bottom: 7px;
+  gap: 6px;
+  margin-bottom: 5px;
   color: #1d4ed8;
-  font-size: 10px;
+  font-size: 8px;
   font-weight: 800;
   letter-spacing: 0.045em;
   text-transform: uppercase;
@@ -2471,21 +2503,21 @@ svg {
 .route-corridor-panel__nodes {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .route-corridor-panel .node-badge strong {
   max-width: 100%;
-  font-size: 11px;
+  font-size: 10px;
 }
 
 .route-corridor-panel .node-badge small {
-  font-size: 9px;
+  font-size: 8px;
 }
 
 .route-corridor-panel__nodes > .node-badge {
   min-width: 0;
-  padding: 6px 8px;
+  padding: 3px 6px;
   border: 1px solid #e5eaf1;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.88);
@@ -2495,42 +2527,42 @@ svg {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 3px;
-  padding-left: 8px;
+  gap: 2px;
+  padding-left: 6px;
   border-left: 2px solid #bfdbfe;
 }
 
 .route-corridor-panel .corridor-time {
   white-space: normal;
-  font-size: 9px;
+  font-size: 8px;
   line-height: 1.4;
 }
 
 .route-corridor-panel .corridor-dist {
-  padding: 3px 8px;
+  padding: 2px 6px;
   color: #1d4ed8;
   border-color: #93c5fd;
   background: #eff6ff;
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 800;
 }
 
 .route-corridor-panel__actions {
   display: flex;
-  gap: 7px;
-  margin-top: 8px;
-  padding-top: 8px;
+  gap: 5px;
+  margin-top: 6px;
+  padding-top: 6px;
   border-top: 1px solid #e7eef9;
 }
 
 .route-corridor-panel__actions .corridor-btn {
-  min-height: 28px;
+  min-height: 23px;
   flex: 1 1 0;
   justify-content: center;
-  padding: 5px 7px;
+  padding: 3px 4px;
   border: 1px solid #e2e8f0;
   background: #ffffff;
-  font-size: 10px;
+  font-size: 9px;
 }
 
 .route-corridor-panel__actions .corridor-btn--active {
@@ -5606,6 +5638,24 @@ path.leaflet-interactive {
 
 @media (max-width: 360px) {
   .profile-actions { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (min-width: 769px) {
+  .workspace > .profile-drawer {
+    order: 1;
+    border-right: 1px solid var(--border);
+    border-left: 0;
+    animation: slideInLeft 0.22s ease;
+  }
+
+  .workspace > .map-canvas {
+    order: 2;
+  }
+}
+
+@keyframes slideInLeft {
+  from { transform: translateX(-100%); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
 }
 
 .profile-actions .paction-btn--supplier {

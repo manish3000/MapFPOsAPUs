@@ -4,7 +4,8 @@
 // and confirmed database import.
 
 import { useState, useRef, useMemo } from "react"
-import { useAdminStore, bulkImportFPOs, bulkImportAPUs } from "../adminStore"
+import { useAdminStore, refreshAdminRecords } from "../adminStore"
+import { bulkApi } from "../../lib/apiClient"
 import rawFpoCsv from "../../data/FPO_Details_District_Wise.csv?raw"
 import {
   parseCSV,
@@ -214,17 +215,31 @@ export default function BulkUpload() {
   }
 
   // ── Step 4: Execute Confirmed Import ──────────────────────────────
-  const handleExecuteImport = () => {
-    if (uploadType === "fpo") {
-      const records = rowsToFPORecords(previewRows)
-      const res = bulkImportFPOs(records, importStrategy)
-      setImportResult(res)
-    } else {
-      const records = rowsToAPURecords(previewRows)
-      const count = bulkImportAPUs(records)
-      setImportResult({ inserted: count, updated: 0, skipped: 0 })
-    }
-    setStep("done")
+  const handleExecuteImport = async () => {
+    const records = uploadType === "fpo" ? rowsToFPORecords(previewRows) : rowsToAPURecords(previewRows)
+    if (records.length === 0) return
+    const headers = Array.from(new Set(records.flatMap((record) => Object.keys(record).map((key) => key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)))) )
+    const escapeCsv = (value: unknown) => `"${String(Array.isArray(value) ? value.join(";") : value ?? "").replace(/"/g, '""')}"`
+    const csv = [headers.join(","), ...records.map((record) => {
+      const values = record as unknown as Record<string, unknown>
+      return headers.map((header) => {
+        const key = header.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase())
+        return escapeCsv(values[key])
+      }).join(",")
+    })].join("\n")
+    const file = new File([csv], `${uploadType}-import.csv`, { type: "text/csv" })
+    setIsProcessingFile(true)
+    try {
+      const result = uploadType === "fpo"
+        ? await bulkApi.importFPOs(file, importStrategy === "update_existing" ? "update" : "insert")
+        : await bulkApi.importAPUs(file, "insert")
+      setImportResult({ inserted: Number(result.inserted || 0), updated: Number(result.updated || 0), skipped: Array.isArray(result.errors) ? result.errors.length : 0 })
+      if (Array.isArray(result.errors) && result.errors.length) console.warn("Some import rows were rejected by the server", result.errors)
+      await refreshAdminRecords(true)
+      setStep("done")
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "The server could not import this file.")
+    } finally { setIsProcessingFile(false) }
   }
 
   const handleReset = () => {

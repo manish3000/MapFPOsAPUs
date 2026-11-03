@@ -110,6 +110,12 @@ export const DISTRICT_COORDINATES: Record<string, { lat: number; lng: number }> 
   "Khairagarh-Chhuikhadan-Gandai": { lat: 21.4167, lng: 80.9833 },
   "Mohla-Manpur-Ambagarh Chowki": { lat: 20.65, lng: 80.75 },
   "Manendragarh-Chirmiri-Bharatpur (MCB)": { lat: 23.1833, lng: 82.3333 },
+  Jagdalpur: { lat: 19.0744, lng: 82.0076 },
+  Ambikapur: { lat: 23.1197, lng: 83.1989 },
+  Champa: { lat: 22.0125, lng: 82.5714 },
+  Pendra: { lat: 22.75, lng: 81.9167 },
+  Manendragarh: { lat: 23.1833, lng: 82.3333 },
+  Chirmiri: { lat: 23.1833, lng: 82.3333 },
 
   // Border Hubs
   Balaghat: { lat: 21.81, lng: 80.18 },

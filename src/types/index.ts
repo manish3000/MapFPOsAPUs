@@ -48,6 +48,7 @@ export type CgDivision =
 
 export interface MarkerItem {
   id: number
+  apiId?: string
   name: string
   type: "fpo" | "apu"
   /** longitude */

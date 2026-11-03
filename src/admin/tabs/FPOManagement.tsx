@@ -38,6 +38,21 @@ import {
   lookupPincodeAsync,
 } from "../components/geoData"
 
+const FPO_FORM_SECTIONS = [
+  { id: "A", label: "Basics", title: "Basic identification", description: "Name, legal form, and where the FPO is registered." },
+  { id: "B", label: "Support", title: "Agency and scheme", description: "Promoting agency, funding scheme, and institutional support." },
+  { id: "C", label: "Contacts", title: "Contacts and leadership", description: "A reliable way to reach the FPO and its leadership." },
+  { id: "D", label: "Members", title: "Membership", description: "Membership totals and women’s participation." },
+  { id: "E", label: "Crops", title: "Crops and products", description: "Crops, products, and available produce quantities." },
+  { id: "F", label: "Map pin", title: "Location and map pin", description: "Confirm the map point. A PIN code can look up coordinates." },
+  { id: "G", label: "Operations", title: "Facilities and partnerships", description: "Processing capacity, contract farming, and markets." },
+  { id: "I", label: "Review", title: "Notes and record status", description: "Add remarks and confirm whether this is sample or official data." },
+] as const
+
+const FORM_ERROR_SECTION: Record<string, string> = {
+  fpoName: "A", district: "A", emailId: "C", womenMembers: "D", latitude: "F", longitude: "F",
+}
+
 export default function FPOManagement() {
   const { fpos } = useAdminStore()
   const auth = useAuthStore()
@@ -80,6 +95,13 @@ export default function FPOManagement() {
     isFound: boolean
     message: string | null
   }>({ loading: false, isFound: false, message: null })
+  const coreFieldsComplete = [
+    Boolean(formData.fpoName?.trim()),
+    Boolean(formData.district?.trim()),
+    Number.isFinite(Number(formData.latitude)) && Number(formData.latitude) !== 0 &&
+      Number.isFinite(Number(formData.longitude)) && Number(formData.longitude) !== 0,
+  ].filter(Boolean).length
+  const currentSectionIndex = FPO_FORM_SECTIONS.findIndex((section) => section.id === activeFormSection)
 
   // Districts and blocks lists
   const districts = useMemo(() => [...new Set(fpos.map((f) => f.district))].filter(Boolean).sort(), [fpos])
@@ -292,58 +314,55 @@ export default function FPOManagement() {
     setEditingId(null)
     setFormErrors({})
     setPincodeStatus({ loading: false, isFound: false, message: null })
-    setActiveFormSection("all")
-
-    const defaultDistrict = canViewOwnDistrictOnly && userDistrict ? userDistrict : "Raipur"
-    const blocks = getBlocksForDistrict(defaultDistrict)
+    setActiveFormSection("A")
 
     setFormData({
-      stateName: "Chhattisgarh",
-      district: defaultDistrict,
-      block: blocks[0] || "Arang",
-      village: "Gram Panchayat Kendra",
+      stateName: "",
+      district: canViewOwnDistrictOnly && userDistrict ? userDistrict : "",
+      block: "",
+      village: "",
       fpoName: "",
-      legalForm: "Farmer Producer Company",
-      registrationNumber: `CG/FPO/${String(Math.floor(Math.random() * 899 + 100))}`,
-      registrationDate: new Date().toISOString().slice(0, 10),
+      legalForm: "",
+      registrationNumber: "",
+      registrationDate: "",
       fpoAddress: "",
-      pincode: "492001",
-      promotingAgency: "NABARD",
+      pincode: "",
+      promotingAgency: "",
       otherPromotingAgency: "",
-      fundName: "Central Sector Scheme (CSS 10,000 FPOs)",
-      resourceInstitution: "CG Agriculture Dept / NABARD",
-      cbboName: "Madhya Bharat Consortium of Farmers Producer Company Ltd",
-      cbboContact: "+91-94252-00000",
+      fundName: "",
+      resourceInstitution: "",
+      cbboName: "",
+      cbboContact: "",
       emailId: "",
       ceoName: "",
-      ceoContact: "+91-98",
+      ceoContact: "",
       alternativeContact: "",
-      members: 1000,
-      womenMembers: 380,
-      licenses: "Seed, Fertilizer & FSSAI Food License",
-      cropName: "Paddy; Pulses; Vegetables",
-      majorCrops: ["Paddy", "Pulses", "Vegetables"],
-      availableQuantityForSale: "500 MT",
+      members: undefined,
+      womenMembers: undefined,
+      licenses: "",
+      cropName: "",
+      majorCrops: [],
+      availableQuantityForSale: "",
       brandName: "",
-      workingProductName: "Graded Grains, Cold-pressed Oils, Packaged Pulses",
-      produceQuantity: "1200 MT",
-      latitude: 0,
-      longitude: 0,
-      hasProcessingFacility: "Yes",
-      willingForContractFarming: "Yes",
-      mainMarkets: "District Krishi Mandi, e-NAM",
-      turnoverFY1: "₹45.00 Lakh",
-      turnoverFY2: "₹75.00 Lakh",
-      turnoverFY3: "₹110.00 Lakh",
-      netProfitLossFY3: "₹14.50 Lakh (Profit)",
-      turnoverGrowthPercent: "46.7%",
+      workingProductName: "",
+      produceQuantity: "",
+      latitude: undefined,
+      longitude: undefined,
+      hasProcessingFacility: undefined,
+      willingForContractFarming: undefined,
+      mainMarkets: "",
+      turnoverFY1: "",
+      turnoverFY2: "",
+      turnoverFY3: "",
+      netProfitLossFY3: "",
+      turnoverGrowthPercent: "",
       remarks: "",
-      isSample: false, // New manual/official record
-      recordSource: "official",
+      isSample: undefined,
+      recordSource: undefined,
       verified: !requiresApproval,
-      healthScore: 75,
-      lifecycle: "Active",
-      availability: "Available",
+      healthScore: undefined,
+      lifecycle: "",
+      availability: "",
     })
     setShowForm(true)
   }
@@ -352,7 +371,7 @@ export default function FPOManagement() {
     if (!canEdit) return
     setEditingId(record.id)
     setFormErrors({})
-    setActiveFormSection("all")
+    setActiveFormSection("A")
 
     if (record.pincode) {
       setPincodeStatus({
@@ -494,6 +513,9 @@ export default function FPOManagement() {
     }
 
     setFormErrors(errors)
+    if (Object.keys(errors).length) {
+      setActiveFormSection(FORM_ERROR_SECTION[Object.keys(errors)[0]] || "A")
+    }
     return Object.keys(errors).length === 0
   }
 
@@ -541,7 +563,7 @@ export default function FPOManagement() {
       majorCrops:
         formData.majorCrops && formData.majorCrops.length > 0
           ? formData.majorCrops
-          : (formData.cropName || "Paddy").split(/[;,]/).map((c) => c.trim()).filter(Boolean),
+          : (formData.cropName || "").split(/[;,]/).map((c) => c.trim()).filter(Boolean),
     }
 
     if (canViewOwnDistrictOnly && userDistrict) {
@@ -609,60 +631,94 @@ export default function FPOManagement() {
       <div className="admin-form-container">
         <div className="admin-form-header">
           <div>
-            <h2>{editingId ? "Edit FPO Record (38-Column Schema)" : "Add New FPO (38-Column Authoritative Schema)"}</h2>
+            <h2>{editingId ? "Edit FPO record" : "Add an FPO"}</h2>
             <p className="admin-form-subtitle">
-              Configured per the state agriculture data standard: 38 bilingual fields with live GPS, block lookups & financial validation.
+              Complete the essentials first. You can add the remaining registry details at any time.
             </p>
           </div>
-          <button className="admin-btn admin-btn--ghost" onClick={() => setShowForm(false)}>
+          <button type="button" className="admin-btn admin-btn--ghost" onClick={() => setShowForm(false)}>
             ✕ Cancel
           </button>
         </div>
 
-        {/* Section Navigation Tabs */}
-        <div className="admin-form-section-tabs">
-          {[
-            { id: "all", label: "Full Form" },
-            { id: "A", label: "A. Basic Info" },
-            { id: "B", label: "B. Agency & Scheme" },
-            { id: "C", label: "C. Contacts" },
-            { id: "D", label: "D. Membership" },
-            { id: "E", label: "E. Crops & Products" },
-            { id: "F", label: "F. Location & GPS" },
-            { id: "G", label: "G. Facilities" },
-            { id: "I", label: "I. Remarks & Status" },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              className={`admin-form-section-tab ${activeFormSection === tab.id ? "admin-form-section-tab--active" : ""}`}
-              onClick={() => setActiveFormSection(tab.id)}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <div className="fpo-form-progress" aria-live="polite">
+          <div className="fpo-form-progress__copy">
+            <strong>{coreFieldsComplete} of 3 essentials complete</strong>
+            <span>FPO name, district, and a map location are needed to save.</span>
+          </div>
+          <div className="fpo-form-progress__track" role="progressbar" aria-label="Required FPO details completed" aria-valuemin={0} aria-valuemax={3} aria-valuenow={coreFieldsComplete}>
+            <span style={{ width: `${(coreFieldsComplete / 3) * 100}%` }} />
+          </div>
         </div>
 
-        <div className="admin-form-grid">
+        {Object.keys(formErrors).length > 0 && (
+          <div className="fpo-form-error-summary" role="alert">
+            <strong>Check {Object.keys(formErrors).length} field{Object.keys(formErrors).length === 1 ? "" : "s"} before saving.</strong>
+            <span>The first section with an issue is selected below.</span>
+          </div>
+        )}
+
+        {/* Section Navigation Tabs */}
+        <div className="fpo-form-navigation">
+          <div className="admin-form-section-tabs" role="group" aria-label="FPO form sections">
+            <button
+              type="button"
+              aria-pressed={activeFormSection === "all"}
+              className={`admin-form-section-tab ${activeFormSection === "all" ? "admin-form-section-tab--active" : ""}`}
+              onClick={() => setActiveFormSection("all")}
+            >Full form</button>
+            {FPO_FORM_SECTIONS.map((tab, index) => (
+              <button
+                key={tab.id}
+                type="button"
+                aria-pressed={activeFormSection === tab.id}
+                title={tab.title}
+                className={`admin-form-section-tab ${activeFormSection === tab.id ? "admin-form-section-tab--active" : ""}`}
+                onClick={() => setActiveFormSection(tab.id)}
+              >
+                <span className="fpo-form-section-number">{String(index + 1).padStart(2, "0")}</span>
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          {activeFormSection !== "all" && currentSectionIndex >= 0 && (
+            <div className="fpo-form-section-summary">
+              <div>
+                <span>Section {currentSectionIndex + 1} of {FPO_FORM_SECTIONS.length}</span>
+                <strong>{FPO_FORM_SECTIONS[currentSectionIndex].title}</strong>
+                <p>{FPO_FORM_SECTIONS[currentSectionIndex].description}</p>
+              </div>
+              <span className="fpo-form-section-summary__optional">Other details can be added later</span>
+            </div>
+          )}
+        </div>
+
+        <div className="admin-form-grid" id="fpo-form-content">
           {/* SECTION A: BASIC INFORMATION */}
           {(activeFormSection === "all" || activeFormSection === "A") && (
             <div className="admin-field-group admin-field--full">
               <h3 className="admin-field-group__title">📋 Section A: Basic Identification & Location</h3>
               <div className="admin-field-group__grid">
                 <div className="admin-field">
-                  <label className="admin-field__label">
+                  <label htmlFor="fpo-name" className="admin-field__label">
                     FPO Name (कृषक उत्पादक संगठन का नाम) <span className="admin-field__required">*</span>
                   </label>
                   <input
+                    id="fpo-name"
+                    name="fpoName"
                     value={formData.fpoName || ""}
                     onChange={(e) => {
                       setFormData((d) => ({ ...d, fpoName: e.target.value }))
                       if (formErrors.fpoName) setFormErrors((p) => ({ ...p, fpoName: "" }))
                     }}
                     placeholder="e.g. Balod Kisan Producer Company Ltd."
+                    required
+                    aria-required="true"
+                    aria-invalid={Boolean(formErrors.fpoName)}
+                    aria-describedby={formErrors.fpoName ? "fpo-name-error" : undefined}
                     className={`admin-input ${formErrors.fpoName ? "admin-input--error" : ""}`}
                   />
-                  {formErrors.fpoName && <span className="admin-field__error">{formErrors.fpoName}</span>}
+                  {formErrors.fpoName && <span className="admin-field__error" id="fpo-name-error">{formErrors.fpoName}</span>}
                 </div>
 
                 <SearchableSelect
@@ -698,7 +754,7 @@ export default function FPOManagement() {
 
                 <SearchableSelect
                   label="Legal Form of FPO (विधिक स्वरूप)"
-                  value={formData.legalForm || "Farmer Producer Company"}
+                  value={formData.legalForm || ""}
                   options={FPO_LEGAL_FORMS}
                   onChange={(val) => setFormData((d) => ({ ...d, legalForm: val }))}
                   allowCustom
@@ -757,7 +813,7 @@ export default function FPOManagement() {
               <div className="admin-field-group__grid">
                 <SearchableSelect
                   label="Promoting Agency (प्रवर्तक एजेंसी)"
-                  value={formData.promotingAgency || "NABARD"}
+                  value={formData.promotingAgency || ""}
                   options={PROMOTING_AGENCIES}
                   onChange={(val) => setFormData((d) => ({ ...d, promotingAgency: val }))}
                   allowCustom
@@ -781,7 +837,7 @@ export default function FPOManagement() {
 
                 <SearchableSelect
                   label="Name of Fund (निधि/फंड का नाम)"
-                  value={formData.fundName || "Central Sector Scheme (CSS 10,000 FPOs)"}
+                  value={formData.fundName || ""}
                   options={Array.from(new Set([...NAME_OF_FUNDS, ...savedFunds]))}
                   onChange={(val) => setFormData((d) => ({ ...d, fundName: val }))}
                   allowCustom
@@ -790,7 +846,7 @@ export default function FPOManagement() {
 
                 <SearchableSelect
                   label="Name of Resource Institution (संसाधन संस्थान का नाम)"
-                  value={formData.resourceInstitution || "CG Agriculture Dept"}
+                  value={formData.resourceInstitution || ""}
                   options={Array.from(new Set([...RESOURCE_INSTITUTIONS, ...savedResourceInstitutions]))}
                   onChange={(val) => setFormData((d) => ({ ...d, resourceInstitution: val }))}
                   allowCustom
@@ -886,7 +942,7 @@ export default function FPOManagement() {
                     type="number"
                     min="1"
                     value={formData.members ?? ""}
-                    onChange={(e) => setFormData((d) => ({ ...d, members: parseInt(e.target.value) || 0 }))}
+                    onChange={(e) => setFormData((d) => ({ ...d, members: e.target.value ? parseInt(e.target.value) : undefined }))}
                     placeholder="e.g. 1000"
                     className="admin-input"
                   />
@@ -899,7 +955,7 @@ export default function FPOManagement() {
                     min="0"
                     value={formData.womenMembers ?? ""}
                     onChange={(e) => {
-                      setFormData((d) => ({ ...d, womenMembers: parseInt(e.target.value) || 0 }))
+                      setFormData((d) => ({ ...d, womenMembers: e.target.value ? parseInt(e.target.value) : undefined }))
                       if (formErrors.womenMembers) setFormErrors((p) => ({ ...p, womenMembers: "" }))
                     }}
                     placeholder="e.g. 380"
@@ -972,7 +1028,7 @@ export default function FPOManagement() {
                 <div className="admin-field admin-field--full">
                   <SearchableSelect
                     label="Licenses / Certifications (लाइसेंस विवरण)"
-                    value={formData.licenses || "Seed, Fertilizer & FSSAI Food License"}
+                    value={formData.licenses || ""}
                     options={COMMON_LICENSES}
                     onChange={(val) => setFormData((d) => ({ ...d, licenses: val }))}
                     allowCustom
@@ -1020,7 +1076,7 @@ export default function FPOManagement() {
                     step="0.0001"
                     value={formData.latitude ?? ""}
                     onChange={(e) => {
-                      setFormData((d) => ({ ...d, latitude: parseFloat(e.target.value) || 0 }))
+                      setFormData((d) => ({ ...d, latitude: e.target.value ? parseFloat(e.target.value) : undefined }))
                       if (formErrors.latitude) setFormErrors((p) => ({ ...p, latitude: "" }))
                     }}
                     placeholder="e.g. 21.2514"
@@ -1038,7 +1094,7 @@ export default function FPOManagement() {
                     step="0.0001"
                     value={formData.longitude ?? ""}
                     onChange={(e) => {
-                      setFormData((d) => ({ ...d, longitude: parseFloat(e.target.value) || 0 }))
+                      setFormData((d) => ({ ...d, longitude: e.target.value ? parseFloat(e.target.value) : undefined }))
                       if (formErrors.longitude) setFormErrors((p) => ({ ...p, longitude: "" }))
                     }}
                     placeholder="e.g. 81.6296"
@@ -1059,9 +1115,10 @@ export default function FPOManagement() {
                   <label className="admin-field__label">Processing Facility (प्रसंस्करण सुविधा)</label>
                   <select
                     className="admin-input"
-                    value={formData.hasProcessingFacility === "Yes" || formData.hasProcessingFacility === true ? "Yes" : "No"}
+                    value={formData.hasProcessingFacility === "Yes" || formData.hasProcessingFacility === true ? "Yes" : formData.hasProcessingFacility === "No" || formData.hasProcessingFacility === false ? "No" : ""}
                     onChange={(e) => setFormData((d) => ({ ...d, hasProcessingFacility: e.target.value as "Yes" | "No" }))}
                   >
+                    <option value="">Select Yes or No</option>
                     <option value="Yes">Yes (हाँ - Primary / Secondary Processing Available)</option>
                     <option value="No">No (नहीं - Raw Aggregation Only)</option>
                   </select>
@@ -1071,9 +1128,10 @@ export default function FPOManagement() {
                   <label className="admin-field__label">Willing for Pilot / Contract Farming (अनुबंध खेती हेतु इच्छुक)</label>
                   <select
                     className="admin-input"
-                    value={formData.willingForContractFarming === "Yes" || formData.willingForContractFarming === true ? "Yes" : "No"}
+                    value={formData.willingForContractFarming === "Yes" || formData.willingForContractFarming === true ? "Yes" : formData.willingForContractFarming === "No" || formData.willingForContractFarming === false ? "No" : ""}
                     onChange={(e) => setFormData((d) => ({ ...d, willingForContractFarming: e.target.value as "Yes" | "No" }))}
                   >
+                    <option value="">Select Yes or No</option>
                     <option value="Yes">Yes (हाँ - Open for Pilot & Institutional Procurement)</option>
                     <option value="No">No (नहीं)</option>
                   </select>
@@ -1095,7 +1153,7 @@ export default function FPOManagement() {
           {/* SECTION I: ADDITIONAL INFORMATION & RECORD STATUS */}
           {(activeFormSection === "all" || activeFormSection === "I") && (
             <div className="admin-field-group admin-field--full">
-              <h3 className="admin-field-group__title">📝 Section I: Remarks & Record Source Classification</h3>
+              <h3 className="admin-field-group__title">📝 Section H: Remarks & Record Source Classification</h3>
               <div className="admin-field-group__grid">
                 <div className="admin-field admin-field--full">
                   <label className="admin-field__label">Remarks (टिप्पणी)</label>
@@ -1112,7 +1170,7 @@ export default function FPOManagement() {
                   <label className="admin-field__label">Record Classification</label>
                   <select
                     className="admin-input"
-                    value={formData.isSample ? "sample" : "official"}
+                    value={formData.isSample === undefined ? "" : formData.isSample ? "sample" : "official"}
                     onChange={(e) => {
                       const isSamp = e.target.value === "sample"
                       setFormData((d) => ({
@@ -1150,12 +1208,28 @@ export default function FPOManagement() {
 
         {/* Form Actions */}
         <div className="admin-form-actions">
-          <button className="admin-btn admin-btn--ghost" onClick={() => setShowForm(false)}>
+          <div className="fpo-form-step-actions">
+            <button
+              type="button"
+              className="admin-btn admin-btn--ghost"
+              disabled={currentSectionIndex <= 0}
+              onClick={() => currentSectionIndex > 0 && setActiveFormSection(FPO_FORM_SECTIONS[currentSectionIndex - 1].id)}
+            >Previous section</button>
+            <button
+              type="button"
+              className="admin-btn admin-btn--ghost"
+              disabled={currentSectionIndex < 0 || currentSectionIndex >= FPO_FORM_SECTIONS.length - 1}
+              onClick={() => currentSectionIndex >= 0 && currentSectionIndex < FPO_FORM_SECTIONS.length - 1 && setActiveFormSection(FPO_FORM_SECTIONS[currentSectionIndex + 1].id)}
+            >Next section <span aria-hidden="true">→</span></button>
+          </div>
+          <button type="button" className="admin-btn admin-btn--ghost" onClick={() => setShowForm(false)}>
             Cancel
           </button>
-          <button className="admin-btn admin-btn--primary" onClick={handleSave}>
-            {editingId ? "💾 Save Changes" : "➕ Create Official FPO Record"}
-          </button>
+          {(activeFormSection === "all" || currentSectionIndex === FPO_FORM_SECTIONS.length - 1) && (
+            <button type="button" className="admin-btn admin-btn--primary" onClick={handleSave}>
+              {editingId ? "Save changes" : "Create FPO"}
+            </button>
+          )}
         </div>
       </div>
     )

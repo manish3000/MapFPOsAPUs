@@ -15,11 +15,11 @@ import {
   logout,
   checkPasswordStrength,
   initAuth,
-  quickLoginAsViewer,
 } from "./authStore"
 import type { PasswordStrength } from "./authTypes"
 import { AUTH_CONFIG } from "./authTypes"
 import Icon from "../components/common/Icon"
+import { authApi } from "../lib/apiClient"
 
 type LoginView = "login" | "otp" | "forgot" | "forgot-otp" | "reset-password" | "force-change"
 
@@ -59,6 +59,24 @@ export default function AdminLoginPage({ onBackToMap, onLoginSuccess }: AdminLog
   const [forcePwStrength, setForcePwStrength] = useState<PasswordStrength | null>(null)
 
   const usernameRef = useRef<HTMLInputElement>(null)
+  const passwordRef = useRef<HTMLInputElement>(null)
+
+  const fillLoginUsername = async (role: "admin" | "viewer") => {
+    setError(null)
+    setSuccess(null)
+    setLoading(true)
+    try {
+      const credentials = await authApi.testCredentials()
+      setUsername(credentials[role].username)
+      setPassword(credentials[role].password)
+      setSuccess(`Test ${role} credentials filled.`)
+      requestAnimationFrame(() => passwordRef.current?.focus())
+    } catch {
+      setError("Test login autofill is disabled. Enable it only for local testing in the backend environment.")
+    } finally {
+      setLoading(false)
+    }
+  }
 
   // Init auth on mount
   useEffect(() => {
@@ -108,18 +126,6 @@ export default function AdminLoginPage({ onBackToMap, onLoginSuccess }: AdminLog
   }
 
   // ── Quick Viewer Login ────────────────────────────────────────────
-  const handleViewerLogin = async () => {
-    setError(null)
-    setLoading(true)
-    const result = await quickLoginAsViewer(rememberMe)
-    setLoading(false)
-    if (!result.success) {
-      setError(result.error || "Viewer sign-in failed.")
-      return
-    }
-    onLoginSuccess()
-  }
-
   // ── OTP handler ───────────────────────────────────────────────────
   const handleOTP = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -298,7 +304,7 @@ export default function AdminLoginPage({ onBackToMap, onLoginSuccess }: AdminLog
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="admin@cgagri.gov.in"
+                  placeholder="Username or email"
                   autoComplete="username"
                   disabled={loading}
                 />
@@ -311,6 +317,7 @@ export default function AdminLoginPage({ onBackToMap, onLoginSuccess }: AdminLog
                 <Icon name="lock" size={16} />
                 <input
                   id="login-password"
+                  ref={passwordRef}
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -339,17 +346,7 @@ export default function AdminLoginPage({ onBackToMap, onLoginSuccess }: AdminLog
                 />
                 <span>Remember me</span>
               </label>
-              <button
-                type="button"
-                className="login-forgot-link"
-                onClick={() => {
-                  setView("forgot")
-                  setError(null)
-                  setSuccess(null)
-                }}
-              >
-                Forgot password?
-              </button>
+              <button type="button" className="login-forgot-link" onClick={() => setError("Contact your system administrator to reset your password.")}>Forgot password?</button>
             </div>
 
             {error && <div className="login-error">{error}</div>}
@@ -385,12 +382,8 @@ export default function AdminLoginPage({ onBackToMap, onLoginSuccess }: AdminLog
                   <button
                     type="button"
                     className="login-autofill-btn"
-                    onClick={() => {
-                      setUsername("admin@cgagri.gov.in")
-                      setPassword("Admin@123")
-                      setError(null)
-                    }}
-                    title="Click to autofill Admin credentials"
+                    onClick={() => fillLoginUsername("admin")}
+                    title="Fill the configured admin username"
                   >
                     ⚡ Autofill Admin
                   </button>
@@ -398,11 +391,11 @@ export default function AdminLoginPage({ onBackToMap, onLoginSuccess }: AdminLog
                 <div className="login-role-creds">
                   <div>
                     <small>User / Email:</small>
-                    <code>admin@cgagri.gov.in</code>
+                    <code>Disposable testing account</code>
                   </div>
                   <div>
                     <small>Password:</small>
-                    <code>Admin@123</code>
+                    <code>Filled only when backend testing is enabled</code>
                   </div>
                 </div>
                 <p className="login-role-desc">
@@ -421,34 +414,30 @@ export default function AdminLoginPage({ onBackToMap, onLoginSuccess }: AdminLog
                     <button
                       type="button"
                       className="login-autofill-btn"
-                      onClick={() => {
-                        setUsername("viewer@cgagri.gov.in")
-                        setPassword("Viewer@123")
-                        setError(null)
-                      }}
-                      title="Click to autofill Viewer credentials"
+                      onClick={() => fillLoginUsername("viewer")}
+                      title="Fill the viewer username"
                     >
                       ⚡ Autofill Viewer
                     </button>
                     <button
                       type="button"
                       className="login-public-btn"
-                      onClick={handleViewerLogin}
+                      onClick={() => fillLoginUsername("viewer")}
                       disabled={loading}
-                      title="Sign in directly as Viewer"
+                      title="Fill the viewer username, then enter its password"
                     >
-                      🔑 Quick Sign In
+                      🔑 Fill Viewer Login
                     </button>
                   </div>
                 </div>
                 <div className="login-role-creds">
                   <div>
                     <small>User / Email:</small>
-                    <code>viewer@cgagri.gov.in</code>
+                    <code>Disposable testing account</code>
                   </div>
                   <div>
                     <small>Password:</small>
-                    <code>Viewer@123</code>
+                    <code>Filled only when backend testing is enabled</code>
                   </div>
                 </div>
                 <p className="login-role-desc">

@@ -106,8 +106,8 @@ export default function UserManagement() {
         showMsg("err", result.error || "Update failed")
       }
     } else {
-      if (!formData.password || formData.password.length < 6) {
-        return showMsg("err", "Password must be at least 6 characters")
+      if (!formData.password || formData.password.length < 12) {
+        return showMsg("err", "Password must be at least 12 characters")
       }
       const result = await adminCreateUser({
         username: formData.username,
@@ -126,8 +126,8 @@ export default function UserManagement() {
     }
   }
 
-  const handleDelete = (id: string) => {
-    const result = adminDeleteUser(id)
+  const handleDelete = async (id: string) => {
+    const result = await adminDeleteUser(id)
     if (result.success) {
       showMsg("ok", "User deleted")
     } else {
@@ -137,8 +137,8 @@ export default function UserManagement() {
   }
 
   const handleResetPassword = async () => {
-    if (!resetPwId || !resetPwValue || resetPwValue.length < 6) {
-      return showMsg("err", "New password must be at least 6 characters")
+    if (!resetPwId || !resetPwValue || resetPwValue.length < 12) {
+      return showMsg("err", "New password must be at least 12 characters")
     }
     const result = await adminResetPassword(resetPwId, resetPwValue)
     if (result.success) {

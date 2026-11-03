@@ -1,0 +1,161 @@
+"""Analytics & KPI router."""
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func, text, cast
+from geoalchemy2 import Geography
+from math import radians, cos, sin, asin, sqrt
+import re
+
+from app.core.database import get_db
+from app.models.fpo import FPO
+from app.models.apu import APU
+
+router = APIRouter()
+
+
+def _haversine(lat1, lon1, lat2, lon2) -> float:
+    """Return distance in km between two GPS points."""
+    R = 6371.0
+    dlat = radians(lat2 - lat1)
+    dlon = radians(lon2 - lon1)
+    a = sin(dlat / 2) ** 2 + cos(radians(lat1)) * cos(radians(lat2)) * sin(dlon / 2) ** 2
+    return R * 2 * asin(sqrt(a))
+
+
+@router.get("/kpi")
+async def get_kpi(db: AsyncSession = Depends(get_db)):
+    """Dashboard KPI summary."""
+    fpo_total = (await db.execute(select(func.count(FPO.id)).where(FPO.is_active == True))).scalar_one()
+    apu_total = (await db.execute(select(func.count(APU.id)).where(APU.is_active == True))).scalar_one()
+    fpo_verified = (await db.execute(select(func.count(FPO.id)).where(FPO.is_active == True, FPO.verified == True))).scalar_one()
+    apu_verified = (await db.execute(select(func.count(APU.id)).where(APU.is_active == True, APU.verified == True))).scalar_one()
+
+    # District breakdown
+    fpo_by_district = (await db.execute(
+        select(FPO.district, func.count(FPO.id).label("count"))
+        .where(FPO.is_active == True)
+        .group_by(FPO.district)
+        .order_by(func.count(FPO.id).desc())
+    )).all()
+
+    apu_by_district = (await db.execute(
+        select(APU.district, func.count(APU.id).label("count"))
+        .where(APU.is_active == True)
+        .group_by(APU.district)
+        .order_by(func.count(APU.id).desc())
+    )).all()
+
+    return {
+        "fpo_total": fpo_total,
+        "apu_total": apu_total,
+        "fpo_verified": fpo_verified,
+        "apu_verified": apu_verified,
+        "total_entities": fpo_total + apu_total,
+        "fpo_by_district": [{"district": r.district, "count": r.count} for r in fpo_by_district],
+        "apu_by_district": [{"district": r.district, "count": r.count} for r in apu_by_district],
+    }
+
+
+@router.get("/districts")
+async def get_district_stats(db: AsyncSession = Depends(get_db)):
+    """Per-district FPO+APU counts for map choropleth."""
+    fpos = (await db.execute(
+        select(FPO.district, func.count(FPO.id).label("fpo_count"))
+        .where(FPO.is_active == True).group_by(FPO.district)
+    )).all()
+    apus = (await db.execute(
+        select(APU.district, func.count(APU.id).label("apu_count"))
+        .where(APU.is_active == True).group_by(APU.district)
+    )).all()
+
+    districts: dict[str, dict] = {}
+    for r in fpos:
+        districts.setdefault(r.district, {"district": r.district, "fpo_count": 0, "apu_count": 0})["fpo_count"] = r.fpo_count
+    for r in apus:
+        districts.setdefault(r.district, {"district": r.district, "fpo_count": 0, "apu_count": 0})["apu_count"] = r.apu_count
+
+    return {"districts": list(districts.values())}
+
+
+@router.get("/distance")
+async def get_distance(
+    fpo_id: str = Query(...),
+    apu_id: str = Query(...),
+    db: AsyncSession = Depends(get_db),
+):
+    """Calculate haversine distance between an FPO and an APU."""
+    fpo = (await db.execute(select(FPO).where(FPO.id == fpo_id))).scalar_one_or_none()
+    apu = (await db.execute(select(APU).where(APU.id == apu_id))).scalar_one_or_none()
+
+    if not fpo or not apu:
+        return {"error": "FPO or APU not found"}
+
+    if db.bind.dialect.name == "postgresql":
+        dist = (await db.execute(text("SELECT ST_DistanceSphere(ST_SetSRID(ST_MakePoint(:flon,:flat),4326), ST_SetSRID(ST_MakePoint(:alon,:alat),4326))/1000"), {"flon": fpo.longitude, "flat": fpo.latitude, "alon": apu.longitude, "alat": apu.latitude})).scalar_one()
+    else:
+        dist = _haversine(fpo.latitude, fpo.longitude, apu.latitude, apu.longitude)
+    return {
+        "fpo_id": fpo_id,
+        "apu_id": apu_id,
+        "fpo_name": fpo.fpo_name,
+        "apu_name": apu.apu_name,
+        "distance_km": round(dist, 2),
+    }
+
+
+@router.get("/matching")
+async def get_matching(
+    fpo_id: str | None = Query(None),
+    apu_id: str | None = Query(None),
+    max_distance_km: float = Query(100.0, ge=0, le=20000),
+    limit: int = Query(100, ge=1, le=100),
+    crop: str | None = Query(None),
+    district: str | None = Query(None),
+    verified: bool | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+):
+    """Rank nearby counterpart organizations using PostGIS distance and crop fit."""
+    if bool(fpo_id) == bool(apu_id):
+        return {"error": "Provide exactly one of fpo_id or apu_id", "matches": []}
+    source = (await db.execute(select(FPO if fpo_id else APU).where((FPO.id == fpo_id) if fpo_id else (APU.id == apu_id), (FPO.is_active if fpo_id else APU.is_active) == True))).scalar_one_or_none()
+    if not source:
+        return {"error": "Source organization not found", "matches": []}
+    source_is_fpo = fpo_id is not None
+    target = APU if source_is_fpo else FPO
+    source_crops = set((source.major_crops or "").replace(",", ";").split(";"))
+    source_crops = {value.strip().casefold(): value.strip() for value in source_crops if value.strip()}
+    query = select(target).where(target.is_active == True)
+    if district:
+        query = query.where(target.district.ilike(f"%{district}%"))
+    if verified is not None:
+        query = query.where(target.verified == verified)
+    if db.bind.dialect.name == "postgresql":
+        distance_expr = func.ST_DistanceSphere(target.location, source.location)
+        query = query.where(func.ST_DWithin(cast(target.location, Geography(srid=4326)), cast(source.location, Geography(srid=4326)), max_distance_km * 1000)).order_by(distance_expr)
+        rows = (await db.execute(query.add_columns(distance_expr.label("distance_m")).limit(limit))).all()
+        candidates = [(row[0], row[1] / 1000) for row in rows]
+    else:
+        targets = (await db.execute(query.limit(limit))).scalars().all()
+        candidates = [(candidate, _haversine(source.latitude, source.longitude, candidate.latitude, candidate.longitude)) for candidate in targets]
+
+    matches = []
+    def numeric(value):
+        found = re.search(r"\d+(?:\.\d+)?", str(value or "").replace(",", ""))
+        return float(found.group()) if found else 0.0
+    for candidate, dist in candidates:
+        if dist > max_distance_km:
+            continue
+        candidate_crops = {item.strip().casefold(): item.strip() for item in (candidate.major_crops or "").replace(",", ";").split(";") if item.strip()}
+        common = [source_crops[key] for key in source_crops.keys() & candidate_crops.keys()]
+        crop_score = (len(common) / max(len(source_crops), len(candidate_crops)) * 100) if common else 0
+        distance_score = max(0, 100 - dist / 300 * 100)
+        supply = numeric(source.produce_quantity) if source_is_fpo else numeric(candidate.produce_quantity)
+        demand = numeric(candidate.processing_capacity) if source_is_fpo else numeric(source.processing_capacity)
+        capacity_score = min(100, min(supply, demand) / max(supply, demand) * 100) if supply > 0 and demand > 0 else 50
+        score = round(crop_score * .45 + distance_score * .35 + capacity_score * .2)
+        matches.append({"id": candidate.id, "name": candidate.apu_name if not source_is_fpo else candidate.fpo_name, "type": "apu" if source_is_fpo else "fpo", "district": candidate.district, "distance_km": round(dist, 2), "latitude": candidate.latitude, "longitude": candidate.longitude, "shared_crops": common, "score": score, "verified": candidate.verified})
+    if crop:
+        matches = [match for match in matches if any(value.casefold() == crop.casefold() for value in match["shared_crops"])]
+    matches.sort(key=lambda item: item["distance_km"])
+    return {"source_id": source.id, "source_name": source.fpo_name if source_is_fpo else source.apu_name, "matches": matches}
+
