@@ -22,7 +22,7 @@ import { useAdminStore, getIntegratedMarkers, refreshAdminRecords, refreshDashbo
 import { ROLE_LABELS } from "./admin/authTypes"
 import "./admin/admin.css"
 import { ALL_DISTRICTS } from "./data/markers"
-import { findCanonicalDistrict, matchDistrictName } from "./data/cgBoundary"
+import { findCanonicalDistrict, matchDistrictName } from "./data/districtNames"
 import type { AppFilters, MarkerItem } from "./types"
 import { formatKm, haversineKm } from "./utils/distance"
 import { sharedCrops } from "./utils/matching"
@@ -71,8 +71,12 @@ export default function App() {
   // ── States ────────────────────────────────────────────────────────
   const [selectedId, setSelectedId] = useState<number | null>(() => persistedValue("selectedId", null))
   const [activeDistrict, setActiveDistrict] = useState<string | null>(() => persistedValue("activeDistrict", null))
-  const [districtClickStage, setDistrictClickStage] = useState<0 | 1 | 2>(() => persistedValue("districtClickStage", 0))
+  const [districtClickStage, setDistrictClickStage] = useState<0 | 1>(() =>
+    persistedValue<0 | 1 | 2>("districtClickStage", 0) > 0 ? 1 : 0,
+  )
   const [partnerId, setPartnerId] = useState<number | null>(() => persistedValue("partnerId", null))
+  const [routeOriginSearch, setRouteOriginSearch] = useState("")
+  const [routeDestinationSearch, setRouteDestinationSearch] = useState("")
   const [showRoute, setShowRoute] = useState<boolean>(() => persistedValue("showRoute", true))
   const [borderMode] = useState<boolean>(true)
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => persistedValue("sidebarCollapsed", false))
@@ -140,14 +144,26 @@ export default function App() {
   const [layersOpen, setLayersOpen] = useState<boolean>(false)
   const [osmScope] = useState<"cg" | "india">("cg")
 
-  // Map layer toggle states (e-NAM Mandis, Warehouses & Road Corridors disabled until datasets are linked)
-  const [layers, setLayers] = useState(() => persistedValue("layers", [
+  // Merge defaults into stored preferences so newly added boundary layers
+  // appear for users who already have an older saved layer list.
+  const [layers, setLayers] = useState(() => {
+    const defaults = [
     { name: "OpenStreetMap (India Sovereign Focus)", active: true, available: true },
-    { name: "State & District Boundaries", active: true, available: true },
+    { name: "CG District Boundary", active: true, available: true },
+    { name: "CG Block Boundary", active: false, available: true },
+    { name: "CG Tehsil Boundary", active: false, available: true },
     { name: "e-NAM Mandis & APMCs", active: false, available: false },
     { name: "Agri Warehouses & Cold Storages", active: false, available: false },
     { name: "Connecting Road Freight Corridors", active: false, available: false },
-  ]))
+    ]
+    const saved = persistedValue("layers", defaults)
+    return defaults.map((layer) => {
+      const stored = saved.find((item) => item.name === layer.name)
+      return layer.name === "CG District Boundary"
+        ? { ...layer, active: true }
+        : stored || layer
+    })
+  })
 
   // Filters state
   const [filters, setFilters] = useState<AppFilters>(() => ({ ...defaultFilters, ...(persistedValue<Partial<AppFilters> | null>("filters", null) ?? {}) }))
@@ -233,9 +249,6 @@ export default function App() {
           return false
         }
       }
-
-      // Organization Type
-      if (filters.type !== "all" && m.type !== filters.type) return false
 
       // State filter
       if (filters.state && filters.state !== "all" && m.state.toLowerCase() !== filters.state.toLowerCase()) {
@@ -385,6 +398,26 @@ export default function App() {
       setSelectedId(partnerId)
       setPartnerId(prevSource)
     }
+  }
+
+  const routeMarkerLabel = (marker: MarkerItem) => `${marker.type.toUpperCase()} · ${marker.name} — ${marker.district}`
+  const handleRouteEndpointSearch = (value: string, endpoint: "origin" | "destination") => {
+    if (endpoint === "origin") setRouteOriginSearch(value)
+    else setRouteDestinationSearch(value)
+
+    const match = activeMarkers.find((marker) => routeMarkerLabel(marker) === value)
+    if (!match) return
+
+    if (endpoint === "origin") {
+      if (match.id === partnerId && selectedId !== null) setPartnerId(selectedId)
+      setSelectedId(match.id)
+      setRouteOriginSearch("")
+    } else {
+      if (match.id === selectedId && partnerId !== null) setSelectedId(partnerId)
+      setPartnerId(match.id)
+      setRouteDestinationSearch("")
+    }
+    setShowRoute(true)
   }
 
   // Keyboard shortcut (⌘K or Ctrl+K)
@@ -632,10 +665,10 @@ export default function App() {
           setFilters={setFilters}
           searchQuery={searchQuery}
           setSearchQuery={setSearchQuery}
-          totalResults={visibleMarkers.length}
           onReset={handleResetFilters}
           onOpenMatchmaker={() => setMatchmakerOpen(true)}
           visibleMarkers={visibleMarkers}
+          allMarkers={activeMarkers}
           selectedId={selectedId}
           onSelectMarker={(id) => {
             setSelectedId(id)
@@ -658,7 +691,6 @@ export default function App() {
 
           {/* Interactive OpenStreetMap Leaflet Canvas */}
           <LeafletMap
-            visibleMarkers={visibleMarkers}
             allMarkers={activeMarkers}
             selectedId={selectedId}
             partnerId={partnerId}
@@ -666,7 +698,6 @@ export default function App() {
             districtClicksDisabled={partnerId !== null && showRoute}
             roadRoute={roadRoute?.key === routeKey ? roadRoute : null}
             highlightDistrict={activeDistrict || (filters.district !== "all" ? filters.district : "")}
-            districtViewMode={districtClickStage === 2 ? "state" : "district"}
             highlightState={filters.state}
             osmScope={osmScope}
             layers={layers}
@@ -687,36 +718,45 @@ export default function App() {
               if (featureName === "all") {
                 setActiveDistrict(null)
                 setDistrictClickStage(0)
-                setFilters((f) => ({ ...f, district: "all", division: "all" }))
+                setFilters((f) => ({ ...f, district: "all", block: "all", division: "all" }))
                 return
               }
               const canonical = findCanonicalDistrict(featureName, ALL_DISTRICTS) || featureName
-              if (activeDistrict && matchDistrictName(activeDistrict, canonical)) {
-                if (districtClickStage === 1) {
-                  setDistrictClickStage(2)
-                  return
-                }
-                if (districtClickStage === 2) {
-                  setActiveDistrict(null)
-                  setDistrictClickStage(0)
-                  setSelectedId(null)
-                  setPartnerId(null)
-                  handleResetFilters()
-                  setLayers((current) =>
-                    current.map((layer) =>
-                      layer.name.includes("Boundaries") || layer.name.includes("OpenStreetMap")
-                        ? { ...layer, active: true }
-                        : layer
-                    )
-                  )
-                  return
-                }
-              }
               setDistrictClickStage(1)
               setActiveDistrict(canonical)
               setSelectedId(null)
               setPartnerId(null)
               setFilters((f) => ({ ...f, district: canonical, block: "all", division: "all" }))
+            }}
+            onBoundaryLevelChange={(level) => {
+              const layerName = level === "state"
+                ? "CG District Boundary"
+                : level === "blocks"
+                  ? "CG Block Boundary"
+                  : "CG Tehsil Boundary"
+              setLayers((previous) => previous.map((layer) =>
+                layer.name === layerName
+                  || (level === "blocks" && layer.name === "CG Tehsil Boundary")
+                  ? { ...layer, active: true }
+                  : layer,
+              ))
+              if (level === "state") {
+                setActiveDistrict(null)
+                setDistrictClickStage(0)
+                setSelectedId(null)
+                setPartnerId(null)
+                setFilters((filters) => ({ ...filters, district: "all", block: "all" }))
+              } else if (level === "blocks") {
+                setFilters((filters) => ({ ...filters, block: "all" }))
+              }
+            }}
+            onSelectBlock={(blockName, districtName) => {
+              const canonicalDistrict = findCanonicalDistrict(districtName, ALL_DISTRICTS)
+              setActiveDistrict(canonicalDistrict)
+              setDistrictClickStage(1)
+              setSelectedId(null)
+              setPartnerId(null)
+              setFilters((filters) => ({ ...filters, district: canonicalDistrict, block: blockName }))
             }}
           />
 
@@ -801,6 +841,12 @@ export default function App() {
                       disabled={!l.available}
                       onChange={() => {
                         if (!l.available) return
+                        if (["CG District Boundary", "CG Block Boundary", "CG Tehsil Boundary"].includes(l.name)) {
+                          setLayers((previous) => previous.map((item) =>
+                            item.name === l.name ? { ...item, active: !item.active } : item,
+                          ))
+                          return
+                        }
                         setLayers((prev) =>
                           prev.map((item, idx) =>
                             idx === i ? { ...item, active: !item.active } : item
@@ -835,7 +881,52 @@ export default function App() {
             onBackToDistrict={() => setSelectedId(null)}
             routeSummary={selected && partner && routeStats ? (
               <section className="route-corridor-panel" aria-live="polite">
-                <div className="route-corridor-panel__heading"><Icon name="route" size={15} /> Matched road route</div>
+                <div className="route-corridor-panel__heading">
+                  <span><Icon name="route" size={15} /> Matched road route</span>
+                  <button
+                    type="button"
+                    className="route-corridor-panel__close"
+                    onClick={() => { setPartnerId(null); setShowRoute(false) }}
+                    aria-label="Close matched road route"
+                    title="Close matched road route"
+                  >
+                    <Icon name="x" size={13} />
+                  </button>
+                </div>
+                <div className="route-corridor-panel__searches">
+                  <label>
+                    <span>Change start</span>
+                    <input
+                      type="search"
+                      list="route-origin-options"
+                      value={routeOriginSearch}
+                      onChange={(event) => handleRouteEndpointSearch(event.target.value, "origin")}
+                      placeholder="Search FPO or APU…"
+                      aria-label="Search for a route starting FPO or APU"
+                    />
+                    <datalist id="route-origin-options">
+                      {activeMarkers.filter((marker) => marker.id !== partnerId).map((marker) => (
+                        <option key={marker.id} value={routeMarkerLabel(marker)} />
+                      ))}
+                    </datalist>
+                  </label>
+                  <label>
+                    <span>Change destination</span>
+                    <input
+                      type="search"
+                      list="route-destination-options"
+                      value={routeDestinationSearch}
+                      onChange={(event) => handleRouteEndpointSearch(event.target.value, "destination")}
+                      placeholder="Search FPO or APU…"
+                      aria-label="Search for a route destination FPO or APU"
+                    />
+                    <datalist id="route-destination-options">
+                      {activeMarkers.filter((marker) => marker.id !== selectedId).map((marker) => (
+                        <option key={marker.id} value={routeMarkerLabel(marker)} />
+                      ))}
+                    </datalist>
+                  </label>
+                </div>
                 <div className="route-corridor-panel__nodes">
                   <div className={`node-badge node-badge--${selected.type}`}>
                     <span>{selected.type.toUpperCase()}</span><strong>{selected.name}</strong><small>📍 {selected.district}</small>
@@ -859,7 +950,6 @@ export default function App() {
                 <div className="route-corridor-panel__actions">
                   <button type="button" className="corridor-btn" onClick={handleSwapRoute} title="Reverse direction"><Icon name="compare" size={13} /> Swap</button>
                   <button type="button" className={`corridor-btn ${showRoute ? "corridor-btn--active" : ""}`} onClick={() => setShowRoute((v) => !v)} title="Toggle road route on map"><Icon name="route" size={13} /> {showRoute ? "Hide Line" : "Show Line"}</button>
-                  <button type="button" className="corridor-btn corridor-btn--danger" onClick={() => setPartnerId(null)} title="Disconnect corridor"><Icon name="x" size={13} /> Clear</button>
                 </div>
               </section>
             ) : undefined}
@@ -939,7 +1029,6 @@ export default function App() {
               setFilters={setFilters}
               searchQuery={searchQuery}
               setSearchQuery={setSearchQuery}
-              totalResults={visibleMarkers.length}
               onReset={handleResetFilters}
               onOpenMatchmaker={() => {
                 setMobileFilters(false)
@@ -947,6 +1036,7 @@ export default function App() {
               }}
               onClose={() => setMobileFilters(false)}
               visibleMarkers={visibleMarkers}
+              allMarkers={activeMarkers}
               selectedId={selectedId}
               onSelectMarker={(id) => {
                 setSelectedId(id)

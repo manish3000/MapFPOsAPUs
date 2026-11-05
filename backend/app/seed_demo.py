@@ -43,14 +43,26 @@ DISTRICTS = [
     ("Surajpur", 23.22, 82.85),
     ("Surguja", 22.95, 83.20),
 ]
+NEIGHBOR_DISTRICTS = [
+    ("Madhya Pradesh", "Dindori", 22.94, 81.08),
+    ("Maharashtra", "Gondia", 21.46, 80.20),
+    ("Odisha", "Sundargarh", 22.12, 84.04),
+    ("Jharkhand", "Garhwa", 24.18, 83.80),
+    ("Telangana", "Bhadradri Kothagudem", 17.67, 80.89),
+    ("Uttar Pradesh", "Sonbhadra", 24.20, 83.03),
+]
 CROPS = ["Rice", "Maize", "Wheat", "Pulses", "Millets", "Soybean", "Chickpea", "Mustard", "Vegetables", "No shared crop"]
 AGENCIES = ["NABARD", "SFAC", "NCDC", "State Agriculture Department"]
 
 
 def fpo_records():
     rows = []
-    for index in range(1, 85):
-        district, base_lat, base_lon = DISTRICTS[(index - 1) % len(DISTRICTS)]
+    for index in range(1, 91):
+        if index <= 84:
+            district, base_lat, base_lon = DISTRICTS[(index - 1) % len(DISTRICTS)]
+            state = "Chhattisgarh"
+        else:
+            state, district, base_lat, base_lon = NEIGHBOR_DISTRICTS[index - 85]
         crop = CROPS[(index - 1) % len(CROPS)]
         crops = None if index % 17 == 0 else crop
         if index % 6 == 0:
@@ -73,7 +85,7 @@ def fpo_records():
             "district_name": district,
             "block": f"Test Block {(index % 4) + 1}",
             "village": None if index % 11 == 0 else f"Demo Village {index:03d}",
-            "state_name": "Chhattisgarh",
+            "state_name": state,
             "programme_name": "Synthetic Feature Test Dataset",
             "legal_form": "Farmer Producer Company",
             "registration_number": f"SYN-FPO-{index:04d}",
@@ -116,8 +128,12 @@ def fpo_records():
 
 def apu_records():
     rows = []
-    for index in range(1, 57):
-        district, base_lat, base_lon = DISTRICTS[(index * 3 - 1) % len(DISTRICTS)]
+    for index in range(1, 63):
+        if index <= 56:
+            district, base_lat, base_lon = DISTRICTS[(index * 3 - 1) % len(DISTRICTS)]
+            state = "Chhattisgarh"
+        else:
+            state, district, base_lat, base_lon = NEIGHBOR_DISTRICTS[index - 57]
         crop = CROPS[(index * 2 - 1) % len(CROPS)]
         crops = None if index % 13 == 0 else crop
         if index % 5 == 0:
@@ -135,7 +151,7 @@ def apu_records():
             "id": f"synthetic-apu-{index:03d}",
             "apu_name": f"Synthetic APU {index:03d} - {district}",
             "district": district,
-            "state": "Chhattisgarh",
+            "state": state,
             "address": f"Demo Industrial Estate, {district}",
             "pincode": None if index % 9 == 0 else f"49{(index * 41) % 9000 + 1000:04d}",
             "contact_details": None if index % 8 == 0 else f"+91-71000-{index:05d}",

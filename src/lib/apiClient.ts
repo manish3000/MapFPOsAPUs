@@ -200,8 +200,14 @@ export const bulkApi = {
   seed(fpos: Record<string, unknown>[], apus: Record<string, unknown>[]) {
     return apiFetch<{ seeded: boolean }>("/api/bulk/initial-seed", { method: "POST", body: JSON.stringify({ fpos, apus }) })
   },
+  addSeedData() {
+    return apiFetch<{ added_fpos: number; added_apus: number; updated_fpos: number; updated_apus: number }>("/api/bulk/seed-data", { method: "POST" })
+  },
   deleteSeedData() {
     return apiFetch<{ deleted_fpos: number; deleted_apus: number }>("/api/bulk/seed-data", { method: "DELETE" })
+  },
+  deleteOriginalData() {
+    return apiFetch<{ deleted_fpos: number; deleted_apus: number }>("/api/bulk/original-data", { method: "DELETE" })
   },
   async importFPOs(file: File, mode: "insert" | "update" | "upsert" = "insert") {
     const form = new FormData()
@@ -242,7 +248,12 @@ export const bulkApi = {
       body: form,
     })
     if (!res.ok) throw new Error(await bulkErrorMessage(res, "Preview failed"))
-    return res.json()
+    return res.json() as Promise<{
+      columns: string[]
+      total_rows: number
+      preview: Record<string, string | null>[]
+      extraction: import("../admin/adminTypes").ExtractionAudit[]
+    }>
   },
 }
 
@@ -285,4 +296,3 @@ export async function checkApiHealth(): Promise<boolean> {
     return false
   }
 }
-

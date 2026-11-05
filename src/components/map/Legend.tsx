@@ -60,21 +60,27 @@ export default function Legend() {
 
           <div className="map-legend__divider" />
 
-          {/* Chhattisgarh State Boundary Indicator */}
           <div className="map-legend__item">
-            <span className="legend-line-symbol legend-line-symbol--state" />
+            <span className="legend-line-symbol" style={{ borderTop: "2px solid #7c3aed" }} />
             <div className="map-legend__desc">
-              <strong>Chhattisgarh Border</strong>
-              <span>Dark Highlight Line</span>
+              <strong>District Boundary</strong>
+              <span>All 33 Chhattisgarh districts</span>
             </div>
           </div>
 
-          {/* District Boundary Indicator */}
           <div className="map-legend__item">
-            <span className="legend-line-symbol legend-line-symbol--district" />
+            <span className="legend-line-symbol" style={{ borderTop: "2px solid #ea580c" }} />
             <div className="map-legend__desc">
-              <strong>District Boundary</strong>
-              <span>Dark Slate</span>
+              <strong>Block Boundary</strong>
+              <span>Click a block to open its tehsils</span>
+            </div>
+          </div>
+
+          <div className="map-legend__item">
+            <span className="legend-line-symbol" style={{ borderTop: "2px solid #0f766e" }} />
+            <div className="map-legend__desc">
+              <strong>Tehsil Boundary</strong>
+              <span>Click a tehsil to highlight it</span>
             </div>
           </div>
         </div>

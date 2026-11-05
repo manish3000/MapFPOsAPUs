@@ -28,7 +28,6 @@ import {
   INDIAN_STATES,
   getDistrictsForState,
   getBlocksForDistrict,
-  DISTRICT_COORDINATES,
   COMMON_CROPS,
   FPO_LEGAL_FORMS,
   PROMOTING_AGENCIES,
@@ -402,16 +401,28 @@ export default function FPOManagement() {
       const info = await lookupPincodeAsync(cleaned)
       if (info) {
         const blocks = getBlocksForDistrict(info.district)
-        setFormData((d) => ({
-          ...d,
-          pincode: cleaned,
-          stateName: info.state,
-          district: info.district,
-          block: blocks.length > 0 ? blocks[0] : d.block,
-          latitude: info.lat,
-          longitude: info.lng,
-          fpoAddress: d.fpoAddress || `${info.area}, ${info.district}`,
-        }))
+        setFormData((d) => {
+          const block = blocks.length > 0 ? blocks[0] : d.block
+          const address = d.fpoAddress || `${info.area}, ${info.district}`
+          const resolved = resolveMarkerCoordinates({
+            pincode: cleaned,
+            village: d.village,
+            block,
+            address,
+            district: info.district,
+            state: info.state,
+          })
+          return {
+            ...d,
+            pincode: cleaned,
+            stateName: info.state,
+            district: info.district,
+            block,
+            latitude: resolved.lat,
+            longitude: resolved.lng,
+            fpoAddress: address,
+          }
+        })
         if (formErrors.district) setFormErrors((p) => ({ ...p, district: "" }))
         if (formErrors.latitude) setFormErrors((p) => ({ ...p, latitude: "" }))
         if (formErrors.longitude) setFormErrors((p) => ({ ...p, longitude: "" }))
@@ -434,15 +445,19 @@ export default function FPOManagement() {
 
   // ── District Change: Auto-populate Geo Coordinates & Block List ────
   const handleDistrictChange = (dist: string) => {
-    const coords = DISTRICT_COORDINATES[dist]
     const blocks = getBlocksForDistrict(dist)
-    setFormData((d) => ({
-      ...d,
-      district: dist,
-      block: blocks.length > 0 ? blocks[0] : "",
-      latitude: coords ? coords.lat : d.latitude || 21.25,
-      longitude: coords ? coords.lng : d.longitude || 81.63,
-    }))
+    setFormData((d) => {
+      const block = blocks.length > 0 ? blocks[0] : ""
+      const resolved = resolveMarkerCoordinates({
+        pincode: d.pincode,
+        village: d.village,
+        block,
+        address: d.fpoAddress,
+        district: dist,
+        state: d.stateName || "Chhattisgarh",
+      })
+      return { ...d, district: dist, block, latitude: resolved.lat, longitude: resolved.lng }
+    })
     if (formErrors.district) {
       setFormErrors((prev) => ({ ...prev, district: "" }))
     }
@@ -478,6 +493,8 @@ export default function FPOManagement() {
       const resolved = resolveMarkerCoordinates({
         pincode: currentPin || undefined,
         address: formData.fpoAddress,
+        village: formData.village,
+        block: formData.block,
         district: formData.district,
         state: formData.stateName || "Chhattisgarh",
       })
@@ -541,6 +558,8 @@ export default function FPOManagement() {
       const resolved = resolveMarkerCoordinates({
         pincode: extractedPin,
         address: formData.fpoAddress,
+        village: formData.village,
+        block: formData.block,
         district: formData.district,
         state: formData.stateName || "Chhattisgarh",
       })

@@ -12,9 +12,9 @@ function hasValue(val: unknown): boolean {
   if (val === undefined || val === null) return false
   if (typeof val === "string") {
     const trimmed = val.trim()
-    return trimmed.length > 0 && trimmed !== "—" && trimmed !== "-" && trimmed.toLowerCase() !== "n/a"
+    return trimmed.length > 0
   }
-  if (typeof val === "number") return !isNaN(val) && val > 0
+  if (typeof val === "number") return Number.isFinite(val)
   if (Array.isArray(val)) return val.some((v) => hasValue(v))
   if (typeof val === "boolean") return true
   return Boolean(val)
@@ -43,8 +43,14 @@ function DetailRow({
 }: DetailRowProps) {
   const [copied, setCopied] = useState(false)
 
-  // STRICT REQUIREMENT: If not available then don't show
-  if (!hasValue(value)) return null
+  if (!hasValue(value)) {
+    return (
+      <div className="registry-row">
+        <span className="registry-label">{label}</span>
+        <div className="registry-value-wrapper"><span className="registry-value">N/A</span></div>
+      </div>
+    )
+  }
 
   const handleCopy = (text: string) => {
     navigator.clipboard?.writeText(text)
@@ -56,7 +62,7 @@ function DetailRow({
   if (Array.isArray(value) || isCrops) {
     const arr = Array.isArray(value)
       ? value
-      : String(value).split(",").map((s) => s.trim())
+      : String(value).split(/[;,/|]/).map((s) => s.trim())
     const valid = arr.filter((c) => hasValue(c))
     if (valid.length === 0) return null
 
@@ -116,6 +122,12 @@ function DetailRow({
 export default function OfficialRegistryDetails({ marker, fullView = false }: OfficialRegistryDetailsProps) {
   const [copiedAll, setCopiedAll] = useState(false)
   const isFpo = marker.type === "fpo"
+  const sourceLabel = marker.recordSource === "official" ? "Official Record"
+    : marker.recordSource === "imported" ? "Imported Record"
+      : marker.recordSource === "sample" || marker.isSample ? "Sample Data"
+        : marker.recordSource === "manual" ? "Manual Record" : "N/A"
+  const verificationLabel = marker.verified === undefined ? "N/A" : marker.verified ? "Verified" : "Unverified"
+  const operationalLabel = marker.lifecycle?.trim() || "N/A"
 
   // ── 1. Extract and Resolve All 24 Requested Fields ───────────────────
   // 1. Activity/ Product Focus
@@ -164,10 +176,10 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
   const involvedInInputs = marker.involvedInInputs
 
   // 19. Number of Members
-  const members = marker.members !== undefined && marker.members > 0 ? marker.members.toLocaleString() : undefined
+  const members = marker.members != null ? marker.members.toLocaleString() : undefined
 
   // 20. Number of Women Members
-  const womenMembers = marker.womenMembers !== undefined && marker.womenMembers > 0 ? marker.womenMembers.toLocaleString() : undefined
+  const womenMembers = marker.womenMembers != null ? marker.womenMembers.toLocaleString() : undefined
 
   // 21. Other Major Business Activities
   const otherBusinessActivities = marker.otherBusinessActivities
@@ -176,12 +188,9 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
   const supportingAgencies = marker.supportingAgencies
 
   // 24. Commodities
-  const commodities =
-    marker.commodities && marker.commodities.length > 0
-      ? marker.commodities
-      : marker.crops && marker.crops.length > 0
-        ? marker.crops
-        : undefined
+  const commodities = marker.cropName?.trim()
+    ? marker.cropName.split(/[;,/|]/).map((crop) => crop.trim()).filter(Boolean)
+    : marker.commodities?.length ? marker.commodities : marker.crops
 
   // ── Labels adapted respectfully to FPO / APU ────────────────────────
   const fpoAgeLabel = isFpo ? "FPO Age" : "APU Age"
@@ -194,13 +203,16 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
 
   // ── Check if entire categories have any available data ──────────────
   const hasCorporate = [
+    isFpo && marker.legalForm,
+    isFpo && marker.registrationNumber,
+    isFpo && marker.registrationDate,
     cin,
     companyStatus,
     roc,
     dateOfIncorporation,
     fpoAge,
     emailAddress,
-  ].some(hasValue)
+  ].some(hasValue) || isFpo
 
   const hasLeadership = [
     ceoName,
@@ -208,7 +220,7 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
     fpoContactNumber,
     members,
     womenMembers,
-  ].some(hasValue)
+  ].some(hasValue) || isFpo
 
   const hasActivity = [
     activityOrProductFocus,
@@ -216,14 +228,14 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
     involvedInInputs,
     otherBusinessActivities,
     supportingAgencies,
-  ].some(hasValue)
+  ].some(hasValue) || isFpo
 
   const hasLocation = [
     stateName,
     districtName,
     fpoRegisteredAddress,
     fpoOfficeAddress,
-  ].some(hasValue)
+  ].some(hasValue) || isFpo
 
   // If literally no data is available across all 24 fields, render nothing
   if (!hasCorporate && !hasLeadership && !hasActivity && !hasLocation) {
@@ -268,22 +280,10 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
             <span>🏛️</span>
             <span>MCA & State Agriculture Registry</span>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            {marker.isSample !== undefined && (
-              <span
-                className="registry-card__badge"
-                style={{
-                  backgroundColor: marker.isSample ? "#fef3c7" : "#dcfce7",
-                  color: marker.isSample ? "#92400e" : "#166534",
-                  border: `1px solid ${marker.isSample ? "#fde68a" : "#86efac"}`,
-                }}
-              >
-                {marker.isSample ? "🧪 Sample Data" : "🏛️ Official Record"}
-              </span>
-            )}
-            {marker.verified && (
-              <span className="registry-card__badge">✓ Verified</span>
-            )}
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <span className="registry-card__badge">Source: {sourceLabel}</span>
+            <span className="registry-card__badge">Verification: {verificationLabel}</span>
+            <span className="registry-card__badge">Operational: {operationalLabel}</span>
             <button
               type="button"
               className="copy-registry-btn"
@@ -298,7 +298,11 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
         {/* 1. MCA Corporate & Legal Identity */}
         {hasCorporate && (
           <div className="registry-grid">
+            {isFpo && <DetailRow label="Legal Form" value={marker.legalForm} />}
+            {isFpo && <DetailRow label="Source Serial No." value={marker.sNo} />}
             <DetailRow label="CIN" value={cin} isMono />
+            {isFpo && <DetailRow label="Registration Number" value={marker.registrationNumber} />}
+            {isFpo && <DetailRow label="Registration Date" value={marker.registrationDate} />}
             <DetailRow
               label="Company Status"
               value={companyStatus}
@@ -319,13 +323,13 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
 
       {/* 2. Agricultural Activity, Inputs & Commodities */}
       {hasActivity && (
-        <div className="registry-card">
-          <div className="registry-card__head">
+        <details className="registry-card registry-card--collapsible">
+          <summary className="registry-card__head">
             <div className="registry-card__title">
               <span>🌾</span>
               <span>Commodities & Agricultural Operations</span>
             </div>
-          </div>
+          </summary>
           <div className="registry-grid">
             <DetailRow
               label="Activity/ Product Focus"
@@ -347,18 +351,18 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
               value={supportingAgencies}
             />
           </div>
-        </div>
+        </details>
       )}
 
       {/* 3. Leadership, Membership & Scale */}
       {hasLeadership && (
-        <div className="registry-card">
-          <div className="registry-card__head">
+        <details className="registry-card registry-card--collapsible">
+          <summary className="registry-card__head">
             <div className="registry-card__title">
               <span>👥</span>
               <span>Leadership & Membership Statistics</span>
             </div>
-          </div>
+          </summary>
           <div className="registry-grid">
             <DetailRow label="CEO Name" value={ceoName} />
             <DetailRow label="CEO Phone Number" value={ceoPhone} isPhone />
@@ -366,42 +370,41 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
             <DetailRow label="Number of Members" value={members} />
             <DetailRow label="Number of Women Members" value={womenMembers} />
           </div>
-        </div>
+        </details>
       )}
 
       {/* 4. Official Registered & Office Addresses */}
       {hasLocation && (
-        <div className="registry-card">
-          <div className="registry-card__head">
+        <details className="registry-card registry-card--collapsible">
+          <summary className="registry-card__head">
             <div className="registry-card__title">
               <span>📍</span>
               <span>Official Registered & Office Addresses</span>
             </div>
-          </div>
+          </summary>
           <div className="registry-grid">
             <DetailRow label="State Name" value={stateName} />
             <DetailRow label="District Name" value={districtName} />
             <DetailRow label={fpoRegAddrLabel} value={fpoRegisteredAddress || marker.fpoAddress || marker.address} />
-            {marker.pincode && <DetailRow label="Postal PIN Code" value={marker.pincode} />}
+            <DetailRow label="Postal PIN Code" value={marker.pincode} />
             <DetailRow label={fpoOfficeAddrLabel} value={fpoOfficeAddress} />
           </div>
-        </div>
+        </details>
       )}
 
       {/* 5. Authoritative 38-Field Details (Facilities, Products & Financials) */}
       {isFpo && (
-        <div className="registry-card">
-          <div className="registry-card__head">
+        <details className="registry-card registry-card--collapsible">
+          <summary className="registry-card__head">
             <div className="registry-card__title">
               <span>🏭</span>
               <span>Facilities, Commercial Products & Financials</span>
             </div>
-          </div>
+          </summary>
           <div className="registry-grid">
             <DetailRow label="Promoting Agency" value={marker.promotingAgency} />
-            {marker.otherPromotingAgency && (
-              <DetailRow label="Other Promoting Agency" value={marker.otherPromotingAgency} />
-            )}
+            <DetailRow label="Other Promoting Agency" value={marker.otherPromotingAgency} />
+            <DetailRow label="Alternative Contact Number" value={marker.alternativeContact} isPhone />
             <DetailRow label="Name of Fund / Scheme" value={marker.fundName} />
             <DetailRow label="Resource Institution" value={marker.resourceInstitution} />
             <DetailRow label="CBBO / POPI Name" value={marker.cbboName} />
@@ -409,22 +412,19 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
             <DetailRow label="Brand Name" value={marker.brandName} />
             <DetailRow label="Working Products" value={marker.workingProductName} />
             <DetailRow label="Licenses Held" value={marker.licenses} />
-            <DetailRow
-              label="Processing Facility"
-              value={marker.hasProcessingFacility === "Yes" || marker.hasProcessingFacility === true ? "Available" : "No"}
-              isBadge
-              badgeColor={marker.hasProcessingFacility === "Yes" || marker.hasProcessingFacility === true ? "green" : "orange"}
-            />
-            <DetailRow
-              label="Willing for Contract Farming"
-              value={marker.willingForContractFarming === "Yes" || marker.willingForContractFarming === true ? "Yes" : "No"}
-              isBadge
-              badgeColor={marker.willingForContractFarming === "Yes" || marker.willingForContractFarming === true ? "green" : "orange"}
-            />
+            <DetailRow label="Available Quantity for Sale" value={marker.availableQuantityForSale} />
+            <DetailRow label="Produce Quantity" value={marker.produceQuantity} />
+            <DetailRow label="Annual Turnover FY1" value={marker.turnoverFY1} />
+            <DetailRow label="Annual Turnover FY2" value={marker.turnoverFY2} />
+            <DetailRow label="Annual Turnover FY3" value={marker.turnoverFY3} />
+            <DetailRow label="Net Profit/Loss FY3" value={marker.netProfitLossFY3} />
+            <DetailRow label="Turnover Growth FY2–FY3" value={marker.turnoverGrowthPercent} />
+            <DetailRow label="Processing Facility" value={marker.hasProcessingFacility === true ? "Yes" : marker.hasProcessingFacility === false ? "No" : marker.hasProcessingFacility} />
+            <DetailRow label="Willing for Contract Farming" value={marker.willingForContractFarming === true ? "Yes" : marker.willingForContractFarming === false ? "No" : marker.willingForContractFarming} />
             <DetailRow label="Main Target Markets" value={marker.mainMarkets} />
             <DetailRow label="Remarks" value={marker.remarks} />
           </div>
-        </div>
+        </details>
       )}
     </div>
   )

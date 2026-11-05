@@ -24,7 +24,6 @@ import RecordDetailsModal from "../components/RecordDetailsModal"
 import {
   INDIAN_STATES,
   getDistrictsForState,
-  DISTRICT_COORDINATES,
   COMMON_CROPS,
   COMMON_APU_PRODUCTS,
   INDUSTRY_TYPES,
@@ -241,15 +240,25 @@ export default function APUManagement() {
       setPincodeStatus({ loading: true, isFound: false, message: "Looking up postal coordinates..." })
       const info = await lookupPincodeAsync(cleaned)
       if (info) {
-        setFormData((d) => ({
-          ...d,
-          pincode: cleaned,
-          state: info.state,
-          district: info.district,
-          latitude: info.lat,
-          longitude: info.lng,
-          address: d.address || `${info.area}, ${info.district}`,
-        }))
+        setFormData((d) => {
+          const address = d.address || `${info.area}, ${info.district}`
+          const resolved = resolveMarkerCoordinates({
+            pincode: cleaned,
+            locality: address.split(",")[0]?.trim(),
+            address,
+            district: info.district,
+            state: info.state,
+          })
+          return {
+            ...d,
+            pincode: cleaned,
+            state: info.state,
+            district: info.district,
+            latitude: resolved.lat,
+            longitude: resolved.lng,
+            address,
+          }
+        })
         if (formErrors.state) setFormErrors((p) => ({ ...p, state: "" }))
         if (formErrors.district) setFormErrors((p) => ({ ...p, district: "" }))
         if (formErrors.latitude) setFormErrors((p) => ({ ...p, latitude: "" }))
@@ -273,13 +282,16 @@ export default function APUManagement() {
 
   // ── District Change: Auto-populate Geo Coordinates ──────────────────
   const handleDistrictChange = (dist: string) => {
-    const coords = DISTRICT_COORDINATES[dist]
-    setFormData((d) => ({
-      ...d,
-      district: dist,
-      latitude: coords ? coords.lat : d.latitude || 22.08,
-      longitude: coords ? coords.lng : d.longitude || 82.14,
-    }))
+    setFormData((d) => {
+      const resolved = resolveMarkerCoordinates({
+        pincode: d.pincode,
+        locality: d.address?.split(",")[0]?.trim(),
+        address: d.address,
+        district: dist,
+        state: d.state || "Chhattisgarh",
+      })
+      return { ...d, district: dist, latitude: resolved.lat, longitude: resolved.lng }
+    })
     if (formErrors.district) {
       setFormErrors((prev) => ({ ...prev, district: "" }))
     }
@@ -323,6 +335,7 @@ export default function APUManagement() {
       const resolved = resolveMarkerCoordinates({
         pincode: currentPin || undefined,
         address: formData.address,
+        locality: formData.address?.split(",")[0]?.trim(),
         district: formData.district,
         state: formData.state || "Chhattisgarh",
       })
@@ -391,6 +404,7 @@ export default function APUManagement() {
       const resolved = resolveMarkerCoordinates({
         pincode: extractedPin,
         address: formData.address,
+        locality: formData.address?.split(",")[0]?.trim(),
         district: formData.district,
         state: formData.state || "Chhattisgarh",
       })

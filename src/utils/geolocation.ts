@@ -3,7 +3,7 @@ import { PINCODE_DIRECTORY, DISTRICT_COORDINATES } from "../admin/components/geo
 export interface CoordinateResult {
   lat: number
   lng: number
-  source: "coordinates" | "pincode" | "district" | "default"
+  source: "coordinates" | "village" | "pincode" | "block" | "city" | "district" | "default"
 }
 
 /**
@@ -17,12 +17,8 @@ export function extractPincode(text?: string | null): string | null {
 }
 
 /**
- * Resolves marker location:
- * - Primary Source: Latitude and Longitude (if valid geographic numbers)
- * - Fallback 1: Postal PIN code directory lookup (from item.pincode OR extracted from address)
- * - Fallback 2: Regional postal sub-circle mapping for 6-digit Indian PIN codes
- * - Fallback 3: District / Block centroid coordinates
- * - Fallback 4: State center coordinates
+ * Resolve in order of precision: explicit coordinates, village/locality, PIN,
+ * block/tehsil, then city/town and district.
  */
 export function resolveMarkerCoordinates(item: {
   x?: number
@@ -34,6 +30,8 @@ export function resolveMarkerCoordinates(item: {
   fpoAddress?: string
   district?: string
   city?: string
+  village?: string
+  locality?: string
   block?: string
   state?: string
 }): CoordinateResult {
@@ -68,17 +66,37 @@ export function resolveMarkerCoordinates(item: {
     }
   }
 
-  // 2. Fallback: Postal PIN code lookup (explicit or extracted from address string)
-  let pin = item.pincode ? String(item.pincode).trim().replace(/[^0-9]/g, "") : ""
-  if (!pin || pin.length !== 6) {
-    const addr = item.address || item.fpoAddress || ""
-    const match = addr.match(/\b([1-9]\d{5})\b/)
-    if (match) {
-      pin = match[1]
-    }
+  const normalized = (value: string) => value.trim().toLowerCase().replace(/[^a-z0-9]/g, "")
+  const localPlaceCoordinates = (placeName?: string) => {
+    if (!placeName?.trim()) return null
+    const place = normalized(placeName)
+    if (!place) return null
+    // Match known postal-office/locality names in the bundled coordinate
+    // directory. This provides a locality-level point without network access.
+    const match = Object.values(PINCODE_DIRECTORY).find((entry) => {
+      const areaName = normalized(entry.area.split("/")[0].replace(/\b(?:ho|so|bo)\b/gi, ""))
+      return areaName === place || (areaName.length >= 4 && place === areaName)
+    })
+    return match ? { lat: match.lat, lng: match.lng } : null
   }
 
-  if (pin && pin.length === 6) {
+  // 2. Village / locality: exact match against known postal locality points.
+  const addressParts = (item.address || item.fpoAddress || "").split(",").map((part) => part.trim()).filter(Boolean)
+  const addressLocality = addressParts[0]
+  for (const locality of [item.village, item.locality, addressLocality]) {
+    const placeCoords = localPlaceCoordinates(locality)
+    if (placeCoords) return { ...placeCoords, source: "village" }
+  }
+
+  // 3. PIN code lookup (explicit or extracted from address string).
+  let pin = item.pincode ? String(item.pincode).trim().replace(/[^0-9]/g, "") : ""
+  if (!/^[1-9]\d{5}$/.test(pin)) {
+    const addr = item.address || item.fpoAddress || ""
+    const match = addr.match(/\b([1-9]\d{5})\b/)
+    pin = match?.[1] || ""
+  }
+
+  if (/^[1-9]\d{5}$/.test(pin)) {
     // A. Check exact PIN in verified directory
     const pinData = PINCODE_DIRECTORY[pin]
     if (pinData && pinData.lat && pinData.lng) {
@@ -114,10 +132,13 @@ export function resolveMarkerCoordinates(item: {
     }
   }
 
-  // 3. Fallback: District centroid coordinates
-  for (const placeName of [item.city, item.block, item.district]) {
+  // 4. Block / tehsil fallback, using known locality points before district
+  // centroids when the block matches a postal-office locality.
+  const blockLocality = localPlaceCoordinates(item.block)
+  if (blockLocality) return { ...blockLocality, source: "block" }
+  for (const placeName of [item.block]) {
     if (!placeName) continue
-    const normalizedPlace = placeName.trim().toLowerCase().replace(/[^a-z]/g, "")
+    const normalizedPlace = normalized(placeName)
     const placeCoords =
       DISTRICT_COORDINATES[placeName.trim()] ||
       Object.entries(DISTRICT_COORDINATES).find(
@@ -128,8 +149,26 @@ export function resolveMarkerCoordinates(item: {
       )?.[1]
 
     if (placeCoords) {
-      return { lat: placeCoords.lat, lng: placeCoords.lng, source: "district" }
+      return { lat: placeCoords.lat, lng: placeCoords.lng, source: "block" }
     }
+  }
+
+  // 5. City / town fallback, then district as the broadest available point.
+  const addressCity = [...addressParts].reverse().map((part) => part.replace(/\b[1-9]\d{5}\b/g, "").replace(/[-–]+\s*$/, "").trim()).find(
+    (part) => part && normalized(part) !== normalized(item.state || "") && !/^india$/i.test(part),
+  )
+  for (const [placeName, source] of [[item.city || addressCity, "city"], [item.district, "district"]] as const) {
+    if (!placeName) continue
+    const localCoords = localPlaceCoordinates(placeName)
+    if (localCoords) return { ...localCoords, source }
+    const normalizedPlace = normalized(placeName)
+    const placeCoords = DISTRICT_COORDINATES[placeName.trim()] || Object.entries(DISTRICT_COORDINATES).find(
+      ([key]) => {
+        const normalizedKey = normalized(key)
+        return normalizedKey === normalizedPlace || normalizedPlace.startsWith(normalizedKey)
+      },
+    )?.[1]
+    if (placeCoords) return { lat: placeCoords.lat, lng: placeCoords.lng, source }
   }
 
   // 4. Default: Center of Chhattisgarh

@@ -5,7 +5,7 @@
 import type { BulkUploadRow, ColumnMapping, ValidationError, FPORecord, APURecord } from "./adminTypes"
 import * as XLSX from "xlsx"
 import { resolveMarkerCoordinates, extractPincode } from "../utils/geolocation"
-import { matchDistrictName } from "../data/cgBoundary"
+import { matchDistrictName } from "../data/districtNames"
 import { ALL_DISTRICTS } from "../data/markers"
 
 // ── 38 Authoritative CSV Headers (Bilingual English + Hindi) ────────
@@ -273,7 +273,6 @@ const APU_FIELD_PATTERNS: { field: string; pattern: RegExp }[] = [
 
 export function autoMapColumns(headers: string[], type: "fpo" | "apu"): ColumnMapping[] {
   const patterns = type === "fpo" ? FPO_FIELD_PATTERNS : APU_FIELD_PATTERNS
-  const ordered38 = type === "fpo" ? FPO_FIELD_KEYS : []
   const usedFields = new Set<string>()
 
   return headers.map((header, idx) => {
@@ -286,17 +285,6 @@ export function autoMapColumns(headers: string[], type: "fpo" | "apu"): ColumnMa
         matchedField = field
         break
       }
-    }
-
-    // 2. Positional fallback if standard 38 column layout
-    if (
-      !matchedField &&
-      type === "fpo" &&
-      headers.length === 38 &&
-      idx < ordered38.length &&
-      !usedFields.has(ordered38[idx])
-    ) {
-      matchedField = ordered38[idx]
     }
 
     if (matchedField) {
@@ -347,10 +335,13 @@ export function validateFPORow(data: Record<string, string>): ValidationError[] 
   }
 
   // Members validation: Women members cannot exceed total members
-  const totalMem = data.members ? parseInt(data.members.replace(/[^0-9]/g, ""), 10) : NaN
-  const womenMem = data.womenMembers ? parseInt(data.womenMembers.replace(/[^0-9]/g, ""), 10) : NaN
+  const totalMem = parseOptionalCount(data.members)
+  const womenMem = parseOptionalCount(data.womenMembers)
 
-  if (!isNaN(totalMem) && !isNaN(womenMem) && womenMem > totalMem) {
+  if (Number.isNaN(totalMem)) errors.push({ field: "members", message: "Member count must be a whole non-negative number", severity: "error" })
+  if (Number.isNaN(womenMem)) errors.push({ field: "womenMembers", message: "Women member count must be a whole non-negative number", severity: "error" })
+
+  if (totalMem !== undefined && womenMem !== undefined && !Number.isNaN(totalMem) && !Number.isNaN(womenMem) && womenMem > totalMem) {
     errors.push({
       field: "womenMembers",
       message: `Women members (${womenMem}) cannot exceed total members (${totalMem})`,
@@ -367,8 +358,8 @@ export function validateFPORow(data: Record<string, string>): ValidationError[] 
   }
 
   // Registration Date
-  if (data.registrationDate && data.registrationDate.trim()) {
-    const parsedDate = Date.parse(data.registrationDate)
+  if (data.registrationDate && !/^(n\/a|na|-)$/i.test(data.registrationDate.trim())) {
+    const parsedDate = Date.parse(data.registrationDate.trim())
     if (isNaN(parsedDate)) {
       errors.push({ field: "registrationDate", message: "Invalid date format. Use YYYY-MM-DD or DD/MM/YYYY", severity: "warning" })
     }
@@ -421,6 +412,21 @@ export function cleanPhoneNumber(raw?: string | null): string | undefined {
     return name && phone ? `${name} (${phone})` : (phone || s.replace(/\n/g, ", "))
   }
   return s.trim() || undefined
+}
+
+function normalizeYesNo(raw?: string): string | undefined {
+  const value = raw?.trim()
+  if (!value) return "N/A"
+  if (/^(yes|y|true|1)$/i.test(value)) return "Yes"
+  if (/^(no|n|false|0)$/i.test(value)) return "No"
+  return value
+}
+
+function parseOptionalCount(raw?: string): number | undefined {
+  const value = raw?.trim() || ""
+  if (!value || /^(n\/a|na|-)$/i.test(value)) return undefined
+  const count = Number(value.replace(/,/g, ""))
+  return Number.isSafeInteger(count) && count >= 0 ? count : NaN
 }
 
 export function cleanDate(raw?: string | null): string {
@@ -530,6 +536,7 @@ export function processUploadData(
   existingFPOs: FPORecord[],
   existingAPUs: APURecord[]
 ): BulkUploadRow[] {
+  const mappingIssues = type === "fpo" ? validateFPOColumnMappings(columnMappings) : []
   const mappedRows: Record<string, string>[] = rawRows.map((row) => {
     const mapped: Record<string, string> = {}
     columnMappings.forEach((cm, colIdx) => {
@@ -546,8 +553,35 @@ export function processUploadData(
       : detectDuplicatesAPU(mappedRows, existingAPUs)
 
   return mappedRows.map((data, i) => {
-    const errors = type === "fpo" ? validateFPORow(data) : validateAPURow(data)
+    const errors = [
+      ...(type === "fpo" ? validateFPORow(data) : validateAPURow(data)),
+      ...mappingIssues,
+    ]
     const dup = duplicates[i]
+    if (type === "fpo" && dup.matchedId) {
+      const existing = existingFPOs.find((record) => record.id === dup.matchedId)
+      if (existing) {
+        const fields: Array<[keyof FPORecord, string]> = [
+          ["cropName", "Crop Name"],
+          ["workingProductName", "Working Product Name"],
+          ["licenses", "Licenses"],
+          ["members", "No. of Members"],
+          ["registrationNumber", "Registration Number"],
+          ["registrationDate", "Registration Date"],
+        ]
+        for (const [field, label] of fields) {
+          const incoming = String(data[field] ?? "").trim().toLocaleLowerCase()
+          const stored = String(existing[field] ?? "").trim().toLocaleLowerCase()
+          if (incoming && stored && incoming !== stored) {
+            errors.push({
+              field,
+              message: `${label} differs from the existing record (${existing.fpoName}); verify the source column/value before updating.`,
+              severity: "warning",
+            })
+          }
+        }
+      }
+    }
     const hasError = errors.some((e) => e.severity === "error")
 
     return {
@@ -561,6 +595,47 @@ export function processUploadData(
       selected: !hasError,
     }
   })
+}
+
+function validateFPOColumnMappings(mappings: ColumnMapping[]): ValidationError[] {
+  const sourceFieldRules: Array<{ field: string; pattern: RegExp; label: string }> = [
+    { field: "fpoName", pattern: /fpo\s*name|name\s*of\s*fpo/i, label: "FPO Name" },
+    { field: "registrationNumber", pattern: /registration\s*(no|number)|cin\s*no/i, label: "Registration Number" },
+    { field: "registrationDate", pattern: /registeration\s*date|registration\s*date/i, label: "Registration Date" },
+    { field: "members", pattern: /no\.?\s*of\s*members|total\s*members/i, label: "No. of Members" },
+    { field: "womenMembers", pattern: /women\s*members/i, label: "Women Members" },
+    { field: "licenses", pattern: /licen[cs]es/i, label: "Licenses" },
+    { field: "cropName", pattern: /crop\s*name/i, label: "Crop Name" },
+    { field: "availableQuantityForSale", pattern: /available\s*quan[a]?tity/i, label: "Available Quantity for Sale" },
+    { field: "brandName", pattern: /brand\s*name/i, label: "Brand Name" },
+    { field: "workingProductName", pattern: /working\s*product\s*name/i, label: "Working Product Name" },
+    { field: "produceQuantity", pattern: /produce\s*quantity/i, label: "Produce Quantity" },
+  ]
+  const issues: ValidationError[] = []
+
+  for (const mapping of mappings) {
+    const rule = sourceFieldRules.find(({ pattern }) => pattern.test(mapping.sourceColumn))
+    if (rule && mapping.targetField !== rule.field) {
+      issues.push({
+        field: mapping.sourceColumn,
+        message: `Source column “${mapping.sourceColumn}” must map to ${rule.field} (${rule.label}).`,
+        severity: "error",
+      })
+    }
+  }
+
+  for (const rule of sourceFieldRules) {
+    const matches = mappings.filter(({ sourceColumn }) => rule.pattern.test(sourceColumn))
+    if (matches.length > 1) {
+      issues.push({
+        field: rule.field,
+        message: `Multiple source columns look like ${rule.label}; review the mapping before import.`,
+        severity: "error",
+      })
+    }
+  }
+
+  return issues
 }
 
 // ── Convert validated rows to consolidated official FPORecord objects ──
@@ -590,7 +665,7 @@ export function rowsToFPORecords(
 
       const rawCrop = (d.cropName || "").trim()
       const cropsInRow = rawCrop
-        ? rawCrop.split(/[;,/]/).map((c) => c.trim()).filter(Boolean)
+        ? rawCrop.split(/[;,/|]/).map((c) => c.trim()).filter(Boolean)
         : []
 
       const prod = (d.workingProductName || "").trim()
@@ -641,12 +716,10 @@ export function rowsToFPORecords(
 
   return Array.from(fpoGroups.values()).map(({ primaryRow, crops, workingProducts, brands }) => {
     const d = primaryRow.data
-    const rawMem = d.members ? parseInt(d.members.replace(/[^0-9]/g, ""), 10) : undefined
-    const rawWomenMem = d.womenMembers ? parseInt(d.womenMembers.replace(/[^0-9]/g, ""), 10) : undefined
+    const rawMem = parseOptionalCount(d.members)
+    const rawWomenMem = parseOptionalCount(d.womenMembers)
 
     // Parse yes/no
-    const isProcYes = d.hasProcessingFacility ? /yes|y|हाँ|true|1/i.test(d.hasProcessingFacility.trim()) : false
-    const isPilotYes = d.willingForContractFarming ? /yes|y|हाँ|true|1/i.test(d.willingForContractFarming.trim()) : false
 
     // Calculate turnover growth if FY2 and FY3 are provided and not given
     let growth: string | number | undefined = d.turnoverGrowthPercent
@@ -667,10 +740,11 @@ export function rowsToFPORecords(
     const cleanCbboPhone = cleanPhoneNumber(d.cbboContact)
     const cleanAltPhone = cleanPhoneNumber(d.alternativeContact)
 
-    const finalCrops = crops.length > 0 ? crops : (d.cropName ? [d.cropName] : ["Paddy"])
-    const cropNameJoined = finalCrops.join(", ")
+    const finalCrops = crops.length > 0
+      ? crops
+      : (d.cropName || "").split(/[;,/|]/).map((crop) => crop.trim()).filter(Boolean)
 
-    const extractedPin = extractPincode(d.fpoAddress) || (d.pincode ? String(d.pincode).trim() : undefined)
+    const extractedPin = extractPincode(d.pincode) || extractPincode(d.fpoAddress) || undefined
     let lat = parseFloat(d.latitude) || 0
     let lng = parseFloat(d.longitude) || 0
 
@@ -681,7 +755,7 @@ export function rowsToFPORecords(
         y: lat,
         pincode: extractedPin,
         address: d.fpoAddress,
-        city: d.village,
+        village: d.village,
         block: cleanBlk,
         district: cleanDist,
         state: d.stateName || "Chhattisgarh",
@@ -696,34 +770,33 @@ export function rowsToFPORecords(
       district: cleanDist,
       block: cleanBlk,
       village: d.village || "",
-      fpoName: d.fpoName || "",
-      legalForm: d.legalForm || "Farmer Producer Company",
+      fpoName: d.fpoName?.trim() || "",
+      legalForm: d.legalForm || "",
       registrationNumber: d.registrationNumber || "",
       registrationDate: cleanedDate || d.registrationDate || "",
-      fpoAddress:
-        d.fpoAddress || `${d.village ? d.village + ", " : ""}${cleanBlk ? cleanBlk + ", " : ""}${cleanDist}`,
-      promotingAgency: d.promotingAgency || "NABARD",
+      fpoAddress: d.fpoAddress || "",
+      promotingAgency: d.promotingAgency || "",
       otherPromotingAgency: d.otherPromotingAgency || undefined,
-      fundName: d.fundName || "CSS 10,000 FPOs",
-      resourceInstitution: d.resourceInstitution || "CG Agriculture Dept",
+      fundName: d.fundName || "",
+      resourceInstitution: d.resourceInstitution || "",
       cbboName: d.cbboName || undefined,
       cbboContact: cleanCbboPhone || undefined,
       emailId: d.emailId || undefined,
       ceoName: d.ceoName || undefined,
       ceoContact: cleanCeoPhone || undefined,
       alternativeContact: cleanAltPhone || undefined,
-      members: isNaN(rawMem as any) ? undefined : rawMem,
-      womenMembers: isNaN(rawWomenMem as any) ? undefined : rawWomenMem,
+      members: Number.isNaN(rawMem) ? undefined : rawMem,
+      womenMembers: Number.isNaN(rawWomenMem) ? undefined : rawWomenMem,
       licenses: d.licenses || undefined,
-      cropName: cropNameJoined,
+      cropName: crops.length > 0 ? crops.join(", ") : d.cropName?.trim() || "",
       availableQuantityForSale: d.availableQuantityForSale || undefined,
       brandName: brands.length > 0 ? brands.join(", ") : d.brandName || undefined,
       workingProductName: workingProducts.length > 0 ? workingProducts.join(", ") : d.workingProductName || undefined,
       produceQuantity: d.produceQuantity || undefined,
       latitude: lat,
       longitude: lng,
-      hasProcessingFacility: isProcYes ? "Yes" : "No",
-      willingForContractFarming: isPilotYes ? "Yes" : "No",
+      hasProcessingFacility: normalizeYesNo(d.hasProcessingFacility),
+      willingForContractFarming: normalizeYesNo(d.willingForContractFarming),
       mainMarkets: d.mainMarkets || undefined,
       turnoverFY1: d.turnoverFY1 || undefined,
       turnoverFY2: d.turnoverFY2 || undefined,
@@ -736,14 +809,14 @@ export function rowsToFPORecords(
       isSample: false,
       recordSource: "imported",
       stateName: d.stateName || "Chhattisgarh",
-      programmeName: d.fundName || d.promotingAgency || "State Agriculture FPO Programme",
+      programmeName: d.fundName || "",
       pincode: extractedPin,
       contactDetails: cleanCeoPhone || cleanCbboPhone || cleanAltPhone || d.emailId || "",
       majorCrops: finalCrops,
       verified: false,
-      healthScore: 75,
-      lifecycle: "Active",
-      availability: "Available",
+      healthScore: undefined,
+      lifecycle: undefined,
+      availability: undefined,
       officer: d.ceoName || undefined,
       phone: cleanCeoPhone || cleanCbboPhone || undefined,
     }
@@ -756,7 +829,7 @@ export function rowsToAPURecords(
   return rows
     .filter((r) => r.selected)
     .map((r) => {
-      const extractedPin = extractPincode(r.data.address) || (r.data.pincode ? String(r.data.pincode).trim() : undefined)
+      const extractedPin = extractPincode(r.data.pincode) || extractPincode(r.data.address) || undefined
       let lat = parseFloat(r.data.latitude) || 0
       let lng = parseFloat(r.data.longitude) || 0
 
@@ -766,6 +839,7 @@ export function rowsToAPURecords(
           y: lat,
           pincode: extractedPin,
           address: r.data.address,
+          locality: r.data.address?.split(",")[0]?.trim(),
           district: r.data.district,
           state: r.data.state || "Chhattisgarh",
         })

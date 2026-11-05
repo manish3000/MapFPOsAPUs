@@ -3,6 +3,7 @@ import Icon from "../common/Icon"
 import Tag from "../common/Tag"
 import type { MarkerItem } from "../../types"
 import CropIcon from "../common/CropIcon"
+import { formatOrganizationLocation } from "../../utils/organizationLocation"
 
 interface DistrictUnitsDrawerProps {
   districtName: string
@@ -10,13 +11,6 @@ interface DistrictUnitsDrawerProps {
   markers: MarkerItem[]
   onSelectMarker: (markerId: number) => void
   onClose: () => void
-}
-
-function scoreColor(score: number) {
-  if (score >= 85) return "#16a34a"
-  if (score >= 70) return "#1b6b3a"
-  if (score >= 55) return "#d97706"
-  return "#b91c1c"
 }
 
 export default function DistrictUnitsDrawer({
@@ -73,7 +67,7 @@ export default function DistrictUnitsDrawer({
   }, [markers, typeFilter, search, selectedCrop])
 
   return (
-    <aside className="profile-drawer">
+    <aside className="profile-drawer profile-drawer--district">
       {/* ── 1. Drawer Header ────────────────────────────────────────── */}
       <div className="district-drawer-header">
         <div className="district-drawer-top">
@@ -282,15 +276,7 @@ export default function DistrictUnitsDrawer({
                       </span>
                     )}
                   </div>
-                  <span
-                    style={{
-                      fontSize: 10.5,
-                      fontWeight: 800,
-                      color: scoreColor(m.score),
-                    }}
-                  >
-                    ★ {m.score}/100
-                  </span>
+
                 </div>
 
                 {/* Name */}
@@ -299,7 +285,7 @@ export default function DistrictUnitsDrawer({
                 {/* Location / PIN */}
                 <div style={{ fontSize: 11, color: "var(--slate-500)", display: "flex", alignItems: "center", gap: 4 }}>
                   <Icon name="location" size={11} />
-                  <span>{m.district}, {m.state} {m.pincode ? `· PIN: ${m.pincode}` : ""}</span>
+                  <span>{formatOrganizationLocation(m)}</span>
                 </div>
 
                 {/* Crops */}

@@ -26,15 +26,17 @@ export default function DashboardSettingsTab() {
   const confirmDataAction = async () => {
     if (!dataAction) return
     try {
-      if (dataAction === "add-seed") addSeedData()
+      let seedCounts: { addedFpos: number; addedApus: number; updatedFpos: number; updatedApus: number } | undefined
+      if (dataAction === "add-seed") seedCounts = await addSeedData()
       let deletedSeedCounts: { deletedFpos: number; deletedApus: number } | undefined
       if (dataAction === "delete-seed") deletedSeedCounts = await clearSeedData()
-      if (dataAction === "delete-original") clearOriginalData()
+      let deletedOriginalCounts: { deletedFpos: number; deletedApus: number } | undefined
+      if (dataAction === "delete-original") deletedOriginalCounts = await clearOriginalData()
       setDataActionMessage(dataAction === "delete-seed"
         ? `Deleted ${deletedSeedCounts?.deletedFpos ?? 0} seed FPOs and ${deletedSeedCounts?.deletedApus ?? 0} seed APUs.`
         : dataAction === "delete-original"
-          ? "Original FPO and APU data deleted."
-          : "Seed data added.")
+          ? `Deleted ${deletedOriginalCounts?.deletedFpos ?? 0} original FPOs and ${deletedOriginalCounts?.deletedApus ?? 0} original APUs.`
+          : `Added/restored ${seedCounts?.addedFpos ?? 0} FPOs and ${seedCounts?.addedApus ?? 0} APUs. Refreshed ${seedCounts?.updatedFpos ?? 0} FPOs and ${seedCounts?.updatedApus ?? 0} APUs.`)
       setDataAction(null)
     } catch (error) {
       setDataActionMessage(error instanceof Error ? error.message : "Could not update data. Please try again.")
@@ -42,7 +44,7 @@ export default function DashboardSettingsTab() {
   }
 
   const actionCopy = {
-    "add-seed": { title: "Add seed data?", body: "Add any missing demo FPO and APU records. Existing records will be kept." },
+    "add-seed": { title: "Add feature-test seed data?", body: "Add or restore synthetic FPO and APU records covering matching, missing values, edge coordinates, health and lifecycle variations, and districts in nearby states. Existing active seed records will be refreshed; original records will be kept." },
     "delete-seed": { title: "Delete seed data?", body: "All demo FPO and APU records will be removed. Original records will be kept." },
     "delete-original": { title: "Delete original data?", body: "All non-seed FPO and APU records will be removed. This cannot be undone." },
   }

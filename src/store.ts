@@ -4,12 +4,15 @@ export type PanelState = "open" | "rail" | "hidden"
 
 const STORE_RUNTIME_VERSION = "native-store-v1"
 
-if (
-  import.meta.hot &&
-  sessionStorage.getItem("cg-map-store-runtime") !== STORE_RUNTIME_VERSION
-) {
-  sessionStorage.setItem("cg-map-store-runtime", STORE_RUNTIME_VERSION)
-  queueMicrotask(() => window.location.reload())
+if (import.meta.hot) {
+  try {
+    if (sessionStorage.getItem("cg-map-store-runtime") !== STORE_RUNTIME_VERSION) {
+      sessionStorage.setItem("cg-map-store-runtime", STORE_RUNTIME_VERSION)
+      queueMicrotask(() => window.location.reload())
+    }
+  } catch {
+    // Storage can be disabled in embedded/private browser contexts.
+  }
 }
 
 interface UiState {
@@ -64,38 +67,48 @@ function readPersistedPanel(): PersistedPanel {
   }
 }
 
+function writePersistedPanel(value: unknown): void {
+  try {
+    localStorage.setItem("cg-map-panel", JSON.stringify(value))
+  } catch {
+    // Keep the dashboard usable when browser storage is unavailable or full.
+  }
+}
+
 const persisted = readPersistedPanel()
 const PANEL_WIDTH_MIGRATION = "cg-map-panel-width-280-v1"
-const hasMigratedPanelWidth =
-  localStorage.getItem(PANEL_WIDTH_MIGRATION) === "true"
+let hasMigratedPanelWidth = false
+try {
+  hasMigratedPanelWidth = localStorage.getItem(PANEL_WIDTH_MIGRATION) === "true"
+} catch {
+  // Use the default panel width when browser storage is unavailable.
+}
 const initialPanelWidth =
   !hasMigratedPanelWidth && (persisted.panelWidth ?? 280) > 280
     ? 280
     : Math.max(240, Math.min(400, persisted.panelWidth ?? 280))
 
 if (!hasMigratedPanelWidth) {
-  localStorage.setItem(
-    "cg-map-panel",
-    JSON.stringify({
+  writePersistedPanel({
       state: {
         panelState: persisted.panelState ?? defaultPanelState,
         panelWidth: initialPanelWidth,
       },
-    }),
-  )
-  localStorage.setItem(PANEL_WIDTH_MIGRATION, "true")
+    })
+  try {
+    localStorage.setItem(PANEL_WIDTH_MIGRATION, "true")
+  } catch {
+    // Persistence is optional; use defaults for this session.
+  }
 }
 
 function persistPanel(next: UiState) {
-  localStorage.setItem(
-    "cg-map-panel",
-    JSON.stringify({
+  writePersistedPanel({
       state: {
         panelState: next.panelState,
         panelWidth: next.panelWidth,
       },
-    }),
-  )
+    })
 }
 
 function setState(patch: Partial<UiState>) {

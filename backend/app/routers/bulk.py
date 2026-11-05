@@ -1,13 +1,13 @@
 """Bulk CSV/Excel import router using Pandas."""
 import io
 import math
+import re
 from typing import Optional
 from fastapi import APIRouter, Depends, File, UploadFile, HTTPException, Form, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, String, Boolean, Float, Integer, text
+from sqlalchemy.exc import IntegrityError
 import pandas as pd
-import geopandas as gpd
-from shapely.geometry import Point
 from pydantic import BaseModel
 
 from app.core.database import get_db
@@ -17,6 +17,8 @@ from app.models.fpo import FPO
 from app.models.apu import APU
 from app.models.audit import AuditLog
 from app.models.user import User
+from app.seed_demo import apu_records, fpo_records
+from app.utils.data_cleaning import apply_contact_extraction
 
 router = APIRouter()
 
@@ -124,43 +126,205 @@ async def delete_seed_data(
     await db.commit()
     return {"deleted_fpos": len(fpos), "deleted_apus": len(apus)}
 
+
+@router.post("/seed-data")
+async def add_seed_data(
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Idempotently add or restore synthetic feature-test records."""
+    counts = {"added_fpos": 0, "added_apus": 0, "updated_fpos": 0, "updated_apus": 0}
+    for model, rows, added_key, updated_key in (
+        (FPO, fpo_records(), "added_fpos", "updated_fpos"),
+        (APU, apu_records(), "added_apus", "updated_apus"),
+    ):
+        for values in rows:
+            record = await db.get(model, values["id"])
+            if record is None:
+                db.add(model(**values))
+                counts[added_key] += 1
+                continue
+
+            was_inactive = not record.is_active
+            for key, value in values.items():
+                setattr(record, key, value)
+            counts[added_key if was_inactive else updated_key] += 1
+
+    db.add(AuditLog(
+        user=current_user.username,
+        action="BULK_IMPORT",
+        entity_type="Registry",
+        details=(
+            f"Added/restored synthetic feature-test data: {counts['added_fpos']} FPOs, "
+            f"{counts['added_apus']} APUs; refreshed {counts['updated_fpos']} FPOs and "
+            f"{counts['updated_apus']} APUs"
+        ),
+    ))
+    await db.commit()
+    return counts
+
 # ── Column name normaliser ────────────────────────────────────────────
+@router.delete("/original-data")
+async def delete_original_data(
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Soft-delete all original FPO and APU records in one transaction."""
+    fpos = (await db.execute(select(FPO).where(FPO.is_sample.is_(False), FPO.is_active.is_(True)))).scalars().all()
+    apus = (await db.execute(select(APU).where(APU.is_sample.is_(False), APU.is_active.is_(True)))).scalars().all()
+    for record in [*fpos, *apus]:
+        record.is_active = False
+    db.add(AuditLog(
+        user=current_user.username,
+        action="DELETE",
+        entity_type="Registry",
+        details=f"Deleted original data: {len(fpos)} FPOs and {len(apus)} APUs",
+    ))
+    await db.commit()
+    return {"deleted_fpos": len(fpos), "deleted_apus": len(apus)}
+
+
 FPO_COLUMN_MAP = {
-    "s.no": "s_no", "s. no": "s_no", "serial": "s_no", "sno": "s_no",
+    # Serial / S.No  — note: _clean_col strips trailing "." so "serial no." -> "serial no"
+    "s.no": "s_no", "s. no": "s_no", "s no": "s_no", "serial": "s_no", "sno": "s_no",
+    "serial no.": "s_no", "serial no": "s_no", "serial number": "s_no",
+
+    # Core fields
     "district": "district", "block": "block", "village": "village",
     "fpo name": "fpo_name", "name of fpo": "fpo_name", "fponame": "fpo_name",
-    "legal form": "legal_form", "legal form of fpo": "legal_form",
-    "registration number": "registration_number", "reg no": "registration_number",
-    "registration date": "registration_date", "date of registration": "registration_date",
-    "fpo address": "fpo_address", "address": "fpo_address",
-    "promoting agency": "promoting_agency", "promoting agency name": "promoting_agency",
-    "fund name": "fund_name", "resource institution": "resource_institution",
-    "cbbo name": "cbbo_name", "cbbo contact": "cbbo_contact",
-    "email id": "email_id", "email": "email_id",
-    "ceo name": "ceo_name", "ceo": "ceo_name",
-    "ceo contact": "ceo_contact", "ceo mobile": "ceo_contact",
-    "members": "members", "no. of members": "members",
-    "women members": "women_members", "women shareholder": "women_members",
-    "licenses": "licenses", "licence": "licenses",
-    "crop name": "crop_name", "crop": "crop_name", "major crops": "major_crops",
-    "available quantity for sale": "available_quantity_for_sale",
-    "brand name": "brand_name", "working product name": "working_product_name",
-    "produce quantity": "produce_quantity",
-    "latitude": "latitude", "lat": "latitude",
-    "longitude": "longitude", "lon": "longitude", "lng": "longitude",
-    "has processing facility": "has_processing_facility",
-    "willing for contract farming": "willing_for_contract_farming",
-    "main markets": "main_markets",
-    "turnover fy1": "turnover_fy1", "turnover fy2": "turnover_fy2",
-    "turnover fy3": "turnover_fy3", "net profit/loss fy3": "net_profit_loss_fy3",
-    "turnover growth %": "turnover_growth_percent",
-    "remarks": "remarks", "pincode": "pincode", "pin": "pincode",
+    "state": "state_name", "programme name": "programme_name",
+
+    # Legal / Registration
+    "legal form": "legal_form",
+    "legal form of fpo": "legal_form",
+    "legal form of fpo (cooperative society/registered company)": "legal_form",
+    "legal form of fpo (cooperative society registered company)": "legal_form",
+    "registration number": "registration_number",
+    "registration no": "registration_number",
+    "registration no. (cin no.)": "registration_number",
+    "registration no (cin no)": "registration_number",
+    "reg no": "registration_number",
+    "cin no": "registration_number",
+    "registration date": "registration_date",
+    "registeration date": "registration_date",
+    "date of formation": "registration_date",
+    "date of registration": "registration_date",
+
+    # Address / Contact
+    "fpo address": "fpo_address",
+    "address of fpo": "fpo_address",
+    "address": "fpo_address",
+    "email id": "email_id",
+    "email": "email_id",
+    "pincode": "pincode",
+    "pin": "pincode",
+
+    # Promoting agencies
+    "promoting agency": "promoting_agency",
     "promoting agency name": "promoting_agency",
+    "if others promoting agency, specify name": "other_promoting_agency",
     "other promoting agency": "other_promoting_agency",
+    "fund name": "fund_name",
+    "name of fund": "fund_name",
+    "resource institution": "resource_institution",
+    "name of resource institution": "resource_institution",
     "resource institution name": "resource_institution",
+
+    # CBBO / POPI
+    "cbbo name": "cbbo_name",
+    "name of cbbo/popi": "cbbo_name",
+    "name of cbbo": "cbbo_name",
+    "cbbo contact": "cbbo_contact",
+    "cbbo/popi contact no.": "cbbo_contact",
+    "cbbo/popi contact no": "cbbo_contact",
+    "cbbo/popi contact no. /": "cbbo_contact",
+
+    # FPO Head / CEO (CSV uses "FPO Head Name" and "FPO Contact No.")
+    "ceo name": "ceo_name",
+    "ceo": "ceo_name",
+    "fpo head name": "ceo_name",
+    "fpo head": "ceo_name",
+    "head name": "ceo_name",
+    "ceo contact": "ceo_contact",
+    "ceo contact no.": "ceo_contact",
+    "ceo contact no": "ceo_contact",
+    "ceo mobile": "ceo_contact",
+    "fpo contact no.": "ceo_contact",
+    "fpo contact no": "ceo_contact",
+    "fpo contact": "ceo_contact",
+    "alternative contact no.": "alternative_contact",
+    "alternative contact no": "alternative_contact",
     "alternative contact": "alternative_contact",
-    "programme name": "programme_name",
-    "state": "state_name",
+
+    # Members
+    "members": "members",
+    "no. of members": "members",
+    "no of members": "members",
+    "women members": "women_members",
+    "women shareholder": "women_members",
+
+    # Produce / Products
+    "licenses": "licenses",
+    "licence": "licenses",
+    "crop name": "crop_name",
+    "crop": "crop_name",
+    "major crops": "major_crops",
+    "name of work": "working_product_name",
+    "working product name": "working_product_name",
+    "name of brand": "brand_name",
+    "brand name": "brand_name",
+    "available quantity for sale": "available_quantity_for_sale",
+    "available quanatity for sale purpose": "available_quantity_for_sale",
+    "produce quantity": "produce_quantity",
+    "storage capacity": "remarks",          # no direct column; store in remarks
+    "storage capacity (quintals)": "remarks",
+
+    # GPS coordinates
+    "latitude": "latitude",
+    "gps latitude": "latitude",
+    "gps lat": "latitude",
+    "lat": "latitude",
+    "longitude": "longitude",
+    "gps longitude": "longitude",
+    "gps long": "longitude",
+    "lon": "longitude",
+    "lng": "longitude",
+
+    # Processing / Farming
+    "has processing facility": "has_processing_facility",
+    "processing facility": "has_processing_facility",
+    "processing facility (y/n)": "has_processing_facility",
+    "willing for contract farming": "willing_for_contract_farming",
+    "willing for pilot / contract farming": "willing_for_contract_farming",
+    "willing for pilot / contract farming (y/n)": "willing_for_contract_farming",
+    "main markets": "main_markets",
+
+    # Financials — the ₹ symbol is stripped by _normalise_columns before lookup
+    "turnover fy1": "turnover_fy1",
+    "annual turnover fy1": "turnover_fy1",
+    "annual turnover fy1 (rs)": "turnover_fy1",
+    "annual turnover fy1 (inr)": "turnover_fy1",
+    "turnover fy2": "turnover_fy2",
+    "annual turnover fy2": "turnover_fy2",
+    "annual turnover fy2 (rs)": "turnover_fy2",
+    "annual turnover fy2 (inr)": "turnover_fy2",
+    "turnover fy3": "turnover_fy3",
+    "annual turnover fy3": "turnover_fy3",
+    "annual turnover fy3 (rs)": "turnover_fy3",
+    "annual turnover fy3 (inr)": "turnover_fy3",
+    "net profit/loss fy3": "net_profit_loss_fy3",
+    "net profit loss fy3": "net_profit_loss_fy3",
+    "turnover growth %": "turnover_growth_percent",
+    "turnover growth fy2→fy3": "turnover_growth_percent",
+    "turnover growth fy2->fy3": "turnover_growth_percent",
+    "turnover growth fy2→fy3 (%)": "turnover_growth_percent",
+    "turnover growth fy2->fy3 (%)": "turnover_growth_percent",
+    "turnover growth fy2fy3": "turnover_growth_percent",
+
+    # Misc
+    "remarks": "remarks",
+    "promoting agency name": "promoting_agency",
+    "alternative contact": "alternative_contact",
 }
 
 APU_COLUMN_MAP = {
@@ -184,12 +348,38 @@ for _mapping, _model in ((FPO_COLUMN_MAP, FPO), (APU_COLUMN_MAP, APU)):
         _mapping.setdefault(_column.name, _column.name)
 
 
+def _clean_col(raw: str) -> str:
+    """Normalise a CSV header to a clean lowercase string for lookup.
+
+    Steps:
+    1. Strip surrounding whitespace and lower-case.
+    2. Collapse internal runs of whitespace to a single space.
+    3. Remove currency symbols (₹ $ € £ ¥) anywhere in the string.
+    4. Remove trailing punctuation (dots, commas, colons, slashes).
+    5. Strip a trailing parenthesised unit clause e.g. "(quintals)" or "(₹)".
+    """
+    s = re.sub(r"\s+", " ", raw.strip().lower())
+    s = re.sub(r"[₹$€£¥]", "", s)          # strip currency symbols
+    s = re.sub(r"[→\u2192\u2794]", "->", s)  # normalise arrow chars to ->
+    s = re.sub(r"\s*\([^)]*\)\s*$", "", s)  # strip trailing (…)
+    s = s.strip(" .,:/\\")
+    return s
+
+
 def _normalise_columns(df: pd.DataFrame, col_map: dict) -> pd.DataFrame:
-    df.columns = [c.strip().lower() for c in df.columns]
+    cleaned = [_clean_col(c) for c in df.columns]
+    df.columns = cleaned
     rename = {}
-    for col in df.columns:
-        if col in col_map:
-            rename[col] = col_map[col]
+    for col in cleaned:
+        # direct match first; then try removing trailing punctuation one more time
+        base = col.rstrip(" .")
+        target = col_map.get(col) or col_map.get(base)
+        if target:
+            if target in rename.values():
+                # Duplicate mapping — keep first occurrence silently instead of
+                # raising a hard error (common when a CSV has two turnover cols).
+                continue
+            rename[col] = target
     return df.rename(columns=rename)
 
 
@@ -207,6 +397,22 @@ def _safe_int(val) -> Optional[int]:
         return int(float(val))
     except Exception:
         return None
+
+
+def _normalise_yes_no_value(value):
+    """Map verbose spreadsheet flags to the model's compact Yes/No/N/A values."""
+    if value is None or pd.isna(value):
+        return None
+    normalized = str(value).strip().casefold()
+    if not normalized:
+        return None
+    if normalized.startswith(("yes", "y", "true", "1")):
+        return "Yes"
+    if normalized.startswith(("no", "n", "false", "0")):
+        return "No"
+    if normalized in {"n/a", "na", "not available", "not applicable"}:
+        return "N/A"
+    return str(value).strip()[:10]
 
 
 def _coerce_model_values(model, values: dict, row_number: int) -> dict:
@@ -232,6 +438,19 @@ def _coerce_model_values(model, values: dict, row_number: int) -> dict:
                     converted[name] = False
                 else:
                     raise ValueError("expected Yes/No or True/False")
+            elif name == "s_no":
+                # Some source workbooks use alphanumeric record labels (for
+                # example FPO001) in the optional serial-number column. The
+                # database field is numeric, so ignore these labels while
+                # retaining valid numeric serial values.
+                try:
+                    number = float(raw.replace(",", ""))
+                except ValueError:
+                    converted.pop(name, None)
+                    continue
+                if not number.is_integer():
+                    raise ValueError("expected a whole number")
+                converted[name] = int(number)
             elif isinstance(column.type, Integer):
                 number = float(raw.replace(",", ""))
                 if not number.is_integer():
@@ -240,6 +459,9 @@ def _coerce_model_values(model, values: dict, row_number: int) -> dict:
             elif isinstance(column.type, Float):
                 converted[name] = float(raw.replace(",", ""))
             elif isinstance(column.type, String):
+                max_length = column.type.length
+                if max_length and len(raw) > max_length:
+                    raise ValueError(f"maximum length is {max_length} characters")
                 converted[name] = raw
         except ValueError as exc:
             raise HTTPException(
@@ -251,16 +473,30 @@ def _coerce_model_values(model, values: dict, row_number: int) -> dict:
 
 
 def _validate_geo_coordinates(df: pd.DataFrame) -> None:
+    """Validate GPS columns only when they are present AND non-empty.
+
+    This CSV has completely blank GPS Lat/Long columns — that is fine because
+    _resolve_import_coordinates() will fall back to district centroids.
+    We only reject rows that supply a value that is *out of range*.
+    """
     if not {"latitude", "longitude"}.issubset(df.columns):
         return
-    coords = df[["longitude", "latitude"]].apply(pd.to_numeric, errors="coerce")
-    supplied = df["latitude"].fillna("").astype(str).str.strip().ne("") | df["longitude"].fillna("").astype(str).str.strip().ne("")
-    valid = coords.longitude.between(-180, 180) & coords.latitude.between(-90, 90)
+    lat_col = pd.to_numeric(df["latitude"], errors="coerce")
+    lng_col = pd.to_numeric(df["longitude"], errors="coerce")
+    # Find rows where a value was supplied but is out of geographic range
+    lat_supplied = df["latitude"].fillna("").astype(str).str.strip().ne("")
+    lng_supplied = df["longitude"].fillna("").astype(str).str.strip().ne("")
+    supplied = lat_supplied | lng_supplied
+    valid = lat_col.between(-90, 90) & lng_col.between(-180, 180)
     invalid_rows = df.index[supplied & ~valid]
     if len(invalid_rows):
-        raise HTTPException(status_code=422, detail={"message": "Invalid geographic coordinates", "rows": [int(index) + 2 for index in invalid_rows]})
-    points = supplied & valid
-    _ = gpd.GeoDataFrame(df.loc[points].copy(), geometry=[Point(lon, lat) for lon, lat in zip(coords.loc[points, "longitude"], coords.loc[points, "latitude"])], crs="EPSG:4326")
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": "Invalid geographic coordinates (must be lat -90..90, lon -180..180)",
+                "rows": [int(i) + 2 for i in invalid_rows],
+            },
+        )
 
 
 def _read_file(contents: bytes, filename: str) -> pd.DataFrame:
@@ -286,8 +522,15 @@ async def bulk_import_fpos(
 ):
     contents = await file.read()
     df = _read_file(contents, file.filename or "upload.csv")
+    first_header = str(df.columns[0]).strip().casefold() if len(df.columns) else ""
+    if first_header.startswith("fpo details") and not df.empty:
+        df.columns = [str(value).strip() for value in df.iloc[0].tolist()]
+        df = df.iloc[1:].reset_index(drop=True)
     df = _normalise_columns(df, FPO_COLUMN_MAP)
+    if not {"fpo_name", "district"}.issubset(df.columns):
+        raise HTTPException(status_code=422, detail="Could not map required FPO Name and District columns from the uploaded headers")
     df = df.where(pd.notna(df), None)
+    df, extraction_audit = apply_contact_extraction(df)
     if len(df) > settings.MAX_UPLOAD_ROWS:
         raise HTTPException(status_code=413, detail=f"Upload exceeds the {settings.MAX_UPLOAD_ROWS} row limit")
 
@@ -302,19 +545,44 @@ async def bulk_import_fpos(
             errors.append({"row": idx + 2, "error": "fpo_name and district are required"})
             continue
 
-        existing = (await db.execute(
-            select(FPO).where(
-                FPO.fpo_name == str(row["fpo_name"]).strip(),
-                FPO.district == str(row["district"]).strip(),
-                FPO.is_active == True,
-            )
-        )).scalar_one_or_none()
+        with db.no_autoflush:
+            existing = (await db.execute(
+                select(FPO).where(
+                    FPO.fpo_name == str(row["fpo_name"]).strip(),
+                    FPO.district == str(row["district"]).strip(),
+                    FPO.is_active == True,
+                )
+            )).scalar_one_or_none()
 
-        fpo_data = {column.name: row.get(column.name) for column in FPO.__table__.columns if not column.computed and column.name in df.columns and pd.notna(row.get(column.name))}
+        fpo_data = {
+            column.name: (None if pd.isna(row.get(column.name)) else row.get(column.name))
+            for column in FPO.__table__.columns
+            if not column.computed and column.name in df.columns
+        }
         latitude, longitude = _resolve_import_coordinates(
             row.get("latitude"), row.get("longitude"), row.get("block"), row.get("village"), row.get("district")
         )
-        fpo_data.update({"fpo_name": str(row["fpo_name"]).strip(), "district": str(row["district"]).strip(), "block": str(row.get("block") or row["district"]).strip(), "state_name": str(row.get("state_name") or "Chhattisgarh"), "latitude": latitude, "longitude": longitude, "members": _safe_int(row.get("members")), "women_members": _safe_int(row.get("women_members")), "major_crops": str(row.get("major_crops") or row.get("crop_name") or ""), "record_source": "imported", "created_by": current_user.username})
+        fpo_data.update({
+            "fpo_name": str(row["fpo_name"]).strip(),
+            "district": str(row["district"]).strip(),
+            "block": str(row.get("block") or "").strip(),
+            "state_name": str(row.get("state_name") or "Chhattisgarh").strip() or "Chhattisgarh",
+            "latitude": latitude,
+            "longitude": longitude,
+            "members": _safe_int(row.get("members")),
+            "women_members": _safe_int(row.get("women_members")),
+            "major_crops": str(row.get("major_crops") or row.get("crop_name") or ""),
+            "record_source": "imported",
+            "created_by": current_user.username,
+        })
+        if "has_processing_facility" in df.columns and not row.get("has_processing_facility"):
+            fpo_data["has_processing_facility"] = "N/A"
+        elif "has_processing_facility" in fpo_data:
+            fpo_data["has_processing_facility"] = _normalise_yes_no_value(fpo_data["has_processing_facility"])
+        if "willing_for_contract_farming" in df.columns and not row.get("willing_for_contract_farming"):
+            fpo_data["willing_for_contract_farming"] = "N/A"
+        elif "willing_for_contract_farming" in fpo_data:
+            fpo_data["willing_for_contract_farming"] = _normalise_yes_no_value(fpo_data["willing_for_contract_farming"])
         fpo_data = _coerce_model_values(FPO, fpo_data, idx + 2)
 
         if existing and mode in ("update", "upsert"):
@@ -326,7 +594,16 @@ async def bulk_import_fpos(
             db.add(FPO(**fpo_data))
             inserted += 1
 
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        # Surface the actual constraint message for easier debugging
+        cause = str(exc.orig) if exc.orig else str(exc)
+        raise HTTPException(
+            status_code=422,
+            detail=f"Database constraint violation during import: {cause}",
+        ) from exc
 
     log = AuditLog(
         user=current_user.username,
@@ -342,6 +619,7 @@ async def bulk_import_fpos(
         "updated": updated,
         "errors": errors,
         "total_rows": len(df),
+        "extraction": extraction_audit,
     }
 
 
@@ -356,6 +634,7 @@ async def bulk_import_apus(
     df = _read_file(contents, file.filename or "upload.csv")
     df = _normalise_columns(df, APU_COLUMN_MAP)
     df = df.where(pd.notna(df), None)
+    df, extraction_audit = apply_contact_extraction(df)
     if len(df) > settings.MAX_UPLOAD_ROWS:
         raise HTTPException(status_code=413, detail=f"Upload exceeds the {settings.MAX_UPLOAD_ROWS} row limit")
     _validate_geo_coordinates(df)
@@ -369,19 +648,22 @@ async def bulk_import_apus(
             errors.append({"row": idx + 2, "error": "apu_name and district are required"})
             continue
 
-        existing = (await db.execute(
-            select(APU).where(
-                APU.apu_name == str(row["apu_name"]).strip(),
-                APU.district == str(row["district"]).strip(),
-                APU.is_active == True,
-            )
-        )).scalar_one_or_none()
+        with db.no_autoflush:
+            existing = (await db.execute(
+                select(APU).where(
+                    APU.apu_name == str(row["apu_name"]).strip(),
+                    APU.district == str(row["district"]).strip(),
+                    APU.is_active == True,
+                )
+            )).scalar_one_or_none()
 
         apu_data = {column.name: row.get(column.name) for column in APU.__table__.columns if not column.computed and column.name in df.columns and pd.notna(row.get(column.name))}
         latitude, longitude = _resolve_import_coordinates(
             row.get("latitude"), row.get("longitude"), row.get("district"), row.get("address")
         )
         apu_data.update({"apu_name": str(row["apu_name"]).strip(), "district": str(row["district"]).strip(), "state": str(row.get("state") or "Chhattisgarh"), "latitude": latitude, "longitude": longitude, "members": _safe_int(row.get("members")), "women_members": _safe_int(row.get("women_members")), "record_source": "imported", "created_by": current_user.username})
+        if "involved_in_inputs" in apu_data:
+            apu_data["involved_in_inputs"] = _normalise_yes_no_value(apu_data["involved_in_inputs"])
         apu_data = _coerce_model_values(APU, apu_data, idx + 2)
 
         if existing and mode in ("update", "upsert"):
@@ -393,7 +675,16 @@ async def bulk_import_apus(
             db.add(APU(**apu_data))
             inserted += 1
 
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        # Surface the actual constraint message for easier debugging
+        cause = str(exc.orig) if exc.orig else str(exc)
+        raise HTTPException(
+            status_code=422,
+            detail=f"Database constraint violation during import: {cause}",
+        ) from exc
 
     log = AuditLog(
         user=current_user.username,
@@ -404,7 +695,7 @@ async def bulk_import_apus(
     db.add(log)
     await db.commit()
 
-    return {"inserted": inserted, "updated": updated, "errors": errors, "total_rows": len(df)}
+    return {"inserted": inserted, "updated": updated, "errors": errors, "total_rows": len(df), "extraction": extraction_audit}
 
 
 @router.post("/preview")
@@ -419,10 +710,11 @@ async def preview_import(
     col_map = FPO_COLUMN_MAP if entity_type.lower() == "fpo" else APU_COLUMN_MAP
     df = _normalise_columns(df, col_map)
     df = df.where(pd.notna(df), None)
+    df, extraction_audit = apply_contact_extraction(df)
 
     return {
         "columns": list(df.columns),
         "total_rows": len(df),
         "preview": df.head(20).to_dict(orient="records"),
+        "extraction": extraction_audit[:20],
     }
-

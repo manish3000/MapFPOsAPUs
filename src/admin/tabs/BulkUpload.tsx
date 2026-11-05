@@ -19,7 +19,7 @@ import {
   getAPUTemplate,
   exportErrorReport,
 } from "../csvParser"
-import type { BulkUploadRow, ColumnMapping } from "../adminTypes"
+import type { BulkUploadRow, ColumnMapping, ExtractionAudit } from "../adminTypes"
 
 type UploadStep = "upload" | "mapping" | "preview" | "confirm" | "done"
 
@@ -91,11 +91,13 @@ export default function BulkUpload() {
   const [step, setStep] = useState<UploadStep>("upload")
   const [uploadType, setUploadType] = useState<"fpo" | "apu">("fpo")
   const [fileName, setFileName] = useState("")
+  const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [isProcessingFile, setIsProcessingFile] = useState(false)
   const [headers, setHeaders] = useState<string[]>([])
   const [rawRows, setRawRows] = useState<string[][]>([])
   const [columnMappings, setColumnMappings] = useState<ColumnMapping[]>([])
   const [previewRows, setPreviewRows] = useState<BulkUploadRow[]>([])
+  const [extractionAudit, setExtractionAudit] = useState<ExtractionAudit[]>([])
   const [importStrategy, setImportStrategy] = useState<"insert_all" | "update_existing" | "skip_duplicates">(
     "update_existing"
   )
@@ -135,6 +137,7 @@ export default function BulkUpload() {
     if (!file) return
 
     setFileName(file.name)
+    setSelectedFile(file)
     setIsProcessingFile(true)
     try {
       const { headers: h, rows } = await parseFile(file)
@@ -162,6 +165,14 @@ export default function BulkUpload() {
     const validated = processUploadData(rawRows, columnMappings, uploadType, fpos, apus)
     setPreviewRows(validated)
     setStep("preview")
+    if (selectedFile) {
+      void bulkApi.preview(selectedFile, uploadType)
+        .then((result) => setExtractionAudit(result.extraction || []))
+        .catch((error) => {
+          console.error("Backend extraction preview failed:", error)
+          setExtractionAudit([])
+        })
+    }
   }
 
   const mappedCount = columnMappings.filter((c) => c.matched).length
@@ -208,6 +219,21 @@ export default function BulkUpload() {
     )
   }
 
+  const handleEditExtraction = (row: number, field: "mobile_numbers" | "pin_codes", value: string) => {
+    const values = value.split(/[;,]/).map((item) => item.trim()).filter(Boolean)
+    setExtractionAudit((previous) => previous.map((audit) => audit.row === row ? { ...audit, [field]: values } : audit))
+    const targetField = field === "pin_codes" ? "pincode" : "phone"
+    setPreviewRows((previous) => previous.map((item) => {
+      if (item.rowIndex !== row) return item
+      const data = { ...item.data, [targetField]: field === "pin_codes" ? (values[0] || "") : values.join(", ") }
+      if (field === "mobile_numbers") {
+        if (values.length) data.ceoContact = values.join(", ")
+        if (!data.contactDetails) data.contactDetails = values.join(", ")
+      }
+      return { ...item, data }
+    }))
+  }
+
   // Download Error Report CSV
   const handleDownloadErrorReport = () => {
     const errorCsv = exportErrorReport(previewRows)
@@ -245,10 +271,12 @@ export default function BulkUpload() {
   const handleReset = () => {
     setStep("upload")
     setFileName("")
+    setSelectedFile(null)
     setHeaders([])
     setRawRows([])
     setColumnMappings([])
     setPreviewRows([])
+    setExtractionAudit([])
     setImportResult({ inserted: 0, updated: 0, skipped: 0 })
     if (fileRef.current) fileRef.current.value = ""
   }
@@ -460,6 +488,63 @@ export default function BulkUpload() {
               <span>Selected for Import</span>
             </div>
           </div>
+
+          {extractionAudit.length > 0 && (
+            <div
+              style={{
+                marginBottom: 12,
+                padding: "12px 16px",
+                background: "#f0fdf4",
+                border: "1px solid #86efac",
+                borderRadius: 8,
+              }}
+            >
+              <strong style={{ color: "#166534", fontSize: 13 }}>
+                Automatic contact & PIN extraction
+              </strong>
+              <p style={{ margin: "4px 0 8px", fontSize: 12, color: "#166534" }}>
+                Original source text is retained. Extracted values are highlighted below before import.
+              </p>
+              <div className="admin-table-wrap" style={{ maxHeight: 180 }}>
+                <table className="admin-table admin-table--compact">
+                  <thead>
+                    <tr>
+                      <th>Row</th>
+                      <th>Original source text</th>
+                      <th>Mobile numbers</th>
+                      <th>PIN codes</th>
+                      <th>Review warnings</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {extractionAudit.map((audit) => (
+                      <tr key={audit.row}>
+                        <td className="admin-td--mono">{audit.row}</td>
+                        <td style={{ maxWidth: 360, whiteSpace: "normal", fontSize: 11 }}>
+                          {Object.entries(audit.original).map(([column, value]) => (
+                            <div key={column}><strong>{column}:</strong> {value}</div>
+                          ))}
+                        </td>
+                        <td style={{ color: audit.mobile_numbers.length ? "#166534" : undefined, fontWeight: audit.mobile_numbers.length ? 700 : undefined }}>
+                          <input aria-label={`Extracted mobile numbers for row ${audit.row}`} value={audit.mobile_numbers.join(", ")} onChange={(event) => handleEditExtraction(audit.row, "mobile_numbers", event.target.value)} />
+                        </td>
+                        <td style={{ color: audit.pin_codes.length ? "#166534" : undefined, fontWeight: audit.pin_codes.length ? 700 : undefined }}>
+                          <input aria-label={`Extracted PIN codes for row ${audit.row}`} value={audit.pin_codes.join(", ")} onChange={(event) => handleEditExtraction(audit.row, "pin_codes", event.target.value)} />
+                        </td>
+                        <td>
+                          {audit.warnings.length
+                            ? audit.warnings.map((warning) => (
+                              <span key={warning} className="preview-badge preview-badge--warn">⚠ {warning}</span>
+                            ))
+                            : <span className="preview-badge preview-badge--ok">✓ Verified format</span>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
 
           {/* Import Strategy Selector */}
           <div

@@ -32,8 +32,8 @@ export interface FPORecord {
   produceQuantity?: string
   latitude: number
   longitude: number
-  hasProcessingFacility: "Yes" | "No" | boolean
-  willingForContractFarming: "Yes" | "No" | boolean
+  hasProcessingFacility?: string | boolean
+  willingForContractFarming?: string | boolean
   mainMarkets?: string
   turnoverFY1?: string | number
   turnoverFY2?: string | number
@@ -183,6 +183,14 @@ export interface BulkUploadRow {
   isMultiCropVariation?: boolean
   action?: "insert" | "update" | "skip"
   selected: boolean
+}
+
+export interface ExtractionAudit {
+  row: number
+  original: Record<string, string>
+  mobile_numbers: string[]
+  pin_codes: string[]
+  warnings: string[]
 }
 
 export interface ValidationError {

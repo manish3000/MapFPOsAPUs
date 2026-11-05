@@ -56,7 +56,7 @@ export interface MarkerItem {
   /** latitude */
   y: number
   crops: string[]
-  score: number
+  score?: number
   division?: CgDivision | string
   district: string
   state: string
@@ -72,8 +72,8 @@ export interface MarkerItem {
   production?: number
   /** APU: processing capacity (MT/season) */
   capacity?: number
-  lifecycle: "New" | "Growing" | "Active" | "Established"
-  availability: "Available" | "Seasonal" | "Pre-season" | "At capacity"
+  lifecycle?: string
+  availability?: string
   verified: boolean
   border?: boolean
   phone?: string
@@ -86,6 +86,8 @@ export interface MarkerItem {
   sNo?: number | string
   block?: string
   village?: string
+  locality?: string
+  city?: string
   legalForm?: string
   registrationNumber?: string
   registrationDate?: string
@@ -106,8 +108,8 @@ export interface MarkerItem {
   brandName?: string
   workingProductName?: string
   produceQuantity?: string
-  hasProcessingFacility?: "Yes" | "No" | boolean
-  willingForContractFarming?: "Yes" | "No" | boolean
+  hasProcessingFacility?: string | boolean
+  willingForContractFarming?: string | boolean
   mainMarkets?: string
   turnoverFY1?: string | number
   turnoverFY2?: string | number

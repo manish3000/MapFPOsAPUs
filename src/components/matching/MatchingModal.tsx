@@ -5,6 +5,7 @@ import type { MatchResult } from "../../types"
 import { formatKm } from "../../utils/distance"
 import CropIcon from "../common/CropIcon"
 import { analyticsApi } from "../../lib/apiClient"
+import { formatOrganizationLocation } from "../../utils/organizationLocation"
 
 interface MatchingModalProps {
   isOpen: boolean
@@ -250,7 +251,7 @@ export default function MatchingModal({
                 <span className={`entity-type-badge entity-type-badge--${selectedEntity.type}`}>{selectedEntity.type.toUpperCase()}</span>
                 <span className="entity-dropdown__current-copy">
                   <strong>{selectedEntity.name}</strong>
-                  <small>{selectedEntity.district}, {selectedEntity.state} · {selectedEntity.crops.slice(0, 3).join(", ") || "No crops listed"}</small>
+                  <small>{formatOrganizationLocation(selectedEntity)} · {selectedEntity.crops.slice(0, 3).join(", ") || "No crops listed"}</small>
                 </span>
               </span>
               <Icon name="chevron" size={16} />
@@ -295,7 +296,7 @@ export default function MatchingModal({
                           <span className={`entity-type-badge entity-type-badge--${organization.type}`}>{organization.type.toUpperCase()}</span>
                           <span className="organization-picker__option-copy">
                             <strong>{organization.name}</strong>
-                            <small>{organization.district}, {organization.state} · {organization.crops.slice(0, 4).join(", ") || "No crops listed"}</small>
+                            <small>{formatOrganizationLocation(organization)} · {organization.crops.slice(0, 4).join(", ") || "No crops listed"}</small>
                           </span>
                           {organization.id === selectedEntityId && <span className="organization-picker__check" aria-hidden="true">✓</span>}
                         </button>

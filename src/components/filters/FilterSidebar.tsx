@@ -19,11 +19,11 @@ const BORDER_DISTRICT_COUNTS: Record<string, number> = {
 interface FilterSidebarProps {
   filters: AppFilters
   setFilters: React.Dispatch<React.SetStateAction<AppFilters>>
-  totalResults: number
   onReset: () => void
   onOpenMatchmaker: () => void
   onClose?: () => void
   visibleMarkers?: MarkerItem[]
+  allMarkers?: MarkerItem[]
   selectedId?: number | null
   onSelectMarker?: (id: number) => void
   className?: string
@@ -34,11 +34,11 @@ interface FilterSidebarProps {
 export default function FilterSidebar({
   filters,
   setFilters,
-  totalResults,
   onReset,
   onOpenMatchmaker,
   onClose,
   visibleMarkers,
+  allMarkers,
   selectedId,
   onSelectMarker,
   className,
@@ -47,10 +47,24 @@ export default function FilterSidebar({
 }: FilterSidebarProps) {
   const [showMoreFilters, setShowMoreFilters] = useState(false)
 
+  const cropOptions = useMemo(() => {
+    const crops = new Map<string, string>()
+    for (const crop of [...ALL_CROPS, ...(allMarkers || []).flatMap((marker) => marker.crops || [])]) {
+      const value = crop.trim()
+      if (value && !crops.has(value.toLocaleLowerCase())) crops.set(value.toLocaleLowerCase(), value)
+    }
+    return Array.from(crops.values())
+  }, [allMarkers])
+
   const availableBlocks = useMemo(() => {
     if (!filters.district || filters.district === "all") return []
     return getBlocksForDistrict(filters.district)
   }, [filters.district])
+
+  const sortedVisibleMarkers = useMemo(
+    () => [...(visibleMarkers || [])].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" })),
+    [visibleMarkers],
+  )
 
   const districtCount =
     !filters.state || filters.state === "all" || filters.state === "Chhattisgarh"
@@ -72,7 +86,7 @@ export default function FilterSidebar({
   }
 
   const selectAllCrops = () => {
-    setFilters((prev) => ({ ...prev, crops: [...ALL_CROPS] }))
+    setFilters((prev) => ({ ...prev, crops: [...cropOptions] }))
   }
 
   return (
@@ -117,34 +131,6 @@ export default function FilterSidebar({
 
       {/* Grid Filters */}
       <div className="filter-controls-stack">
-        {/* Entity Type Selector */}
-        <div className="filter-group">
-          <label className="filter-label">Organization Type</label>
-          <div className="segmented-control">
-            <button
-              type="button"
-              className={`segmented-btn ${filters.type === "all" ? "segmented-btn--active" : ""}`}
-              onClick={() => setFilters((f) => ({ ...f, type: "all" }))}
-            >
-              All Types
-            </button>
-            <button
-              type="button"
-              className={`segmented-btn ${filters.type === "fpo" ? "segmented-btn--active" : ""}`}
-              onClick={() => setFilters((f) => ({ ...f, type: "fpo" }))}
-            >
-              🌾 FPOs
-            </button>
-            <button
-              type="button"
-              className={`segmented-btn ${filters.type === "apu" ? "segmented-btn--active" : ""}`}
-              onClick={() => setFilters((f) => ({ ...f, type: "apu" }))}
-            >
-              🏭 APUs
-            </button>
-          </div>
-        </div>
-
         {/* Data Source Filter: Official vs Sample */}
         <div className="filter-group">
           <label className="filter-label">Data Registry Source</label>
@@ -381,7 +367,7 @@ export default function FilterSidebar({
             </div>
           </div>
           <div className="crops-chips-container">
-            {ALL_CROPS.map((crop) => {
+            {cropOptions.map((crop) => {
               const active = filters.crops.includes(crop)
               return (
                 <button
@@ -553,16 +539,16 @@ export default function FilterSidebar({
       </div>
 
       {/* Entity Directory Results */}
-      {visibleMarkers && visibleMarkers.length > 0 && (
+      {sortedVisibleMarkers.length > 0 && (
         <div style={{ marginTop: "12px", borderTop: "1px solid var(--border)", paddingTop: "12px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
             <label className="filter-label" style={{ margin: 0 }}>
-              Entities ({visibleMarkers.length})
+              Entities ({sortedVisibleMarkers.length})
             </label>
             <span style={{ fontSize: "11px", color: "var(--slate-500)" }}>Click to focus map</span>
           </div>
           <div style={{ maxHeight: "200px", overflowY: "auto", display: "flex", flexDirection: "column", gap: "6px" }}>
-            {visibleMarkers.slice(0, 30).map((m) => (
+            {sortedVisibleMarkers.slice(0, 30).map((m) => (
               <div
                 key={m.id}
                 onClick={() => onSelectMarker?.(m.id)}
@@ -619,21 +605,6 @@ export default function FilterSidebar({
         </div>
       )}
 
-      {/* Bottom Action Buttons */}
-      <div className="filter-actions">
-        <button className="filter-btn filter-btn--ghost" type="button" onClick={onReset}>
-          Reset All
-        </button>
-        <button
-          className="filter-btn filter-btn--primary"
-          type="button"
-          onClick={() => {
-            onClose?.()
-          }}
-        >
-          Showing {totalResults} results
-        </button>
-      </div>
     </aside>
   )
 }
@@ -655,8 +626,6 @@ function AppliedFilters({
 }: AppliedFiltersProps) {
   const items: { key: string; label: string; remove: () => void; crop?: string }[] = []
   const add = (key: string, label: string, remove: () => void) => items.push({ key, label, remove })
-
-  if (filters.type !== "all") add("type", `Type: ${filters.type.toUpperCase()}`, () => setFilters((f) => ({ ...f, type: "all" })))
   if (filters.state && filters.state !== "all") {
     add("state", `State: ${filters.state}`, () => setFilters((f) => ({ ...f, state: "all", district: "all", block: "all", division: "all" })))
   }

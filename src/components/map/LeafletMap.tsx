@@ -1,16 +1,21 @@
-import { useEffect, useRef, useCallback } from "react"
+import { useEffect, useRef, useCallback, useState } from "react"
 import L from "leaflet"
 import { renderToStaticMarkup } from "react-dom/server"
 import "leaflet/dist/leaflet.css"
 import CropIcon from "../common/CropIcon"
 import type { MarkerItem } from "../../types"
+import { matchDistrictName } from "../../data/districtNames"
 import {
-  CG_STATE_OUTER_BORDER_GEOJSON,
-  CHHATTISGARH_DISTRICTS_GEOJSON,
-  matchDistrictName,
-} from "../../data/cgBoundary"
-import { haversineKm, formatKm } from "../../utils/distance"
+  filterByBlock,
+  filterByDistrict,
+  loadAdminBoundaries,
+  type AdminCollection,
+  type AdminFeature,
+  type BoundaryBundle,
+} from "../../data/adminBoundaries"
+import { formatKm } from "../../utils/distance"
 import { resolveMarkerCoordinates, extractPincode } from "../../utils/geolocation"
+import { formatOrganizationLocation } from "../../utils/organizationLocation"
 import type { RoadRoute } from "../../utils/roadRouting"
 
 const cropIconMarkupCache = new Map<string, string>()
@@ -65,6 +70,100 @@ export function getChhattisgarhFraming(
 // Backward-compatibility alias
 export const getChhattisgarh70PercentFraming = getChhattisgarhFraming
 
+type BoundaryLayerId = "cg-state-boundary" | "cg-district-boundary" | "cg-block-boundary" | "cg-tehsil-boundary"
+
+const BOUNDARY_STYLES = {
+  state: {
+    color: "#1e1b4b",
+    weight: 3.6,
+    opacity: 1,
+    fill: false,
+    fillOpacity: 0,
+    fillColor: "transparent",
+  } satisfies L.PathOptions,
+  district: (selected: boolean, dimmed: boolean): L.PathOptions => ({
+    color: selected ? "#6d28d9" : "#4338ca",
+    weight: selected ? 3.1 : 2,
+    opacity: dimmed ? 0.28 : 1,
+    fillColor: selected ? "#7c3aed" : "#6366f1",
+    fillOpacity: selected ? 0.08 : 0.03,
+    fill: true,
+    lineJoin: "round",
+    lineCap: "round",
+  }),
+  block: (selected: boolean): L.PathOptions => ({
+    color: selected ? "#c2410c" : "#ea580c",
+    weight: selected ? 2.8 : 1.35,
+    opacity: selected ? 1 : 0.9,
+    fillColor: "#f97316",
+    fillOpacity: selected ? 0.1 : 0.02,
+    lineJoin: "round",
+  }),
+  tehsil: (selected: boolean): L.PathOptions => ({
+    color: selected ? "#115e59" : "#0f766e",
+    weight: selected ? 2.7 : 0.95,
+    opacity: selected ? 1 : 0.82,
+    fillColor: "#14b8a6",
+    fillOpacity: selected ? 0.12 : 0.015,
+    lineJoin: "round",
+  }),
+}
+
+function featureName(feature: GeoJSON.Feature | undefined): string {
+  return String(feature?.properties?.name || "").trim()
+}
+
+function adminProps(feature: GeoJSON.Feature | undefined) {
+  return (feature?.properties || {}) as Partial<AdminFeature["properties"]>
+}
+
+function upsertBoundaryLayer(
+  map: L.Map,
+  registry: Record<string, L.GeoJSON | null>,
+  id: BoundaryLayerId,
+  pane: string,
+  data: AdminCollection | null,
+  style: L.StyleFunction | L.PathOptions,
+  interactive: boolean,
+  onEachFeature?: L.GeoJSONOptions["onEachFeature"],
+): L.GeoJSON | null {
+  const existing = registry[id]
+  if (!data?.features.length) {
+    if (existing && map.hasLayer(existing)) map.removeLayer(existing)
+    return existing || null
+  }
+
+  if (existing) {
+    existing.clearLayers()
+    existing.options.style = style
+    existing.options.interactive = interactive
+    existing.options.bubblingMouseEvents = false
+    existing.options.onEachFeature = onEachFeature
+    existing.addData(data as never)
+    existing.setStyle(style)
+    if (!map.hasLayer(existing)) existing.addTo(map)
+    existing.eachLayer((layer) => {
+      const path = layer as L.Path
+      path.options.interactive = interactive
+      path.options.bubblingMouseEvents = false
+      const element = path.getElement()
+      if (element) element.style.pointerEvents = interactive ? "auto" : "none"
+    })
+    return existing
+  }
+
+  const layer = L.geoJSON(data as never, {
+    pane,
+    style,
+    interactive,
+    bubblingMouseEvents: false,
+    onEachFeature,
+  })
+  registry[id] = layer
+  layer.addTo(map)
+  return layer
+}
+
 // ── Color and Scoring Helpers ────────────────────────────────────────
 export function getMarkerColor(type: "fpo" | "apu"): string {
   return type === "fpo" ? "#16a34a" : "#ea580c"
@@ -79,7 +178,6 @@ function buildPopupHtml(m: MarkerItem): string {
   const isProc = m.hasProcessingFacility === "Yes" || m.hasProcessingFacility === true
   const isPilot = m.willingForContractFarming === "Yes" || m.willingForContractFarming === true
 
-  const pin = m.pincode || extractPincode(m.fpoAddress || m.address || (m as any).registeredAddress)
   const fullAddress =
     m.fpoAddress ||
     m.address ||
@@ -101,14 +199,9 @@ function buildPopupHtml(m: MarkerItem): string {
     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:6px 8px;margin-bottom:8px;">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:2px;">
         <span style="font-size:9px;font-weight:800;color:#64748b;text-transform:uppercase;letter-spacing:.3px;">📍 Address & Location</span>
-        ${pin ? `<span style="padding:1px 5px;background:#f1f5f9;color:#0f172a;border:1px solid #cbd5e1;border-radius:4px;font-family:ui-monospace,SFMono-Regular,monospace;font-size:9.5px;font-weight:800;">PIN: ${pin}</span>` : ""}
       </div>
       <div style="font-size:10.5px;color:#1e293b;line-height:1.35;word-break:break-word;font-weight:500;">
-        ${fullAddress}
-      </div>
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-top:4px;padding-top:4px;border-top:1px dashed #e2e8f0;font-size:9.5px;color:#64748b;font-family:ui-monospace,SFMono-Regular,monospace;">
-        <span>🌐 GPS Coords:</span>
-        <strong style="color:#0f172a;font-weight:700;">${(m.y || (m as any).latitude || 21.25).toFixed(4)}°N, ${(m.x || (m as any).longitude || 81.63).toFixed(4)}°E</strong>
+        ${formatOrganizationLocation(m)}${fullAddress ? `<div style="font-size:9.5px;color:#64748b;margin-top:3px;">Address: ${fullAddress}</div>` : ""}
       </div>
     </div>
 
@@ -198,7 +291,6 @@ function buildMarkerIcon(
 
 // ── Component Props ──────────────────────────────────────────────────
 interface LeafletMapProps {
-  visibleMarkers: MarkerItem[]
   allMarkers: MarkerItem[]
   selectedId: number | null
   partnerId: number | null
@@ -206,16 +298,17 @@ interface LeafletMapProps {
   districtClicksDisabled?: boolean
   roadRoute: RoadRoute | null
   highlightDistrict: string
-  districtViewMode?: "district" | "state"
   highlightState?: string
   osmScope?: "cg" | "india"
   layers?: Array<{ name: string; active: boolean; available?: boolean }>
   onSelect: (id: number) => void
   onSelectDistrict?: (districtName: string) => void
+  onBoundaryLevelChange?: (level: "state" | "blocks" | "tehsils") => void
+  onSelectBlock?: (blockName: string, districtName: string) => void
+  onSelectTehsil?: (tehsilName: string) => void
 }
 
 export default function LeafletMap({
-  visibleMarkers,
   allMarkers,
   selectedId,
   partnerId,
@@ -223,12 +316,14 @@ export default function LeafletMap({
   districtClicksDisabled = false,
   roadRoute,
   highlightDistrict,
-  districtViewMode = "district",
   highlightState,
   osmScope = "cg",
   layers,
   onSelect,
   onSelectDistrict,
+  onBoundaryLevelChange,
+  onSelectBlock,
+  onSelectTehsil,
 }: LeafletMapProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
@@ -236,12 +331,36 @@ export default function LeafletMap({
   const markerLayerRef = useRef<L.LayerGroup | null>(null)
   const routeLayerRef = useRef<L.LayerGroup | null>(null)
   const districtsLayerRef = useRef<L.GeoJSON | null>(null)
-  const stateBorderLayerRef = useRef<L.GeoJSON | null>(null)
+  const stateBoundaryLayerRef = useRef<L.GeoJSON | null>(null)
+  const addedBoundaryLayersRef = useRef<Record<string, L.GeoJSON | null>>({})
+  const boundaryBundleRef = useRef<BoundaryBundle | null>(null)
+  const selectedBlockOutlineRef = useRef<L.GeoJSON | null>(null)
+  const [boundaryRevision, setBoundaryRevision] = useState(0)
+  const [gisStatus, setGisStatus] = useState<"idle" | "loading" | "ready" | "error">("idle")
+  const [gisMessage, setGisMessage] = useState("")
+  const [boundaryLevel, setBoundaryLevel] = useState<"state" | "blocks" | "tehsils">("state")
+  const [selectedDistrictFeature, setSelectedDistrictFeature] = useState<AdminFeature | null>(null)
+  const [selectedBlockFeature, setSelectedBlockFeature] = useState<AdminFeature | null>(null)
+  const [selectedTehsilFeature, setSelectedTehsilFeature] = useState<AdminFeature | null>(null)
+  const boundaryLevelRef = useRef(boundaryLevel)
+  boundaryLevelRef.current = boundaryLevel
+  const selectedDistrictRef = useRef(selectedDistrictFeature)
+  selectedDistrictRef.current = selectedDistrictFeature
+  const selectedBlockRef = useRef(selectedBlockFeature)
+  selectedBlockRef.current = selectedBlockFeature
+  const selectedTehsilRef = useRef(selectedTehsilFeature)
+  selectedTehsilRef.current = selectedTehsilFeature
 
   const highlightDistrictRef = useRef(highlightDistrict)
   highlightDistrictRef.current = highlightDistrict
   const onSelectDistrictRef = useRef(onSelectDistrict)
   onSelectDistrictRef.current = onSelectDistrict
+  const onBoundaryLevelChangeRef = useRef(onBoundaryLevelChange)
+  onBoundaryLevelChangeRef.current = onBoundaryLevelChange
+  const onSelectBlockRef = useRef(onSelectBlock)
+  onSelectBlockRef.current = onSelectBlock
+  const onSelectTehsilRef = useRef(onSelectTehsil)
+  onSelectTehsilRef.current = onSelectTehsil
   const onSelectRef = useRef(onSelect)
   onSelectRef.current = onSelect
   const selectedIdRef = useRef(selectedId)
@@ -268,16 +387,22 @@ export default function LeafletMap({
 
     markerLayer.clearLayers()
 
+    // Always render the full marker registry. UI filters only affect the directory;
+    // geographic selections control boundaries and map framing, never marker visibility.
     // 1. Resolve coordinates: Primary = Latitude/Longitude, Fallback = PIN Code
-    const resolvedList = visibleMarkers.map((m) => {
-      const pin = m.pincode || extractPincode(m.fpoAddress || m.address || (m as any).registeredAddress)
+    const resolvedList = allMarkers.map((m) => {
       const fullAddr = m.fpoAddress || m.address || (m as any).registeredAddress
+      const pin = m.pincode || extractPincode(fullAddr)
       const coords = resolveMarkerCoordinates({
         x: m.x,
         y: m.y,
         pincode: pin || undefined,
         address: fullAddr,
         fpoAddress: m.fpoAddress,
+        village: m.village,
+        locality: m.locality,
+        block: m.block,
+        city: m.city,
         district: m.district,
         state: m.state,
       })
@@ -329,8 +454,7 @@ export default function LeafletMap({
       // Compact hover tooltip (Clean Google Maps style)
       const isFpo = m.type === "fpo"
       const markerColor = getMarkerColor(m.type)
-      const pin = m.pincode || extractPincode(m.fpoAddress || m.address)
-      const locationText = [m.block, m.district].filter(Boolean).join(", ")
+      const locationText = formatOrganizationLocation(m)
 
       marker.bindTooltip(
         `<div style="font-family:Inter,sans-serif;font-size:11px;line-height:1.4;max-width:230px;">
@@ -341,7 +465,6 @@ export default function LeafletMap({
           <div style="color:#64748b;font-size:10px;margin-top:2px;">
             ${isFpo ? "🌾 FPO (Farmer Collective)" : "🏭 APU (Processing Unit)"}${locationText ? ` · ${locationText}` : ""}
           </div>
-          ${pin ? `<div style="color:#0f172a;font-size:9.5px;font-family:ui-monospace,monospace;font-weight:700;margin-top:2px;">📮 PIN: ${pin}</div>` : ""}
         </div>`,
         {
           direction: "top",
@@ -358,7 +481,9 @@ export default function LeafletMap({
       marker.addTo(markerLayer)
 
     })
-  }, [visibleMarkers, selectedId, partnerId])
+  }, [allMarkers, selectedId, partnerId])
+  const renderMapEntitiesRef = useRef(renderMapEntities)
+  renderMapEntitiesRef.current = renderMapEntities
 
   // ── 1. Initialize Map Instance ─────────────────────────────────────
   useEffect(() => {
@@ -381,19 +506,19 @@ export default function LeafletMap({
       attributionControl: false,
     })
 
-    // ── Dedicated Leaflet Panes with Strict Z-Index Ordering ───────────
-    // Layer Order:
-    // 1. Basemap (tilePane zIndex 200)
-    // 2. District Boundaries (districtsPane zIndex 350)
-    // 3. State Boundary Dark Highlight Line (stateBorderPane zIndex 400)
-    // 4. Freight Transit Routes (routesPane zIndex 450)
-    // 5. FPO and APU Markers (markersPane zIndex 600)
+    // Layer order: tiles → state outline → districts → blocks → tehsils → routes → markers
+    map.createPane("stateBoundaryPane")
+    map.getPane("stateBoundaryPane")!.style.zIndex = "330"
+    map.getPane("stateBoundaryPane")!.style.pointerEvents = "none"
+
     map.createPane("districtsPane")
     map.getPane("districtsPane")!.style.zIndex = "350"
 
+    map.createPane("cgBlockBoundariesPane")
+    map.getPane("cgBlockBoundariesPane")!.style.zIndex = "360"
+    map.createPane("cgTehsilBoundariesPane")
+    map.getPane("cgTehsilBoundariesPane")!.style.zIndex = "370"
 
-    map.createPane("stateBorderPane")
-    map.getPane("stateBorderPane")!.style.zIndex = "400"
 
     map.createPane("routesPane")
     map.getPane("routesPane")!.style.zIndex = "450"
@@ -421,80 +546,26 @@ export default function LeafletMap({
     // Zoom controls bottom-right
     L.control.zoom({ position: "bottomright" }).addTo(map)
 
-    // Clicking map background resets district selection
+    // Click the map background to move one step up the boundary hierarchy.
     map.on("click", () => {
-      if (!districtClicksDisabledRef.current) onSelectDistrictRef.current?.("all")
+      if (districtClicksDisabledRef.current) return
+      if (boundaryLevelRef.current === "tehsils") {
+        setSelectedBlockFeature(null)
+        setSelectedTehsilFeature(null)
+        setBoundaryLevel("blocks")
+        onBoundaryLevelChangeRef.current?.("blocks")
+      } else if (boundaryLevelRef.current === "blocks") {
+        setSelectedDistrictFeature(null)
+        setSelectedBlockFeature(null)
+        setSelectedTehsilFeature(null)
+        setBoundaryLevel("state")
+        onBoundaryLevelChangeRef.current?.("state")
+      } else {
+        onSelectDistrictRef.current?.("all")
+      }
     })
 
     // ── A. District Boundaries (Dark Slate Highlighted) ────────────────
-    const districtsLayer = L.geoJSON(CHHATTISGARH_DISTRICTS_GEOJSON as never, {
-      pane: "districtsPane",
-      style: {
-        color: "#334155",      // Dark slate highlighted district border
-        weight: 1.2,           // Crisp clean boundary
-        opacity: 0.75,
-        fillColor: "#ffffff",
-        fillOpacity: 0.0,      // Transparent background
-      },
-      onEachFeature: (feature, layer) => {
-        const name = feature?.properties?.district
-        if (name) {
-          layer.on({
-            click: (e) => {
-              L.DomEvent.stopPropagation(e)
-              if (districtClicksDisabledRef.current) return
-              onSelectDistrictRef.current?.(name)
-            },
-            mouseover: () => {
-              const pathLayer = layer as L.Path
-              const currentHighlight = highlightDistrictRef.current
-              const isSelected = currentHighlight && matchDistrictName(currentHighlight, name)
-              if (!isSelected) {
-                pathLayer.setStyle({
-                  color: "#0f172a",
-                  weight: 1.8,
-                  opacity: 0.95,
-                  fillColor: "#e2e8f0",
-                  fillOpacity: 0.25,
-                })
-              }
-            },
-            mouseout: () => {
-              const pathLayer = layer as L.Path
-              const currentHighlight = highlightDistrictRef.current
-              const isSelected = currentHighlight && matchDistrictName(currentHighlight, name)
-              if (!isSelected) {
-                pathLayer.setStyle({
-                  color: currentHighlight ? "#94a3b8" : "#334155",
-                  weight: currentHighlight ? 0.9 : 1.2,
-                  opacity: currentHighlight ? 0.4 : 0.75,
-                  fillColor: "#ffffff",
-                  fillOpacity: 0.0,
-                })
-              }
-            },
-          })
-        }
-      },
-    }).addTo(map)
-    districtsLayerRef.current = districtsLayer
-
-    // ── B. Chhattisgarh State Outer Boundary (Dark Highlight Color) ────
-    // Highlighted with prominent dark color (#0f172a, 2.6px stroke, dashed)
-    const stateBorderLayer = L.geoJSON(CG_STATE_OUTER_BORDER_GEOJSON as never, {
-      pane: "stateBorderPane",
-      style: {
-        color: "#0f172a",      // Prominent dark highlight color
-        weight: 2.6,           // Bold, well-defined state border
-        opacity: 0.95,
-        dashArray: "6 3",      // Crisp administrative dash pattern
-        lineCap: "round",
-        lineJoin: "round",
-        fill: false,
-      },
-      interactive: false,
-    }).addTo(map)
-    stateBorderLayerRef.current = stateBorderLayer
 
     // Dynamic Camera Framing: Guarantee Chhattisgarh is 100% COMPLETELY VISIBLE & Occupies Maximal Screen Area (≥60%)
     const updateCgCameraLock = (animate = false) => {
@@ -510,11 +581,7 @@ export default function LeafletMap({
         return
       }
 
-      if (!districtsLayerRef.current) return
-      const dBounds = districtsLayerRef.current.getBounds()
-      if (stateBorderLayerRef.current) {
-        dBounds.extend(stateBorderLayerRef.current.getBounds())
-      }
+      const dBounds = districtsLayerRef.current?.getBounds() || L.latLngBounds([[17.5, 79.5], [24.2, 84.5]])
       const { center: cgCenter, zoom: cgFitZoom } = getChhattisgarhFraming(currentMap, dBounds, 20)
 
       // Lock zooming out at the state framing that keeps Chhattisgarh at ~40%.
@@ -551,12 +618,12 @@ export default function LeafletMap({
       resizeObserver.observe(containerRef.current)
     }
 
-    map.on("zoomend", renderMapEntities)
+    map.on("zoomend", () => renderMapEntitiesRef.current())
 
     const closeTransientTooltips = () => {
       markerLayerRef.current?.eachLayer((layer) => layer.closeTooltip())
       districtsLayerRef.current?.eachLayer((layer) => layer.closeTooltip())
-      stateBorderLayerRef.current?.eachLayer((layer) => layer.closeTooltip())
+      Object.values(addedBoundaryLayersRef.current).forEach((boundary) => boundary?.eachLayer((layer) => layer.closeTooltip()))
     }
 
     const closeCompetingTooltips = (event: L.TooltipEvent) => {
@@ -567,7 +634,7 @@ export default function LeafletMap({
 
       markerLayerRef.current?.eachLayer(closeOther)
       districtsLayerRef.current?.eachLayer(closeOther)
-      stateBorderLayerRef.current?.eachLayer(closeOther)
+      Object.values(addedBoundaryLayersRef.current).forEach((boundary) => boundary?.eachLayer(closeOther))
     }
 
     map.on("tooltipopen", closeCompetingTooltips)
@@ -585,9 +652,11 @@ export default function LeafletMap({
       markerLayerRef.current = null
       routeLayerRef.current = null
       districtsLayerRef.current = null
-      stateBorderLayerRef.current = null
+      stateBoundaryLayerRef.current = null
+      addedBoundaryLayersRef.current = {}
+      selectedBlockOutlineRef.current = null
     }
-  }, [renderMapEntities])
+  }, [osmScope])
 
   // ── 2. Re-render Markers when visible set or selection changes ─────
   useEffect(() => {
@@ -598,12 +667,9 @@ export default function LeafletMap({
   useEffect(() => {
     if (!mapRef.current) return
     if (selectedId === null) {
-      if (!highlightDistrictRef.current && districtsLayerRef.current) {
+      if (boundaryLevel === "state" && !highlightDistrictRef.current && districtsLayerRef.current) {
         mapRef.current.invalidateSize()
         const dBounds = districtsLayerRef.current.getBounds()
-        if (stateBorderLayerRef.current) {
-          dBounds.extend(stateBorderLayerRef.current.getBounds())
-        }
         const { center, zoom } = getChhattisgarhFraming(mapRef.current, dBounds, 20)
         mapRef.current.setMinZoom(zoom)
         mapRef.current.setView(center, zoom, {
@@ -618,7 +684,7 @@ export default function LeafletMap({
       const coords = resolveMarkerCoordinates(m)
       mapRef.current.panTo([coords.lat, coords.lng], { animate: true, duration: 0.4 })
     }
-  }, [selectedId, allMarkers])
+  }, [selectedId, allMarkers, boundaryLevel])
 
   // ── 4. Draw Connecting Freight Corridor Line ──────────────────────
   useEffect(() => {
@@ -679,120 +745,6 @@ export default function LeafletMap({
   // ── 5. State & District Selection + Dynamic Zooming ───────────────
   useEffect(() => {
     const map = mapRef.current
-    const dLayer = districtsLayerRef.current
-    if (!map || !dLayer) return
-
-    if (!highlightDistrict || highlightDistrict === "all") {
-      // Restore all districts to dark slate highlight
-      dLayer.setStyle({
-        color: "#334155",
-        weight: 1.2,
-        opacity: 0.75,
-        fillColor: "#ffffff",
-        fillOpacity: 0.0,
-      })
-
-      if (highlightState && highlightState !== "all" && highlightState !== "Chhattisgarh") {
-        const stateMarkers = allMarkers.filter(
-          (m) => m.state.toLowerCase() === highlightState.toLowerCase(),
-        )
-        if (stateMarkers.length > 0) {
-          const coordsList = stateMarkers.map((m) => {
-            const c = resolveMarkerCoordinates(m)
-            return [c.lat, c.lng] as [number, number]
-          })
-          map.fitBounds(L.latLngBounds(coordsList), {
-            padding: [60, 60],
-            maxZoom: 9,
-            animate: true,
-          })
-          return
-        }
-      }
-
-      if (osmScope !== "india") {
-        map.invalidateSize()
-        const dBounds = dLayer.getBounds()
-        if (stateBorderLayerRef.current) {
-          dBounds.extend(stateBorderLayerRef.current.getBounds())
-        }
-        const { center, zoom } = getChhattisgarhFraming(map, dBounds, 20)
-        map.setMinZoom(zoom)
-        map.setView(center, zoom, {
-          animate: true,
-          duration: 0.5,
-        })
-      }
-      return
-    }
-
-    let matchedLayer: L.Path | null = null
-
-    // Highlight selected district polygon with dark color highlight
-    dLayer.eachLayer((l) => {
-      const pathLayer = l as L.Path & { feature?: { properties?: { district?: string } } }
-      const districtName = pathLayer.feature?.properties?.district
-      if (districtName && matchDistrictName(highlightDistrict, districtName)) {
-        pathLayer.setStyle({
-          color: "#0f172a",      // Bold dark highlight
-          weight: 2.4,
-          opacity: 1.0,
-          fillColor: "#0f172a",  // Dark highlight tint
-          fillOpacity: 0.12,
-        })
-        matchedLayer = pathLayer
-        pathLayer.bringToFront()
-      } else {
-        pathLayer.setStyle({
-          color: "#94a3b8",
-          weight: 0.9,
-          opacity: 0.45,
-          fillColor: "#ffffff",
-          fillOpacity: 0.0,
-        })
-      }
-    })
-
-    if (districtViewMode === "state") {
-      // The district filter remains active for marker visibility, but restore
-      // every boundary to the normal visible style at the state-wide zoom.
-      dLayer.setStyle({
-        color: "#334155",
-        weight: 1.25,
-        opacity: 0.85,
-        fillColor: "#ffffff",
-        fillOpacity: 0,
-      })
-      map.invalidateSize()
-      const stateBounds = dLayer.getBounds()
-      if (stateBorderLayerRef.current) {
-        stateBounds.extend(stateBorderLayerRef.current.getBounds())
-      }
-      const { center, zoom } = getChhattisgarhFraming(map, stateBounds, 20)
-      map.setView(center, zoom, { animate: true, duration: 0.5 })
-      return
-    }
-
-    if (matchedLayer && "getBounds" in matchedLayer) {
-      map.fitBounds((matchedLayer as L.Polygon).getBounds(), {
-        padding: [40, 40],
-        maxZoom: 10,
-        animate: true,
-      })
-    } else {
-      const borderMarker = allMarkers.find(
-        (m) => m.district.toLowerCase() === highlightDistrict.toLowerCase(),
-      )
-      if (borderMarker) {
-        const coords = resolveMarkerCoordinates(borderMarker)
-        map.flyTo([coords.lat, coords.lng], 9, { animate: true, duration: 0.8 })
-      }
-    }
-  }, [highlightDistrict, highlightState, allMarkers, osmScope, districtViewMode])
-
-  // ── 6. All India View vs Chhattisgarh Focus Scope ─────────────────
-  useEffect(() => {
-    const map = mapRef.current
     if (!map) return
 
     if (osmScope === "india") {
@@ -805,9 +757,6 @@ export default function LeafletMap({
       if (dLayer) {
         map.invalidateSize()
         const dBounds = dLayer.getBounds()
-        if (stateBorderLayerRef.current) {
-          dBounds.extend(stateBorderLayerRef.current.getBounds())
-        }
         const { center, zoom } = getChhattisgarhFraming(map, dBounds, 20)
         map.setMinZoom(zoom)
         map.setMaxBounds(L.latLngBounds([[15.0, 76.0], [27.0, 89.0]]))
@@ -818,6 +767,22 @@ export default function LeafletMap({
       }
     }
   }, [osmScope])
+
+  useEffect(() => {
+    const map = mapRef.current
+    const districtLayer = districtsLayerRef.current
+    if (!map || !districtLayer || !highlightDistrict || boundaryLevel !== "state") return
+    let selectedBounds: L.LatLngBounds | null = null
+    districtLayer.eachLayer((layer) => {
+      const feature = (layer as L.Layer & { feature?: GeoJSON.Feature }).feature
+      const selected = matchDistrictName(highlightDistrict, featureName(feature))
+      ;(layer as L.Path).setStyle(BOUNDARY_STYLES.district(selected, !selected))
+      if (selected) selectedBounds = (layer as L.Polygon).getBounds()
+    })
+    if (selectedBounds?.isValid()) {
+      map.fitBounds(selectedBounds, { padding: [38, 38], maxZoom: 9.8, animate: true, duration: 0.65 })
+    }
+  }, [highlightDistrict, boundaryLevel, boundaryRevision])
 
   // ── 7. Dynamic GIS Infrastructure Layer Toggling ──────────────────
   useEffect(() => {
@@ -835,24 +800,6 @@ export default function LeafletMap({
       }
     }
 
-    // 2. State & District Boundaries
-    const boundaries = layers.find((l) => l.name.includes("Boundaries"))
-    const boundariesActive = (boundaries?.available ?? true) ? (boundaries?.active ?? true) : false
-    if (districtsLayerRef.current) {
-      if (boundariesActive && !map.hasLayer(districtsLayerRef.current)) {
-        districtsLayerRef.current.addTo(map)
-      } else if (!boundariesActive && map.hasLayer(districtsLayerRef.current)) {
-        map.removeLayer(districtsLayerRef.current)
-      }
-    }
-    if (stateBorderLayerRef.current) {
-      if (boundariesActive && !map.hasLayer(stateBorderLayerRef.current)) {
-        stateBorderLayerRef.current.addTo(map)
-      } else if (!boundariesActive && map.hasLayer(stateBorderLayerRef.current)) {
-        map.removeLayer(stateBorderLayerRef.current)
-      }
-    }
-
     // 3. Connecting Road Freight Corridors
     const corridors = layers.find((l) => l.name.includes("Corridors"))
     const corridorsActive = (corridors?.available ?? true) ? (corridors?.active ?? true) : false
@@ -865,9 +812,203 @@ export default function LeafletMap({
     }
   }, [layers])
 
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    let cancelled = false
+    setGisStatus((current) => (current === "ready" ? current : "loading"))
+    setGisMessage("Loading administrative boundaries…")
+
+    loadAdminBoundaries()
+      .then((bundle) => {
+        if (cancelled || mapRef.current !== map) return
+        boundaryBundleRef.current = bundle
+        if (!bundle.districts.features.length) {
+          setGisStatus("error")
+          setGisMessage(bundle.warnings[0] || "District boundary data is missing or invalid.")
+          return
+        }
+        setGisStatus("ready")
+        setGisMessage(bundle.warnings[0] || "")
+        setBoundaryRevision((revision) => revision + 1)
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return
+        console.error("Failed to load administrative GIS data:", error)
+        setGisStatus("error")
+        setGisMessage("Administrative GIS data could not be loaded.")
+      })
+
+    return () => { cancelled = true }
+  }, [osmScope])
+
+  useEffect(() => {
+    const map = mapRef.current
+    const bundle = boundaryBundleRef.current
+    if (!map || !bundle) return
+
+    const layerOn = (name: string, fallback = true) => {
+      const item = layers?.find((layer) => layer.name === name)
+      if (!item) return fallback
+      return Boolean((item.available ?? true) && item.active)
+    }
+
+    const showDistricts = layerOn("CG District Boundary", true)
+    const showBlocks = boundaryLevel !== "state" && layerOn("CG Block Boundary", true)
+    const showTehsils = boundaryLevel !== "state" && layerOn("CG Tehsil Boundary", true)
+    const selectedDistrictCode = selectedDistrictFeature?.properties.district_code || ""
+    const selectedBlockCode = selectedBlockFeature?.properties.block_code || ""
+    const selectedDistrictId = selectedDistrictFeature?.properties.admin_id || ""
+    const selectedBlockId = selectedBlockFeature?.properties.admin_id || ""
+    const selectedTehsilId = selectedTehsilFeature?.properties.admin_id || ""
+
+    const bindFeature = (layer: L.Layer, feature: AdminFeature, onClick: (event: L.LeafletMouseEvent) => void) => {
+      const name = feature.properties.name
+      if (name) {
+        layer.bindTooltip(name, { sticky: true, direction: "auto", className: "district-map-tooltip" })
+      }
+      layer.on("click", (event: L.LeafletMouseEvent) => {
+        L.DomEvent.stopPropagation(event)
+        L.DomEvent.preventDefault(event)
+        if (districtClicksDisabledRef.current) return
+        onClick(event)
+      })
+    }
+
+    stateBoundaryLayerRef.current = upsertBoundaryLayer(
+      map,
+      addedBoundaryLayersRef.current,
+      "cg-state-boundary",
+      "stateBoundaryPane",
+      bundle.state,
+      BOUNDARY_STYLES.state,
+      false,
+    )
+
+    const districtData = showDistricts ? bundle.districts : null
+    districtsLayerRef.current = upsertBoundaryLayer(
+      map,
+      addedBoundaryLayersRef.current,
+      "cg-district-boundary",
+      "districtsPane",
+      districtData,
+      (feature) => {
+        const id = adminProps(feature).admin_id || ""
+        const selected = Boolean(
+          (selectedDistrictId && id === selectedDistrictId)
+          || (boundaryLevel === "state" && highlightDistrictRef.current && matchDistrictName(highlightDistrictRef.current, featureName(feature))),
+        )
+        const dimmed = boundaryLevel !== "state" && !selected
+        return BOUNDARY_STYLES.district(selected, dimmed)
+      },
+      boundaryLevel === "state",
+      (feature, layer) => {
+        const adminFeature = feature as unknown as AdminFeature
+        bindFeature(layer, adminFeature, () => {
+          if (boundaryLevelRef.current !== "state") return
+          setSelectedDistrictFeature(adminFeature)
+          setSelectedBlockFeature(null)
+          setSelectedTehsilFeature(null)
+          setBoundaryLevel("blocks")
+          onBoundaryLevelChangeRef.current?.("blocks")
+          onSelectDistrictRef.current?.(adminFeature.properties.name)
+        })
+      },
+    )
+
+    const blockData = showBlocks && selectedDistrictCode
+      ? (
+        boundaryLevel === "tehsils" && selectedBlockFeature
+          ? { type: "FeatureCollection", features: [selectedBlockFeature] }
+          : filterByDistrict(bundle.blocks, selectedDistrictCode)
+      )
+      : null
+    upsertBoundaryLayer(
+      map,
+      addedBoundaryLayersRef.current,
+      "cg-block-boundary",
+      "cgBlockBoundariesPane",
+      blockData,
+      (feature) => BOUNDARY_STYLES.block(adminProps(feature).admin_id === selectedBlockId),
+      boundaryLevel === "blocks",
+      (feature, layer) => {
+        const adminFeature = feature as unknown as AdminFeature
+        bindFeature(layer, adminFeature, () => {
+          if (boundaryLevelRef.current !== "blocks") return
+          setSelectedBlockFeature(adminFeature)
+          setSelectedTehsilFeature(null)
+          setBoundaryLevel("tehsils")
+          onSelectBlockRef.current?.(adminFeature.properties.name, selectedDistrictRef.current?.properties.name || "")
+          onBoundaryLevelChangeRef.current?.("tehsils")
+        })
+      },
+    )
+
+    let tehsilData: AdminCollection | null = null
+    if (showTehsils && selectedDistrictCode) {
+      tehsilData = boundaryLevel === "tehsils" && selectedBlockCode
+        ? filterByBlock(bundle.tehsils, selectedDistrictCode, selectedBlockCode)
+        : filterByDistrict(bundle.tehsils, selectedDistrictCode)
+      if (boundaryLevel === "tehsils" && selectedBlockCode && !tehsilData.features.length) {
+        tehsilData = filterByDistrict(bundle.tehsils, selectedDistrictCode)
+      }
+    }
+    upsertBoundaryLayer(
+      map,
+      addedBoundaryLayersRef.current,
+      "cg-tehsil-boundary",
+      "cgTehsilBoundariesPane",
+      tehsilData,
+      (feature) => BOUNDARY_STYLES.tehsil(adminProps(feature).admin_id === selectedTehsilId),
+      boundaryLevel === "tehsils",
+      (feature, layer) => {
+        const adminFeature = feature as unknown as AdminFeature
+        bindFeature(layer, adminFeature, () => {
+          if (boundaryLevelRef.current !== "tehsils") return
+          setSelectedTehsilFeature(adminFeature)
+          onSelectTehsilRef.current?.(adminFeature.properties.name)
+        })
+      },
+    )
+
+    if (selectedBlockOutlineRef.current && map.hasLayer(selectedBlockOutlineRef.current)) {
+      map.removeLayer(selectedBlockOutlineRef.current)
+      selectedBlockOutlineRef.current = null
+    }
+  }, [layers, boundaryLevel, selectedDistrictFeature, selectedBlockFeature, selectedTehsilFeature, boundaryRevision])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || osmScope === "india" || selectedIdRef.current) return
+    let bounds: L.LatLngBounds | null = null
+    let maxZoom = 7.4
+    if (boundaryLevel === "state") {
+      bounds = districtsLayerRef.current?.getBounds() || stateBoundaryLayerRef.current?.getBounds() || null
+      if (bounds?.isValid() && !highlightDistrictRef.current) {
+        const framing = getChhattisgarhFraming(map, bounds, 20)
+        map.setMinZoom(framing.zoom)
+        map.setView(framing.center, framing.zoom, { animate: true, duration: 0.55 })
+        return
+      }
+    } else if (boundaryLevel === "blocks") {
+      bounds = selectedDistrictFeature
+        ? L.geoJSON(selectedDistrictFeature as never).getBounds()
+        : addedBoundaryLayersRef.current["cg-block-boundary"]?.getBounds() || null
+      maxZoom = 9.8
+    } else if (selectedTehsilFeature) {
+      bounds = L.geoJSON(selectedTehsilFeature as never).getBounds()
+      maxZoom = 12.5
+    } else if (selectedBlockFeature) {
+      bounds = L.geoJSON(selectedBlockFeature as never).getBounds()
+      maxZoom = 11.2
+    }
+    if (bounds?.isValid()) {
+      map.fitBounds(bounds, { padding: [40, 40], maxZoom, animate: true, duration: 0.65 })
+    }
+  }, [boundaryLevel, selectedDistrictFeature, selectedBlockFeature, selectedTehsilFeature, boundaryRevision, osmScope])
+
   return (
     <div
-      ref={containerRef}
       style={{
         position: "absolute",
         inset: 0,
@@ -876,6 +1017,21 @@ export default function LeafletMap({
         zIndex: 1,
         backgroundColor: "#f8fafc",
       }}
-    />
+    >
+      <div
+        ref={containerRef}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+        }}
+      />
+      {(gisStatus === "loading" || gisStatus === "error") && (
+        <div className={`cg-gis-status ${gisStatus === "error" ? "cg-gis-status--error" : ""}`} role="status">
+          {gisMessage || (gisStatus === "loading" ? "Loading administrative boundaries…" : "Administrative GIS data is unavailable.")}
+        </div>
+      )}
+    </div>
   )
 }

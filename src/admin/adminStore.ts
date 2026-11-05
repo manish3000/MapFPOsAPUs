@@ -71,67 +71,27 @@ export function backupFPOsToLocalStorage(): boolean {
 }
 
 export function migrateFPOs(rawList: any[]): FPORecord[] {
-  // Safe backup before any migration modifications
-  backupFPOsToLocalStorage()
-
-  return rawList.map((f, i) => {
-    const isSampleRecord =
-      f.isSample !== undefined
-        ? Boolean(f.isSample)
-        : f.recordSource === "sample" || (typeof f.id === "string" && f.id.startsWith("fpo-"))
-
-    const blocks = getBlocksForDistrict(f.district)
-    const assignedBlock = f.block || (blocks.length > 0 ? blocks[i % blocks.length] : f.district || "Main Block")
-    const village = f.village || `Gram ${assignedBlock}`
-    const agency = f.promotingAgency || (i % 3 === 0 ? "NABARD" : i % 3 === 1 ? "SFAC" : "NCDC")
-    const women = f.womenMembers
+  return rawList.map((raw) => {
+    const isSample = raw.isSample ?? raw.recordSource === "sample"
+    const majorCrops = Array.isArray(raw.majorCrops)
+      ? raw.majorCrops
+      : typeof raw.majorCrops === "string"
+        ? raw.majorCrops.split(/[;,/|]/).map((crop: string) => crop.trim()).filter(Boolean)
+        : []
 
     return {
-      ...f,
-      sNo: f.sNo ?? i + 1,
-      district: f.district || "Raipur",
-      block: assignedBlock,
-      village: village,
-      fpoName: f.fpoName || `FPO ${i + 1}`,
-      legalForm: f.legalForm || "Farmer Producer Company",
-      registrationNumber: f.registrationNumber || `CG/FPO/${String(i + 1).padStart(4, "0")}`,
-      registrationDate: f.registrationDate || f.dateOfIncorporation || "2021-04-15",
-      fpoAddress: f.fpoAddress || `${village}, Block ${assignedBlock}, ${f.district || ""}`,
-      promotingAgency: agency,
-      otherPromotingAgency: f.otherPromotingAgency,
-      fundName: f.fundName || "Central Sector Scheme (CSS 10,000 FPOs)",
-      resourceInstitution: f.resourceInstitution || "CG Agriculture Dept / NABARD",
-      cbboName: f.cbboName || "Madhya Bharat Consortium / State Resource Agency",
-      cbboContact: f.cbboContact || "+91-94252-00000",
-      emailId:
-        f.emailId ||
-        f.emailAddress ||
-        `${(f.fpoName || "fpo").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 16)}@cgfpo.org`,
-      ceoName: f.ceoName || f.officer || "Rameshwar Mandavi",
-      ceoContact: f.ceoContact || f.ceoPhone || f.phone || "+91-98261-00000",
-      alternativeContact: f.alternativeContact || "+91-94060-00000",
-      members: f.members,
-      womenMembers: women,
-      licenses: f.licenses || "Seed, Fertilizer & FSSAI Food License",
-      cropName: f.cropName || (f.majorCrops ? f.majorCrops.join("; ") : "Paddy; Pulses"),
-      availableQuantityForSale: f.availableQuantityForSale,
-      brandName: f.brandName || "Chhattisgarh Kisan Brand",
-      workingProductName: f.workingProductName || "Graded Grains, Cold-pressed Oils, Packaged Pulses",
-      produceQuantity: f.produceQuantity,
-      latitude: f.latitude || 21.25,
-      longitude: f.longitude || 81.63,
-      hasProcessingFacility: f.hasProcessingFacility ?? (i % 2 === 0 ? "Yes" : "No"),
-      willingForContractFarming: f.willingForContractFarming ?? (i % 3 !== 0 ? "Yes" : "No"),
-      mainMarkets: f.mainMarkets || "District Krishi Mandi, e-NAM, Local APMC",
-      turnoverFY1: f.turnoverFY1,
-      turnoverFY2: f.turnoverFY2,
-      turnoverFY3: f.turnoverFY3,
-      netProfitLossFY3: f.netProfitLossFY3,
-      turnoverGrowthPercent: f.turnoverGrowthPercent,
-      remarks: f.remarks || (isSampleRecord ? "Sample/Demo Data for system verification & testing" : "Official Verified Record"),
-      isSample: isSampleRecord,
-      recordSource: f.recordSource || (isSampleRecord ? "sample" : "official"),
-    }
+      ...raw,
+      id: String(raw.id ?? ""),
+      district: raw.district ?? "",
+      block: raw.block ?? "",
+      village: raw.village ?? "",
+      fpoName: raw.fpoName ?? "",
+      stateName: raw.stateName ?? "",
+      contactDetails: raw.contactDetails ?? "",
+      majorCrops,
+      isSample,
+      recordSource: raw.recordSource || (isSample ? "sample" : "manual"),
+    } as FPORecord
   })
 }
 
@@ -397,8 +357,14 @@ export function refreshAdminRecords(force = false): Promise<void> {
       const fpos = fpoItems.map((item) => {
         const raw = fromApi(item as Record<string, unknown>)
         const row = raw as unknown as FPORecord
-        row.majorCrops = typeof raw.majorCrops === "string" ? raw.majorCrops.split(";").filter(Boolean) : []
-        row.commodities = typeof raw.commodities === "string" ? raw.commodities.split(";").filter(Boolean) : []
+        const sourceCropName = typeof raw.cropName === "string" ? raw.cropName.trim() : ""
+        const sourceCropValues = sourceCropName ? sourceCropName.split(/[;,/|]/).map((crop) => crop.trim()).filter(Boolean) : []
+        row.majorCrops = sourceCropValues.length > 0
+          ? sourceCropValues
+          : typeof raw.majorCrops === "string" ? raw.majorCrops.split(/[;,/|]/).map((crop) => crop.trim()).filter(Boolean) : []
+        row.commodities = sourceCropValues.length > 0
+          ? sourceCropValues
+          : typeof raw.commodities === "string" ? raw.commodities.split(/[;,/|]/).map((crop) => crop.trim()).filter(Boolean) : []
         return row
       })
       const apus = apuItems.map((item) => {
@@ -544,6 +510,8 @@ export function createFPO(data: Omit<FPORecord, "id" | "createdAt" | "updatedAt"
       y: lat,
       pincode: pin,
       address: data.fpoAddress,
+      village: data.village,
+      block: data.block,
       district: data.district,
       state: data.stateName || "Chhattisgarh",
     })
@@ -586,6 +554,8 @@ export function updateFPO(id: string, updates: Partial<FPORecord>): FPORecord | 
       y: lat,
       pincode: pin,
       address: addr,
+      village: updates.village || old.village,
+      block: updates.block || old.block,
       district: updates.district || old.district,
       state: updates.stateName || old.stateName || "Chhattisgarh",
     })
@@ -694,6 +664,7 @@ export function createAPU(data: Omit<APURecord, "id" | "createdAt" | "updatedAt"
       y: lat,
       pincode: pin,
       address: data.address,
+      locality: data.address?.split(",")[0]?.trim(),
       district: data.district,
       state: data.state || "Chhattisgarh",
     })
@@ -736,6 +707,7 @@ export function updateAPU(id: string, updates: Partial<APURecord>): APURecord | 
       y: lat,
       pincode: pin,
       address: addr,
+      locality: addr?.split(",")[0]?.trim(),
       district: updates.district || old.district,
       state: updates.state || old.state || "Chhattisgarh",
     })
@@ -860,16 +832,9 @@ export function bulkImportFPOs(
 
     if (existingIdx !== -1) {
       if (mode === "update_existing") {
-        const existingFpo = currentFpos[existingIdx]
-        const oldCrops = existingFpo.majorCrops || []
-        const newCrops = r.majorCrops || []
-        const mergedCrops = Array.from(new Set([...oldCrops, ...newCrops]))
-
         currentFpos[existingIdx] = {
-          ...existingFpo,
+          ...currentFpos[existingIdx],
           ...r,
-          majorCrops: mergedCrops.length > 0 ? mergedCrops : (r.majorCrops || oldCrops),
-          cropName: mergedCrops.length > 0 ? mergedCrops.join(", ") : (r.cropName || existingFpo.cropName),
           updatedAt: now(),
         }
         updated++
@@ -1078,22 +1043,22 @@ export function getIntegratedMarkers(): MarkerItem[] {
   const adminApuIds = new Set(state.apus.map((a) => a.id))
 
   const fromFpos: MarkerItem[] = state.fpos.map((f, i) => {
-    const mem = f.members || 850
-    const incDate = f.dateOfIncorporation || f.registrationDate || "2021-04-15"
-    const turnLakhs = f.lastYearTurnoverLakhs || (f.turnover ? (f.turnover.includes("Cr") ? `₹${Math.round(parseFloat(f.turnover.replace(/[^0-9.]/g, "") || "1") * 100)} Lakhs` : f.turnover) : undefined)
-    const authCap = f.authorizedCapital || `₹${Math.max(10, Math.round(mem * 0.02) * 5)}.00 Lakhs`
-    const paidCap = f.paidUpCapital || `₹${Math.max(5, Math.round(mem * 0.012) * 5)}.00 Lakhs`
 
+    const cropName = f.cropName?.trim() || ""
+    const cropValues = cropName
+      ? cropName.split(/[;,/|]/).map((crop) => crop.trim()).filter(Boolean)
+      : (f.commodities?.length ? f.commodities : f.majorCrops || [])
     const extractedPin = f.pincode || extractPincode(f.fpoAddress) || extractPincode(f.registeredAddress) || undefined
-    const fullAddress = f.fpoAddress || f.registeredAddress || `${f.village ? f.village + ", " : ""}${f.block ? f.block + ", " : ""}${f.district}`
+    const fullAddress = f.fpoAddress || f.registeredAddress || f.fpoRegisteredAddress || ""
+    const geocodingAddress = fullAddress || [f.village, f.block, f.district].filter(Boolean).join(", ")
 
     const coords = resolveMarkerCoordinates({
       x: f.longitude,
       y: f.latitude,
       pincode: extractedPin,
-      address: fullAddress,
+      address: geocodingAddress,
       fpoAddress: f.fpoAddress,
-      city: f.village,
+      village: f.village,
       block: f.block,
       district: f.district,
       state: f.stateName,
@@ -1102,31 +1067,30 @@ export function getIntegratedMarkers(): MarkerItem[] {
     return {
       id: 10000 + i,
       apiId: f.id,
-      name: f.fpoName,
+      name: f.fpoName.trim(),
       type: "fpo" as const,
       x: coords.lng,
       y: coords.lat,
-      crops: f.majorCrops,
-      score: f.healthScore || 70,
+      crops: cropValues,
+      score: f.healthScore,
       division: f.programmeName,
       district: f.district,
       state: f.stateName,
       members: f.members,
       turnover: f.turnover,
       production: (() => {
-        const sourceQuantity = f.produceQuantity || f.availableQuantityForSale
-        const value = Number(String(sourceQuantity || "").replace(/,/g, "").match(/\d+(?:\.\d+)?/)?.[0])
+        const value = Number(String(f.produceQuantity || "").replace(/,/g, "").match(/\d+(?:\.\d+)?/)?.[0])
         return Number.isFinite(value) && value > 0 ? value : undefined
       })(),
-      lifecycle: (f.lifecycle as MarkerItem["lifecycle"]) || "Active",
-      availability: (f.availability as MarkerItem["availability"]) || "Available",
+      lifecycle: f.lifecycle,
+      availability: f.availability,
       verified: f.verified,
       officer: f.officer,
       phone: f.phone,
-      border: f.stateName !== "Chhattisgarh",
+      border: f.stateName ? f.stateName !== "Chhattisgarh" : undefined,
       pincode: extractedPin,
-      address: fullAddress,
-      fpoAddress: f.fpoAddress || fullAddress,
+      address: fullAddress || undefined,
+      fpoAddress: f.fpoAddress || undefined,
 
       // 38 Authoritative CSV Fields & Metadata Integration
       sNo: f.sNo,
@@ -1165,29 +1129,29 @@ export function getIntegratedMarkers(): MarkerItem[] {
       recordSource: f.recordSource,
 
       // MCA & Agricultural Registry Details
-      activityOrProductFocus: f.activityOrProductFocus || "Aggregation, Primary Processing & Collective Farm Marketing",
-      authorizedCapital: authCap,
-      cin: f.cin || `U01100CT2021PTC010${String(1000 + i).slice(-3)}`,
-      companyStatus: f.companyStatus || (f.verified ? "Active" : "Under Verification"),
-      dateOfIncorporation: incDate,
-      emailAddress: f.emailAddress || `${f.fpoName.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 16)}@cgfpo.org`,
-      fpoAge: f.fpoAge || computeAge(incDate),
-      registeredAddress: f.registeredAddress || f.fpoRegisteredAddress || f.fpoAddress || `${f.district}, ${f.stateName}`,
-      fpoRegisteredAddress: f.fpoRegisteredAddress || f.registeredAddress || f.fpoAddress || `${f.district}, ${f.stateName}`,
-      paidUpCapital: paidCap,
-      roc: f.roc || (f.stateName === "Chhattisgarh" ? "RoC-Chhattisgarh" : `RoC-${f.stateName}`),
+      activityOrProductFocus: f.activityOrProductFocus,
+      authorizedCapital: f.authorizedCapital,
+      cin: f.cin,
+      companyStatus: f.companyStatus,
+      dateOfIncorporation: f.dateOfIncorporation,
+      emailAddress: f.emailAddress || f.emailId,
+      fpoAge: f.fpoAge,
+      registeredAddress: f.registeredAddress || f.fpoRegisteredAddress || f.fpoAddress,
+      fpoRegisteredAddress: f.fpoRegisteredAddress || f.registeredAddress || f.fpoAddress,
+      paidUpCapital: f.paidUpCapital,
+      roc: f.roc,
       stateName: f.stateName,
-      lastYearTurnoverLakhs: turnLakhs,
-      ceoPhone: f.ceoPhone || f.phone || "+91-98261-00000",
+      lastYearTurnoverLakhs: f.lastYearTurnoverLakhs,
+      ceoPhone: f.ceoPhone || f.phone,
       districtName: f.district,
-      contactNumber: f.contactNumber || f.phone || "+91-98261-00000",
-      officeAddress: f.officeAddress || f.fpoOfficeAddress || f.fpoAddress || `Kisan Seva Kendra, ${f.district}, ${f.stateName}`,
-      fpoOfficeAddress: f.fpoOfficeAddress || f.officeAddress || f.fpoAddress || `Kisan Seva Kendra, ${f.district}, ${f.stateName}`,
-      involvedInInputs: f.involvedInInputs !== undefined ? f.involvedInInputs : "Yes (Certified Seeds, Bio-Fertilisers, Micro-Nutrients)",
-      otherBusinessActivities: f.otherBusinessActivities || "Custom Hiring Center (Machinery), Soil Testing Support & Drone Spraying",
-      supportingAgencies: f.supportingAgencies || f.resourceInstitution || f.programmeName || "NABARD / SFAC / State Agriculture Dept",
-      totalLandCoverage: f.totalLandCoverage || `${Math.round(mem * 2.4).toLocaleString()} Acres`,
-      commodities: f.commodities && f.commodities.length > 0 ? f.commodities : f.majorCrops,
+      contactNumber: f.contactNumber || f.phone,
+      officeAddress: f.officeAddress || f.fpoOfficeAddress,
+      fpoOfficeAddress: f.fpoOfficeAddress || f.officeAddress,
+      involvedInInputs: f.involvedInInputs,
+      otherBusinessActivities: f.otherBusinessActivities,
+      supportingAgencies: f.supportingAgencies,
+      totalLandCoverage: f.totalLandCoverage,
+      commodities: cropValues,
     }
   })
 
@@ -1200,6 +1164,7 @@ export function getIntegratedMarkers(): MarkerItem[] {
       y: a.latitude,
       pincode: extractedPin,
       address: a.address,
+      locality: a.address?.split(",")[0]?.trim(),
       district: a.district,
       state: a.state,
     })
@@ -1277,16 +1242,16 @@ export function resetSampleData(): void {
   emit()
 }
 
-export function addSeedData(): void {
+export async function addSeedData(): Promise<{ addedFpos: number; addedApus: number; updatedFpos: number; updatedApus: number }> {
   requireAdminAuth("addSeedData")
-  const existingFpoIds = new Set(state.fpos.map((record) => record.id))
-  const existingApuIds = new Set(state.apus.map((record) => record.id))
-  const fpos = seedFPOs().filter((record) => !existingFpoIds.has(record.id))
-  const apus = seedAPUs().filter((record) => !existingApuIds.has(record.id))
-  state = { ...state, fpos: [...state.fpos, ...fpos], apus: [...state.apus, ...apus] }
-  addAuditLog("CREATE", "Settings", undefined, undefined, `Added ${fpos.length} seed FPOs and ${apus.length} seed APUs`)
-  persist()
-  emit()
+  const result = await bulkApi.addSeedData()
+  await refreshAdminRecords(true)
+  return {
+    addedFpos: result.added_fpos,
+    addedApus: result.added_apus,
+    updatedFpos: result.updated_fpos,
+    updatedApus: result.updated_apus,
+  }
 }
 
 export async function clearSeedData(): Promise<{ deletedFpos: number; deletedApus: number }> {
@@ -1302,16 +1267,20 @@ export async function clearSeedData(): Promise<{ deletedFpos: number; deletedApu
   return { deletedFpos: removedFpos, deletedApus: removedApus }
 }
 
-export function clearOriginalData(): void {
+export async function clearOriginalData(): Promise<{ deletedFpos: number; deletedApus: number }> {
   requireAdminAuth("clearOriginalData")
+  const result = await bulkApi.deleteOriginalData()
   const fpos = state.fpos.filter((record) => record.isSample)
   const apus = state.apus.filter((record) => record.isSample)
-  const removedFpos = state.fpos.length - fpos.length
-  const removedApus = state.apus.length - apus.length
   state = { ...state, fpos, apus }
-  addAuditLog("DELETE", "Settings", undefined, undefined, `Deleted ${removedFpos} original FPOs and ${removedApus} original APUs`)
+  knownFpoIds.clear()
+  knownApuIds.clear()
+  fpos.forEach((record) => knownFpoIds.add(record.id))
+  apus.forEach((record) => knownApuIds.add(record.id))
+  addAuditLog("DELETE", "Settings", undefined, undefined, `Deleted ${result.deleted_fpos} original FPOs and ${result.deleted_apus} original APUs`)
   persist()
   emit()
+  return { deletedFpos: result.deleted_fpos, deletedApus: result.deleted_apus }
 }
 
 export function clearSampleData(): void {

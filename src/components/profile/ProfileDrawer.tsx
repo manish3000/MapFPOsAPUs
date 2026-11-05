@@ -7,6 +7,7 @@ import { analyticsApi } from "../../lib/apiClient"
 import { formatKm } from "../../utils/distance"
 import OfficialRegistryDetails from "./OfficialRegistryDetails"
 import CropIcon from "../common/CropIcon"
+import { formatOrganizationLocation } from "../../utils/organizationLocation"
 
 interface ProfileDrawerProps {
   marker: MarkerItem
@@ -51,24 +52,36 @@ export default function ProfileDrawer({
   }, [marker, allMarkers, sortBy])
 
   const isFpo = marker.type === "fpo"
+  const sourceStatus = marker.recordSource === "official" ? "Official Record"
+    : marker.recordSource === "imported" ? "Imported Record"
+      : marker.recordSource === "sample" || marker.isSample ? "Sample Data"
+        : marker.recordSource === "manual" ? "Manual Record" : "N/A"
+  const verificationStatus = marker.verified === undefined ? "N/A" : marker.verified ? "Verified" : "Unverified"
+  const operationalStatus = marker.lifecycle?.trim() || "N/A"
   const hasOfficialData = marker.isSample !== true &&
     (marker.recordSource === "official" || marker.recordSource === "imported" || marker.recordSource === "manual")
   const members = hasOfficialData ? marker.members : undefined
   const volume = hasOfficialData
-    ? (isFpo ? (marker.produceQuantity || marker.availableQuantityForSale) : marker.processingCapacity)
+    ? (isFpo ? marker.produceQuantity : marker.processingCapacity)
     : undefined
   const annualProductionForCrop = (crop: string) => {
     if (!hasOfficialData || !marker.produceQuantity) return undefined
     const normalize = (value: string) => value.trim().toLocaleLowerCase()
-    const cropNames = (marker.cropName || "").split(/[;,|]/).map(normalize).filter(Boolean)
+    const cropNames = (marker.cropName || "").split(/[;,/|]/).map(normalize).filter(Boolean)
     if (cropNames.length === 1 && cropNames[0] === normalize(crop)) return marker.produceQuantity
     if (marker.crops.length === 1 && normalize(marker.crops[0]) === normalize(crop)) return marker.produceQuantity
 
-    return marker.produceQuantity.split(/[;,|]/).map((entry) => {
+    return marker.produceQuantity.split(/[;,/|]/).map((entry) => {
       const match = entry.match(/^\s*(.+?)\s*[:=]\s*(.+?)\s*$/)
       return match && normalize(match[1]) === normalize(crop) ? match[2] : undefined
     }).find(Boolean)
   }
+
+  const originalCommodities = isFpo && marker.cropName?.trim()
+    ? marker.cropName.split(/[;,/|]/).map((commodity) => commodity.trim()).filter(Boolean)
+    : marker.commodities?.length
+      ? marker.commodities
+      : marker.crops
 
   return (
     <aside className={`profile-drawer ${routeSummary ? "profile-drawer--route-only" : ""}`}>
@@ -99,20 +112,15 @@ export default function ProfileDrawer({
           <Tag tone={isFpo ? "green" : "orange"}>
             {marker.type.toUpperCase()}
           </Tag>
-          {marker.verified && (
-            <Tag tone="green">
-              <Icon name="check" size={11} /> Govt. Verified
-            </Tag>
-          )}
-          <Tag tone="neutral">{marker.lifecycle}</Tag>
+          <Tag tone="neutral">Source: {sourceStatus}</Tag>
+          <Tag tone={marker.verified ? "green" : "orange"}>Verification: {verificationStatus}</Tag>
+          <Tag tone="neutral">Operational: {operationalStatus}</Tag>
           {marker.border && <Tag tone="blue">Border District</Tag>}
         </div>
         <h2>{marker.name}</h2>
         <p className="profile-title__location">
           <Icon name="location" size={13} />
-          {marker.district}, {marker.state} {marker.pincode ? `· PIN: ${marker.pincode}` : ""}
-          <span style={{ color: "#cbd5e1" }}>·</span>
-          <span>Lat: {marker.y.toFixed(2)}°, Lng: {marker.x.toFixed(2)}°</span>
+          <span>{formatOrganizationLocation(marker)}</span>
         </p>
         {(marker.fpoAddress || marker.address) && (
           <p className="profile-title__address">
@@ -145,6 +153,18 @@ export default function ProfileDrawer({
           Nearest Route
         </button>
       </div>
+
+      <section className="profile-commodities" aria-label="Organization commodities">
+        <strong>{isFpo ? "Commodities produced" : "Commodities used"}</strong>
+        <div className="profile-commodities__list">
+          {originalCommodities.length > 0 ? originalCommodities.map((crop) => (
+            <span className="profile-commodity-chip" key={crop}>
+              <CropIcon crop={crop} size={14} />
+              {crop}
+            </span>
+          )) : <span className="profile-commodities__empty">N/A</span>}
+        </div>
+      </section>
 
       {/* Tabs */}
       <div className="drawer-tabs">
@@ -196,11 +216,11 @@ export default function ProfileDrawer({
               <div className="facts-grid">
                 <div className="fact-cell">
                   <small>{isFpo ? "Member Farmers" : "Associated Staff"}</small>
-                  <strong>{members != null ? members.toLocaleString() : "—"}</strong>
+                  <strong>{members != null ? members.toLocaleString() : "N/A"}</strong>
                 </div>
                 <div className="fact-cell">
                   <small>{isFpo ? "Annual Yield" : "Processing Capacity"}</small>
-                  <strong>{volume || "—"}</strong>
+                  <strong>{volume || "N/A"}</strong>
                 </div>
                 {!isFpo && marker.permanentUnits != null && hasOfficialData && (
                   <div className="fact-cell">
@@ -273,17 +293,17 @@ export default function ProfileDrawer({
                     {isFpo ? (
                       <div>
                         <span>Annual production</span>
-                        <strong>{annualProductionForCrop(crop) || "-"}</strong>
+                        <strong>{annualProductionForCrop(crop) || "N/A"}</strong>
                       </div>
                     ) : (
                       <>
                         <div>
                           <span>Procurement Quantity</span>
-                          <strong>{hasOfficialData ? (marker.procurementQuantity || "-") : "-"}</strong>
+                          <strong>{hasOfficialData ? (marker.procurementQuantity || "N/A") : "N/A"}</strong>
                         </div>
                         <div>
                           <span>Raw material</span>
-                          <strong>{hasOfficialData ? (marker.rawMaterialRequirements || "-") : "-"}</strong>
+                          <strong>{hasOfficialData ? (marker.rawMaterialRequirements || "N/A") : "N/A"}</strong>
                         </div>
                       </>
                     )}
@@ -296,7 +316,7 @@ export default function ProfileDrawer({
               <div className="capacity-summary-card">
                 <div className="capacity-summary-row">
                   <span>Processing Capacity</span>
-                  <strong>{volume || "-"}</strong>
+                  <strong>{volume || "N/A"}</strong>
                 </div>
               </div>
             )}
@@ -330,7 +350,7 @@ export default function ProfileDrawer({
                 const partnerHasOfficialData = m.marker.isSample !== true &&
                   (m.marker.recordSource === "official" || m.marker.recordSource === "imported" || m.marker.recordSource === "manual")
                 const partnerVolume = partnerHasOfficialData
-                  ? (isFpo ? m.marker.processingCapacity : (m.marker.produceQuantity || m.marker.availableQuantityForSale))
+                  ? (isFpo ? m.marker.processingCapacity : m.marker.produceQuantity)
                   : undefined
                 return (
                   <div
@@ -353,7 +373,7 @@ export default function ProfileDrawer({
                         <strong>{m.marker.name}</strong>
                         <p>
                           <Icon name="location" size={12} />
-                          {m.marker.district}, {m.marker.state}
+                          {formatOrganizationLocation(m.marker)}
                         </p>
                       </div>
                     </div>
@@ -420,7 +440,7 @@ export default function ProfileDrawer({
                 <div>
                   <small>Registered Office / Yard</small>
                   <strong>{marker.fpoAddress || marker.address || marker.registeredAddress || `Block Development Complex, ${marker.district}`}</strong>
-                  <span>{marker.pincode ? `Pincode: ${marker.pincode}, ${marker.state}` : `${marker.district}, ${marker.state}`}</span>
+                  <span>{formatOrganizationLocation(marker)}</span>
                 </div>
               </div>
             </div>
