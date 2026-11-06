@@ -17,9 +17,7 @@ import {
   initAuth,
 } from "./authStore"
 import type { PasswordStrength } from "./authTypes"
-import { AUTH_CONFIG } from "./authTypes"
 import Icon from "../components/common/Icon"
-import { authApi } from "../lib/apiClient"
 
 type LoginView = "login" | "otp" | "forgot" | "forgot-otp" | "reset-password" | "force-change"
 
@@ -60,23 +58,6 @@ export default function AdminLoginPage({ onBackToMap, onLoginSuccess }: AdminLog
 
   const usernameRef = useRef<HTMLInputElement>(null)
   const passwordRef = useRef<HTMLInputElement>(null)
-
-  const fillLoginUsername = async (role: "admin" | "viewer") => {
-    setError(null)
-    setSuccess(null)
-    setLoading(true)
-    try {
-      const credentials = await authApi.testCredentials()
-      setUsername(credentials[role].username)
-      setPassword(credentials[role].password)
-      setSuccess(`Test ${role} credentials filled.`)
-      requestAnimationFrame(() => passwordRef.current?.focus())
-    } catch {
-      setError("Test login autofill is disabled. Enable it only for local testing in the backend environment.")
-    } finally {
-      setLoading(false)
-    }
-  }
 
   // Init auth on mount
   useEffect(() => {
@@ -365,86 +346,6 @@ export default function AdminLoginPage({ onBackToMap, onLoginSuccess }: AdminLog
                 </>
               )}
             </button>
-
-            <div className="login-testing-box">
-              <div className="login-testing-header">
-                <span className="login-testing-badge">🧪 Testing Phase Authentication</span>
-                <span className="login-testing-mode">{AUTH_CONFIG.TESTING_MODE ? "Direct Login (No OTP)" : "Production (OTP Required)"}</span>
-              </div>
-
-              {/* Admin Role Card */}
-              <div className="login-role-card login-role-card--admin">
-                <div className="login-role-card__top">
-                  <div className="login-role-title">
-                    <span className="login-role-tag login-role-tag--admin">Admin</span>
-                    <strong>Full Permissions</strong>
-                  </div>
-                  <button
-                    type="button"
-                    className="login-autofill-btn"
-                    onClick={() => fillLoginUsername("admin")}
-                    title="Fill the configured admin username"
-                  >
-                    ⚡ Autofill Admin
-                  </button>
-                </div>
-                <div className="login-role-creds">
-                  <div>
-                    <small>User / Email:</small>
-                    <code>Disposable testing account</code>
-                  </div>
-                  <div>
-                    <small>Password:</small>
-                    <code>Filled only when backend testing is enabled</code>
-                  </div>
-                </div>
-                <p className="login-role-desc">
-                  Direct login with full permissions to manage FPOs, APUs, CSV/Excel imports, records, maps, users & settings.
-                </p>
-              </div>
-
-              {/* Viewer Role Card */}
-              <div className="login-role-card login-role-card--viewer">
-                <div className="login-role-card__top">
-                  <div className="login-role-title">
-                    <span className="login-role-tag login-role-tag--viewer">Viewer</span>
-                    <strong>Public Read-Only</strong>
-                  </div>
-                  <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-                    <button
-                      type="button"
-                      className="login-autofill-btn"
-                      onClick={() => fillLoginUsername("viewer")}
-                      title="Fill the viewer username"
-                    >
-                      ⚡ Autofill Viewer
-                    </button>
-                    <button
-                      type="button"
-                      className="login-public-btn"
-                      onClick={() => fillLoginUsername("viewer")}
-                      disabled={loading}
-                      title="Fill the viewer username, then enter its password"
-                    >
-                      🔑 Fill Viewer Login
-                    </button>
-                  </div>
-                </div>
-                <div className="login-role-creds">
-                  <div>
-                    <small>User / Email:</small>
-                    <code>Disposable testing account</code>
-                  </div>
-                  <div>
-                    <small>Password:</small>
-                    <code>Filled only when backend testing is enabled</code>
-                  </div>
-                </div>
-                <p className="login-role-desc">
-                  Open dashboard with role-based read-only permissions across FPOs & APUs without edit/delete rights.
-                </p>
-              </div>
-            </div>
           </form>
         )}
 

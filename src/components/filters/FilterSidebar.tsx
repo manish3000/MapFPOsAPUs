@@ -131,6 +131,27 @@ export default function FilterSidebar({
 
       {/* Grid Filters */}
       <div className="filter-controls-stack">
+        <div className="filter-group">
+          <label className="filter-label">Entity Type</label>
+          <div className="segmented-control entity-type-control" role="group" aria-label="Filter by entity type">
+            {([
+              ["all", "All"],
+              ["fpo", "FPU"],
+              ["apu", "APU"],
+            ] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                className={`segmented-btn entity-type-btn entity-type-btn--${value} ${filters.type === value ? "segmented-btn--active" : ""}`}
+                onClick={() => setFilters((f) => ({ ...f, type: value }))}
+                aria-pressed={filters.type === value}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {/* Data Source Filter: Official vs Sample */}
         <div className="filter-group">
           <label className="filter-label">Data Registry Source</label>
@@ -626,6 +647,9 @@ function AppliedFilters({
 }: AppliedFiltersProps) {
   const items: { key: string; label: string; remove: () => void; crop?: string }[] = []
   const add = (key: string, label: string, remove: () => void) => items.push({ key, label, remove })
+  if (filters.type !== "all") {
+    add("type", `Type: ${filters.type === "fpo" ? "FPU" : "APU"}`, () => setFilters((f) => ({ ...f, type: "all" })))
+  }
   if (filters.state && filters.state !== "all") {
     add("state", `State: ${filters.state}`, () => setFilters((f) => ({ ...f, state: "all", district: "all", block: "all", division: "all" })))
   }

@@ -70,23 +70,15 @@ export function getChhattisgarhFraming(
 // Backward-compatibility alias
 export const getChhattisgarh70PercentFraming = getChhattisgarhFraming
 
-type BoundaryLayerId = "cg-state-boundary" | "cg-district-boundary" | "cg-block-boundary" | "cg-tehsil-boundary"
+type BoundaryLayerId = "cg-district-boundary" | "cg-block-boundary" | "cg-tehsil-boundary"
 
 const BOUNDARY_STYLES = {
-  state: {
-    color: "#1e1b4b",
-    weight: 3.6,
-    opacity: 1,
-    fill: false,
-    fillOpacity: 0,
-    fillColor: "transparent",
-  } satisfies L.PathOptions,
   district: (selected: boolean, dimmed: boolean): L.PathOptions => ({
     color: selected ? "#6d28d9" : "#4338ca",
     weight: selected ? 3.1 : 2,
     opacity: dimmed ? 0.28 : 1,
     fillColor: selected ? "#7c3aed" : "#6366f1",
-    fillOpacity: selected ? 0.08 : 0.03,
+    fillOpacity: 0,
     fill: true,
     lineJoin: "round",
     lineCap: "round",
@@ -96,7 +88,7 @@ const BOUNDARY_STYLES = {
     weight: selected ? 2.8 : 1.35,
     opacity: selected ? 1 : 0.9,
     fillColor: "#f97316",
-    fillOpacity: selected ? 0.1 : 0.02,
+    fillOpacity: 0,
     lineJoin: "round",
   }),
   tehsil: (selected: boolean): L.PathOptions => ({
@@ -104,7 +96,7 @@ const BOUNDARY_STYLES = {
     weight: selected ? 2.7 : 0.95,
     opacity: selected ? 1 : 0.82,
     fillColor: "#14b8a6",
-    fillOpacity: selected ? 0.12 : 0.015,
+    fillOpacity: 0,
     lineJoin: "round",
   }),
 }
@@ -273,7 +265,7 @@ function buildMarkerIcon(
 
   const html = `
     <div class="cg-marker-container" style="opacity:${isDimmed ? 0.35 : 1};">
-      <div class="${pinClass} ${selectedClass}" style="width:${pinSize}px;height:${pinSize}px;background:${color};border-radius:50%;${isSelected ? "display:none;" : ""}">
+      <div class="${pinClass} ${selectedClass}" style="width:${pinSize}px;height:${pinSize}px;background:${color};border-radius:50%;">
         ${pulseHtml}
         ${iconSvg}
       </div>
@@ -331,7 +323,6 @@ export default function LeafletMap({
   const markerLayerRef = useRef<L.LayerGroup | null>(null)
   const routeLayerRef = useRef<L.LayerGroup | null>(null)
   const districtsLayerRef = useRef<L.GeoJSON | null>(null)
-  const stateBoundaryLayerRef = useRef<L.GeoJSON | null>(null)
   const addedBoundaryLayersRef = useRef<Record<string, L.GeoJSON | null>>({})
   const boundaryBundleRef = useRef<BoundaryBundle | null>(null)
   const selectedBlockOutlineRef = useRef<L.GeoJSON | null>(null)
@@ -507,10 +498,6 @@ export default function LeafletMap({
     })
 
     // Layer order: tiles → state outline → districts → blocks → tehsils → routes → markers
-    map.createPane("stateBoundaryPane")
-    map.getPane("stateBoundaryPane")!.style.zIndex = "330"
-    map.getPane("stateBoundaryPane")!.style.pointerEvents = "none"
-
     map.createPane("districtsPane")
     map.getPane("districtsPane")!.style.zIndex = "350"
 
@@ -652,7 +639,6 @@ export default function LeafletMap({
       markerLayerRef.current = null
       routeLayerRef.current = null
       districtsLayerRef.current = null
-      stateBoundaryLayerRef.current = null
       addedBoundaryLayersRef.current = {}
       selectedBlockOutlineRef.current = null
     }
@@ -682,7 +668,11 @@ export default function LeafletMap({
     const m = allMarkers.find((x) => x.id === selectedId)
     if (m) {
       const coords = resolveMarkerCoordinates(m)
-      mapRef.current.panTo([coords.lat, coords.lng], { animate: true, duration: 0.4 })
+      mapRef.current.setView(
+        [coords.lat, coords.lng],
+        Math.max(mapRef.current.getZoom(), 10),
+        { animate: true, duration: 0.4 },
+      )
     }
   }, [selectedId, allMarkers, boundaryLevel])
 
@@ -800,16 +790,9 @@ export default function LeafletMap({
       }
     }
 
-    // 3. Connecting Road Freight Corridors
-    const corridors = layers.find((l) => l.name.includes("Corridors"))
-    const corridorsActive = (corridors?.available ?? true) ? (corridors?.active ?? true) : false
-    if (routeLayerRef.current) {
-      if (corridorsActive && !map.hasLayer(routeLayerRef.current)) {
-        routeLayerRef.current.addTo(map)
-      } else if (!corridorsActive && map.hasLayer(routeLayerRef.current)) {
-        map.removeLayer(routeLayerRef.current)
-      }
-    }
+    // The selected pair's route is an interactive map feature, not the optional
+    // background freight corridor layer. Keep its layer group mounted; showRoute
+    // and roadRoute control whether a route is drawn.
   }, [layers])
 
   useEffect(() => {
@@ -854,8 +837,8 @@ export default function LeafletMap({
     }
 
     const showDistricts = layerOn("CG District Boundary", true)
-    const showBlocks = boundaryLevel !== "state" && layerOn("CG Block Boundary", true)
-    const showTehsils = boundaryLevel !== "state" && layerOn("CG Tehsil Boundary", true)
+    const showBlocks = boundaryLevel === "blocks" && layerOn("CG Block Boundary", true)
+    const showTehsils = boundaryLevel === "tehsils" && layerOn("CG Tehsil Boundary", true)
     const selectedDistrictCode = selectedDistrictFeature?.properties.district_code || ""
     const selectedBlockCode = selectedBlockFeature?.properties.block_code || ""
     const selectedDistrictId = selectedDistrictFeature?.properties.admin_id || ""
@@ -874,16 +857,6 @@ export default function LeafletMap({
         onClick(event)
       })
     }
-
-    stateBoundaryLayerRef.current = upsertBoundaryLayer(
-      map,
-      addedBoundaryLayersRef.current,
-      "cg-state-boundary",
-      "stateBoundaryPane",
-      bundle.state,
-      BOUNDARY_STYLES.state,
-      false,
-    )
 
     const districtData = showDistricts ? bundle.districts : null
     districtsLayerRef.current = upsertBoundaryLayer(
@@ -983,7 +956,7 @@ export default function LeafletMap({
     let bounds: L.LatLngBounds | null = null
     let maxZoom = 7.4
     if (boundaryLevel === "state") {
-      bounds = districtsLayerRef.current?.getBounds() || stateBoundaryLayerRef.current?.getBounds() || null
+      bounds = districtsLayerRef.current?.getBounds() || null
       if (bounds?.isValid() && !highlightDistrictRef.current) {
         const framing = getChhattisgarhFraming(map, bounds, 20)
         map.setMinZoom(framing.zoom)

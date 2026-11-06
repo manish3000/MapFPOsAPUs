@@ -234,6 +234,9 @@ export default function App() {
       // Border mode filter
       if (!borderMode && m.border) return false
 
+      // Entity type filter
+      if (filters.type !== "all" && m.type !== filters.type) return false
+
       // Search query (name, district, crop, officer, brand, legal form)
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase()
@@ -315,6 +318,18 @@ export default function App() {
       return true
     })
   }, [borderMode, searchQuery, filters, activeMarkers])
+
+  // Keep an explicitly selected entity on the map even if another filter changes
+  // while its detail panel is open.
+  const mapMarkers = useMemo(() => {
+    const markers = new Map(visibleMarkers.map((marker) => [marker.id, marker]))
+    for (const id of [selectedId, partnerId]) {
+      if (id === null || markers.has(id)) continue
+      const marker = activeMarkers.find((item) => item.id === id)
+      if (marker) markers.set(id, marker)
+    }
+    return [...markers.values()]
+  }, [visibleMarkers, selectedId, partnerId, activeMarkers])
 
   const selected = useMemo(() => activeMarkers.find((m) => m.id === selectedId) || null, [selectedId, activeMarkers])
   const partner = useMemo<MarkerItem | null>(() => activeMarkers.find((m) => m.id === partnerId) || null, [partnerId, activeMarkers])
@@ -683,15 +698,15 @@ export default function App() {
             type="button"
             className={`sidebar-edge-tab ${sidebarCollapsed ? "sidebar-edge-tab--collapsed" : ""}`}
             onClick={() => setSidebarCollapsed((v) => !v)}
-            title={sidebarCollapsed ? "Open Filters Panel" : "Collapse Filters Panel (Maximize Map)"}
-            aria-label={sidebarCollapsed ? "Open Filters" : "Collapse Filters"}
+            title={sidebarCollapsed ? "Open Filters and Details" : "Collapse Filters and Details"}
+            aria-label={sidebarCollapsed ? "Open Filters and Details" : "Collapse Filters and Details"}
           >
             <Icon name={sidebarCollapsed ? "chevronRight" : "chevronLeft"} size={13} />
           </button>
 
           {/* Interactive OpenStreetMap Leaflet Canvas */}
           <LeafletMap
-            allMarkers={activeMarkers}
+            allMarkers={mapMarkers}
             selectedId={selectedId}
             partnerId={partnerId}
             showRoute={showRoute}
@@ -762,20 +777,6 @@ export default function App() {
 
           {/* Map Overlay Controls */}
           <div className="map-overlay map-overlay--layers">
-            {partnerId !== null && showRoute && (
-              <button
-                type="button"
-                className="overlay-btn overlay-btn--route-close"
-                onClick={() => {
-                  setPartnerId(null)
-                  setShowRoute(false)
-                }}
-                title="Close shortest route"
-                aria-label="Close shortest route"
-              >
-                <Icon name="x" size={14} />
-              </button>
-            )}
             <button
               type="button"
               className="overlay-btn overlay-btn--layers"
