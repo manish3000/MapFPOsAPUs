@@ -399,6 +399,13 @@ def _safe_int(val) -> Optional[int]:
         return None
 
 
+def _cell_text(value) -> str:
+    """Return an empty string for pandas nulls instead of the literal 'nan'."""
+    if value is None or pd.isna(value):
+        return ""
+    return str(value).strip()
+
+
 def _normalise_yes_no_value(value):
     """Map verbose spreadsheet flags to the model's compact Yes/No/N/A values."""
     if value is None or pd.isna(value):
@@ -472,33 +479,31 @@ def _coerce_model_values(model, values: dict, row_number: int) -> dict:
     return converted
 
 
-def _validate_geo_coordinates(df: pd.DataFrame) -> None:
-    """Validate GPS columns only when they are present AND non-empty.
-
-    This CSV has completely blank GPS Lat/Long columns — that is fine because
-    _resolve_import_coordinates() will fall back to district centroids.
-    We only reject rows that supply a value that is *out of range*.
-    """
+def _validate_geo_coordinates(df: pd.DataFrame) -> dict[int, str]:
+    """Return per-row GPS errors so invalid rows can be skipped individually."""
     if not {"latitude", "longitude"}.issubset(df.columns):
-        return
+        return {}
     lat_col = pd.to_numeric(df["latitude"], errors="coerce")
     lng_col = pd.to_numeric(df["longitude"], errors="coerce")
-    # Find rows where a value was supplied but is out of geographic range
     lat_supplied = df["latitude"].fillna("").astype(str).str.strip().ne("")
     lng_supplied = df["longitude"].fillna("").astype(str).str.strip().ne("")
     supplied = lat_supplied | lng_supplied
     valid = lat_col.between(-90, 90) & lng_col.between(-180, 180)
-    invalid_rows = df.index[supplied & ~valid]
-    if len(invalid_rows):
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "message": "Invalid geographic coordinates (must be lat -90..90, lon -180..180)",
-                "rows": [int(i) + 2 for i in invalid_rows],
-            },
-        )
+    return {
+        int(index): "Invalid geographic coordinates (latitude must be -90..90 and longitude -180..180)"
+        for index in df.index[supplied & ~valid]
+    }
 
 
+def _required_column_errors(model, values: dict) -> list[str]:
+    errors = []
+    for column in model.__table__.columns:
+        if column.nullable or column.computed or column.default is not None or column.server_default is not None:
+            continue
+        value = values.get(column.name)
+        if value is None or (isinstance(value, str) and not value.strip()):
+            errors.append(f"{column.name} is required")
+    return errors
 def _read_file(contents: bytes, filename: str) -> pd.DataFrame:
     if len(contents) > settings.MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail=f"Upload exceeds the {settings.MAX_UPLOAD_BYTES // 1_000_000} MB file limit")
@@ -534,22 +539,27 @@ async def bulk_import_fpos(
     if len(df) > settings.MAX_UPLOAD_ROWS:
         raise HTTPException(status_code=413, detail=f"Upload exceeds the {settings.MAX_UPLOAD_ROWS} row limit")
 
-    _validate_geo_coordinates(df)
+    geo_errors = _validate_geo_coordinates(df)
 
     inserted = 0
     updated = 0
     errors = []
 
     for idx, row in df.iterrows():
-        if not row.get("fpo_name") or not row.get("district"):
+        if idx in geo_errors:
+            errors.append({"row": int(idx) + 2, "error": geo_errors[idx]})
+            continue
+        fpo_name = _cell_text(row.get("fpo_name"))
+        district = _cell_text(row.get("district"))
+        if not fpo_name or not district:
             errors.append({"row": idx + 2, "error": "fpo_name and district are required"})
             continue
 
         with db.no_autoflush:
             existing = (await db.execute(
                 select(FPO).where(
-                    FPO.fpo_name == str(row["fpo_name"]).strip(),
-                    FPO.district == str(row["district"]).strip(),
+                    FPO.fpo_name == fpo_name,
+                    FPO.district == district,
                     FPO.is_active == True,
                 )
             )).scalar_one_or_none()
@@ -563,10 +573,10 @@ async def bulk_import_fpos(
             row.get("latitude"), row.get("longitude"), row.get("block"), row.get("village"), row.get("district")
         )
         fpo_data.update({
-            "fpo_name": str(row["fpo_name"]).strip(),
-            "district": str(row["district"]).strip(),
-            "block": str(row.get("block") or "").strip(),
-            "state_name": str(row.get("state_name") or "Chhattisgarh").strip() or "Chhattisgarh",
+            "fpo_name": fpo_name,
+            "district": district,
+            "block": _cell_text(row.get("block")),
+            "state_name": _cell_text(row.get("state_name")) or "Chhattisgarh",
             "latitude": latitude,
             "longitude": longitude,
             "members": _safe_int(row.get("members")),
@@ -583,16 +593,35 @@ async def bulk_import_fpos(
             fpo_data["willing_for_contract_farming"] = "N/A"
         elif "willing_for_contract_farming" in fpo_data:
             fpo_data["willing_for_contract_farming"] = _normalise_yes_no_value(fpo_data["willing_for_contract_farming"])
-        fpo_data = _coerce_model_values(FPO, fpo_data, idx + 2)
+        try:
+            fpo_data = _coerce_model_values(FPO, fpo_data, idx + 2)
+        except HTTPException as exc:
+            errors.append({"row": int(idx) + 2, "error": str(exc.detail)})
+            continue
+
+        required_errors = _required_column_errors(FPO, fpo_data)
+        if required_errors:
+            errors.append({"row": int(idx) + 2, "error": "; ".join(required_errors)})
+            continue
 
         if existing and mode in ("update", "upsert"):
-            for k, v in fpo_data.items():
-                if k != "created_by":
-                    setattr(existing, k, v)
-            updated += 1
+            try:
+                async with db.begin_nested():
+                    for k, v in fpo_data.items():
+                        if k != "created_by":
+                            setattr(existing, k, v)
+                    await db.flush()
+                updated += 1
+            except IntegrityError as exc:
+                errors.append({"row": int(idx) + 2, "error": str(exc.orig or exc)})
         elif not existing:
-            db.add(FPO(**fpo_data))
-            inserted += 1
+            try:
+                async with db.begin_nested():
+                    db.add(FPO(**fpo_data))
+                    await db.flush()
+                inserted += 1
+            except IntegrityError as exc:
+                errors.append({"row": int(idx) + 2, "error": str(exc.orig or exc)})
 
     try:
         await db.commit()
@@ -637,22 +666,27 @@ async def bulk_import_apus(
     df, extraction_audit = apply_contact_extraction(df)
     if len(df) > settings.MAX_UPLOAD_ROWS:
         raise HTTPException(status_code=413, detail=f"Upload exceeds the {settings.MAX_UPLOAD_ROWS} row limit")
-    _validate_geo_coordinates(df)
+    geo_errors = _validate_geo_coordinates(df)
 
     inserted = 0
     updated = 0
     errors = []
 
     for idx, row in df.iterrows():
-        if not row.get("apu_name") or not row.get("district"):
+        if idx in geo_errors:
+            errors.append({"row": int(idx) + 2, "error": geo_errors[idx]})
+            continue
+        apu_name = _cell_text(row.get("apu_name"))
+        district = _cell_text(row.get("district"))
+        if not apu_name or not district:
             errors.append({"row": idx + 2, "error": "apu_name and district are required"})
             continue
 
         with db.no_autoflush:
             existing = (await db.execute(
                 select(APU).where(
-                    APU.apu_name == str(row["apu_name"]).strip(),
-                    APU.district == str(row["district"]).strip(),
+                    APU.apu_name == apu_name,
+                    APU.district == district,
                     APU.is_active == True,
                 )
             )).scalar_one_or_none()
@@ -661,19 +695,38 @@ async def bulk_import_apus(
         latitude, longitude = _resolve_import_coordinates(
             row.get("latitude"), row.get("longitude"), row.get("district"), row.get("address")
         )
-        apu_data.update({"apu_name": str(row["apu_name"]).strip(), "district": str(row["district"]).strip(), "state": str(row.get("state") or "Chhattisgarh"), "latitude": latitude, "longitude": longitude, "members": _safe_int(row.get("members")), "women_members": _safe_int(row.get("women_members")), "record_source": "imported", "created_by": current_user.username})
+        apu_data.update({"apu_name": apu_name, "district": district, "state": _cell_text(row.get("state")) or "Chhattisgarh", "latitude": latitude, "longitude": longitude, "members": _safe_int(row.get("members")), "women_members": _safe_int(row.get("women_members")), "record_source": "imported", "created_by": current_user.username})
         if "involved_in_inputs" in apu_data:
             apu_data["involved_in_inputs"] = _normalise_yes_no_value(apu_data["involved_in_inputs"])
-        apu_data = _coerce_model_values(APU, apu_data, idx + 2)
+        try:
+            apu_data = _coerce_model_values(APU, apu_data, idx + 2)
+        except HTTPException as exc:
+            errors.append({"row": int(idx) + 2, "error": str(exc.detail)})
+            continue
+
+        required_errors = _required_column_errors(APU, apu_data)
+        if required_errors:
+            errors.append({"row": int(idx) + 2, "error": "; ".join(required_errors)})
+            continue
 
         if existing and mode in ("update", "upsert"):
-            for k, v in apu_data.items():
-                if k != "created_by":
-                    setattr(existing, k, v)
-            updated += 1
+            try:
+                async with db.begin_nested():
+                    for k, v in apu_data.items():
+                        if k != "created_by":
+                            setattr(existing, k, v)
+                    await db.flush()
+                updated += 1
+            except IntegrityError as exc:
+                errors.append({"row": int(idx) + 2, "error": str(exc.orig or exc)})
         elif not existing:
-            db.add(APU(**apu_data))
-            inserted += 1
+            try:
+                async with db.begin_nested():
+                    db.add(APU(**apu_data))
+                    await db.flush()
+                inserted += 1
+            except IntegrityError as exc:
+                errors.append({"row": int(idx) + 2, "error": str(exc.orig or exc)})
 
     try:
         await db.commit()

@@ -1176,7 +1176,7 @@ export function getIntegratedMarkers(): MarkerItem[] {
       type: "apu" as const,
       x: coords.lng,
       y: coords.lat,
-      crops: a.majorCrops,
+      crops: a.majorCrops || [],
       score: a.healthScore || 70,
       district: a.district,
       state: a.state,

@@ -456,6 +456,7 @@ export default function App() {
   const borderApusCount = apus.length - cgApusCount
 
   // ── Dedicated Dashboard / Login Route (New Tab / Window) ───────────
+
   if (isDedicatedTab) {
     if (auth.currentUser) {
       return <AdminDashboard onClose={closeOrReturnToMap} />
@@ -621,6 +622,8 @@ export default function App() {
           </button>
         </nav>
       </header>
+
+      <>
 
       {/* ── KPI Strip (Ultra-slim: 26px) ──────────────────────────── */}
       <div className="kpi-strip">
@@ -977,6 +980,8 @@ export default function App() {
 
       {/* ── Modals ─────────────────────────────────────────────────── */}
       {/* 1. Smart Matchmaker Modal */}
+      </>
+
       <MatchingModal
         isOpen={matchmakerOpen}
         onClose={() => setMatchmakerOpen(false)}

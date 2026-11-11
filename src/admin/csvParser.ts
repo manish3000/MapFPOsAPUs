@@ -89,6 +89,8 @@ export const FPO_FIELD_KEYS = [
   "netProfitLossFY3",
   "turnoverGrowthPercent",
   "remarks",
+  "activityOrProductFocus",
+  "companyStatus",
 ] as const
 
 // ── RFC 4180 Compliant CSV Parser ──────────────────────────────────
@@ -214,6 +216,11 @@ export async function parseFile(file: File): Promise<{ headers: string[]; rows: 
 
 // ── Robust Prioritized Regex Patterns for 38 Columns ────────────────
 const FPO_FIELD_PATTERNS: { field: string; pattern: RegExp }[] = [
+  { field: "cropName", pattern: /^crop$/i },
+  { field: "latitude", pattern: /^gps\s*lat$/i },
+  { field: "longitude", pattern: /^gps\s*long$/i },
+  { field: "activityOrProductFocus", pattern: /^name\s*of\s*work$/i },
+  { field: "companyStatus", pattern: /^status(?:\s|$)/i },
   { field: "sNo", pattern: /^\s*(s\.?\s*no|serial|क्रमांक|क्र\.?\s*सं)/i },
   { field: "otherPromotingAgency", pattern: /if\s*others?|other\s*agency|अन्य\s*प्रवर्तक|specify\s*name/i },
   { field: "promotingAgency", pattern: /promoting\s*agency|प्रवर्तक\s*(संस्था|एजेंसी)|^implementing\s*agency/i },
@@ -309,6 +316,9 @@ export function validateFPORow(data: Record<string, string>): ValidationError[] 
   }
   if (!data.district?.trim()) {
     errors.push({ field: "district", message: "District is required", severity: "error" })
+  }
+  if (!data.block?.trim()) {
+    errors.push({ field: "block", message: "Block is required", severity: "error" })
   }
 
   // GPS coordinates validation
@@ -655,7 +665,7 @@ export function rowsToFPORecords(
   >()
 
   rows
-    .filter((r) => r.selected)
+    .filter((r) => r.selected && !r.errors.some((error) => error.severity === "error"))
     .forEach((r) => {
       const d = r.data
       const reg = (d.registrationNumber || "").toLowerCase().trim()
@@ -804,6 +814,8 @@ export function rowsToFPORecords(
       netProfitLossFY3: d.netProfitLossFY3 || undefined,
       turnoverGrowthPercent: growth || undefined,
       remarks: d.remarks || undefined,
+      activityOrProductFocus: d.activityOrProductFocus || undefined,
+      companyStatus: d.companyStatus || undefined,
 
       // System metadata: Imported source is designated as official/imported, NOT sample!
       isSample: false,
@@ -827,7 +839,7 @@ export function rowsToAPURecords(
   rows: BulkUploadRow[]
 ): Omit<APURecord, "id" | "createdAt" | "updatedAt" | "createdBy">[] {
   return rows
-    .filter((r) => r.selected)
+    .filter((r) => r.selected && !r.errors.some((error) => error.severity === "error"))
     .map((r) => {
       const extractedPin = extractPincode(r.data.pincode) || extractPincode(r.data.address) || undefined
       let lat = parseFloat(r.data.latitude) || 0

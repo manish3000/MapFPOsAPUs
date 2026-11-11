@@ -24,6 +24,8 @@ import type { BulkUploadRow, ColumnMapping, ExtractionAudit } from "../adminType
 type UploadStep = "upload" | "mapping" | "preview" | "confirm" | "done"
 
 const FPO_FIELDS = [
+  { key: "activityOrProductFocus", label: "Name of Work / Activity Focus" },
+  { key: "companyStatus", label: "Company Status" },
   { key: "", label: "— Skip Column —" },
   { key: "sNo", label: "1. S No. (क्र.सं.)" },
   { key: "district", label: "2. District (ज़िला) *" },
@@ -201,7 +203,10 @@ export default function BulkUpload() {
   const selectedCount = previewRows.filter((r) => r.selected).length
 
   const handleToggleRow = (rowIndex: number) => {
-    setPreviewRows((prev) => prev.map((r) => (r.rowIndex === rowIndex ? { ...r, selected: !r.selected } : r)))
+    setPreviewRows((prev) => prev.map((r) => {
+      if (r.rowIndex !== rowIndex || r.errors.some((error) => error.severity === "error")) return r
+      return { ...r, selected: !r.selected }
+    }))
   }
 
   const handleToggleAll = (selected: boolean) => {

@@ -13,6 +13,7 @@ from app.models.apu import APU
 router = APIRouter()
 
 
+
 def _haversine(lat1, lon1, lat2, lon2) -> float:
     """Return distance in km between two GPS points."""
     R = 6371.0
