@@ -2,7 +2,7 @@
 // Supports opening the Dashboard and Login views in a new browser tab/window,
 // while preserving the original website and map in the existing tab.
 
-export type DashboardViewParam = "dashboard" | "login"
+export type DashboardViewParam = "dashboard" | "login" | "analytics"
 
 /**
  * Builds the URL pointing to the dashboard or login view.
@@ -53,7 +53,7 @@ export function isDashboardRoute(): boolean {
     const viewParam = params.get("view")
 
     return (
-      viewParam === "dashboard" ||
+      viewParam === "dashboard" || viewParam === "analytics" ||
       viewParam === "login" ||
       params.has("dashboard") ||
       hash === "#/dashboard" ||

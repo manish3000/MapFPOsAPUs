@@ -35,6 +35,8 @@ export const DISTRICT_ALIASES: Record<string, string> = {
   Sarangarh: "Sarangarh-Bilaigarh",
   "Sarangarh-Bilaigarh": "Sarangarh-Bilaigarh",
   Bilaigarh: "Sarangarh-Bilaigarh",
+  Sarguja: "Surguja",
+  Surguja: "Surguja",
   Shakti: "Sakti",
   Sakti: "Sakti",
 }

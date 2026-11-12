@@ -1,4 +1,4 @@
-import { PINCODE_DIRECTORY, DISTRICT_COORDINATES } from "../admin/components/geoData"
+import { BLOCK_COORDINATES, PINCODE_DIRECTORY, DISTRICT_COORDINATES } from "../admin/components/geoData"
 
 export interface CoordinateResult {
   lat: number
@@ -37,6 +37,11 @@ export function resolveMarkerCoordinates(item: {
 }): CoordinateResult {
   const rawLat = item.y !== undefined ? item.y : item.latitude
   const rawLng = item.x !== undefined ? item.x : item.longitude
+  const normalized = (value: string) => value.trim().toLowerCase().replace(/[^a-z0-9]/g, "")
+  const blockName = item.block ? normalized(item.block) : ""
+  const blockCoords = Object.entries(BLOCK_COORDINATES).find(([name]) => normalized(name) === blockName)?.[1]
+  const districtName = item.district ? normalized(item.district) : ""
+  const districtCoords = Object.entries(DISTRICT_COORDINATES).find(([name]) => normalized(name) === districtName)?.[1]
 
   // 1. Primary: Check valid explicit latitude and longitude
   const isDefaultImportedPlaceholder =
@@ -44,9 +49,15 @@ export function resolveMarkerCoordinates(item: {
     typeof rawLng === "number" &&
     Math.abs(rawLat - 21.25) < 0.000001 &&
     Math.abs(rawLng - 81.63) < 0.000001
+  const isDistrictCenterPlaceholder =
+    Boolean(blockCoords && districtCoords) &&
+    typeof rawLat === "number" && typeof rawLng === "number" &&
+    Math.abs(rawLat - districtCoords!.lat) < 0.0002 &&
+    Math.abs(rawLng - districtCoords!.lng) < 0.0002
 
   const hasValidCoordinates =
     !isDefaultImportedPlaceholder &&
+    !isDistrictCenterPlaceholder &&
     typeof rawLat === "number" &&
     !isNaN(rawLat) &&
     rawLat !== 0 &&
@@ -66,7 +77,6 @@ export function resolveMarkerCoordinates(item: {
     }
   }
 
-  const normalized = (value: string) => value.trim().toLowerCase().replace(/[^a-z0-9]/g, "")
   const localPlaceCoordinates = (placeName?: string) => {
     if (!placeName?.trim()) return null
     const place = normalized(placeName)
@@ -87,6 +97,13 @@ export function resolveMarkerCoordinates(item: {
     const placeCoords = localPlaceCoordinates(locality)
     if (placeCoords) return { ...placeCoords, source: "village" }
   }
+
+  // When imported coordinates are only the district center (or absent), use a
+  // representative point inside the recorded block so units do not pile up at
+  // the district headquarters. Exact village/locality matches still take priority.
+  const blockLocality = localPlaceCoordinates(item.block)
+  if (blockLocality) return { ...blockLocality, source: "block" }
+  if (blockCoords) return { ...blockCoords, source: "block" }
 
   // 3. PIN code lookup (explicit or extracted from address string).
   let pin = item.pincode ? String(item.pincode).trim().replace(/[^0-9]/g, "") : ""
@@ -129,27 +146,6 @@ export function resolveMarkerCoordinates(item: {
         lng: Number((baseCoords.lng + offsetLng).toFixed(4)),
         source: "pincode",
       }
-    }
-  }
-
-  // 4. Block / tehsil fallback, using known locality points before district
-  // centroids when the block matches a postal-office locality.
-  const blockLocality = localPlaceCoordinates(item.block)
-  if (blockLocality) return { ...blockLocality, source: "block" }
-  for (const placeName of [item.block]) {
-    if (!placeName) continue
-    const normalizedPlace = normalized(placeName)
-    const placeCoords =
-      DISTRICT_COORDINATES[placeName.trim()] ||
-      Object.entries(DISTRICT_COORDINATES).find(
-        ([key]) => {
-          const normalizedKey = key.toLowerCase().replace(/[^a-z]/g, "")
-          return normalizedKey === normalizedPlace || normalizedPlace.startsWith(normalizedKey)
-        },
-      )?.[1]
-
-    if (placeCoords) {
-      return { lat: placeCoords.lat, lng: placeCoords.lng, source: "block" }
     }
   }
 

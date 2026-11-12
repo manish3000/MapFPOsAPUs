@@ -243,6 +243,19 @@ export const COMMON_LICENSES = [
 ]
 
 // ── Complete Development Blocks for all 33 Districts of Chhattisgarh ──
+// Representative points derived from the bundled Chhattisgarh block boundary file.
+// Used when an imported record only has a district-center coordinate.
+export const BLOCK_COORDINATES: Record<string, { lat: number; lng: number }> = {
+  Ambikapur: { lat: 23.04289, lng: 83.18734 },
+  Batauli: { lat: 22.95136, lng: 83.44700 },
+  Batoli: { lat: 22.95136, lng: 83.44700 },
+  Lakhanpur: { lat: 22.91742, lng: 83.01936 },
+  Lundra: { lat: 23.14311, lng: 83.40128 },
+  Mainpat: { lat: 22.80333, lng: 83.31779 },
+  Sitapur: { lat: 22.76127, lng: 83.55429 },
+  Udaipur: { lat: 22.84585, lng: 82.93929 },
+}
+
 export const CG_DISTRICT_BLOCKS: Record<string, string[]> = {
   Balod: ["Balod", "Dondi", "Dondi Luhara", "Gunderdehi", "Gurur"],
   "Baloda Bazar-Bhatapara": ["Baloda Bazar", "Bhatapara", "Bilaigarh", "Kasdol", "Palari", "Simga"],

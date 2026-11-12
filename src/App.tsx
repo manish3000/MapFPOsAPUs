@@ -9,6 +9,7 @@ import InsightsModal from "./components/common/InsightsModal"
 import HelpModal from "./components/common/HelpModal"
 import AdminDashboard from "./admin/AdminDashboard"
 import AdminLoginPage from "./admin/AdminLoginPage"
+import AnalyticsDashboard from "./components/analytics/AnalyticsDashboard"
 import ViewerIPLimitModal from "./admin/ViewerIPLimitModal"
 import {
   subscribeViewerIP,
@@ -458,6 +459,9 @@ export default function App() {
   // ── Dedicated Dashboard / Login Route (New Tab / Window) ───────────
 
   if (isDedicatedTab) {
+    if (new URLSearchParams(window.location.search).get("view") === "analytics") {
+      return <AnalyticsDashboard onClose={closeOrReturnToMap} />
+    }
     if (auth.currentUser) {
       return <AdminDashboard onClose={closeOrReturnToMap} />
     }
@@ -559,6 +563,10 @@ export default function App() {
             title="Dashboard Guide & Help"
           >
             <Icon name="help" size={13} />
+          </button>
+
+          <button type="button" className="nav-btn nav-btn--dashboard" onClick={() => openDashboardInNewTab("analytics")} title="Open FPO & APU analytics in a new window">
+            <span>Analytics</span><Icon name="external" size={11} className="ext-icon" />
           </button>
 
           {auth.currentUser ? (
