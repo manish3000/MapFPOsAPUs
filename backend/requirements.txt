@@ -14,6 +14,7 @@ geoalchemy2==0.15.2
 openpyxl==3.1.5
 xlrd==2.0.1
 pydantic==2.10.3
+email-validator==2.2.0
 pydantic-settings==2.6.1
 python-dotenv==1.0.1
 httpx==0.28.1

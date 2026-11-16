@@ -1,6 +1,7 @@
 // ── Admin Dashboard Type Definitions ──────────────────────────────────
 
 export interface FPORecord {
+  importSourceData?: Record<string, string>
   id: string
   // ── 38 Authoritative CSV Fields ──
   sNo?: number | string
@@ -145,7 +146,7 @@ export interface AdminUser {
   username: string
   fullName: string
   email: string
-  role: "super_admin" | "admin" | "editor" | "viewer"
+  role: "admin" | "fpo_user" | "apu_user"
   active: boolean
   lastLogin: string
   createdAt: string
@@ -205,7 +206,7 @@ export interface ColumnMapping {
   matched: boolean
 }
 
-export type AdminTab = "analytics" | "fpos" | "apus" | "users" | "bulk-upload" | "settings" | "audit-logs"
+export type AdminTab = "analytics" | "reports" | "fpos" | "apus" | "users" | "bulk-upload" | "settings" | "audit-logs" | "registrations" | "alerts"
 
 export type SortDirection = "asc" | "desc"
 

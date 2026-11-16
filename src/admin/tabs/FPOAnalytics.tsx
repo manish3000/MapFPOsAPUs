@@ -1,3 +1,4 @@
+import { weightKg } from "../../utils/weight"
 // ── FPO Analytics & KPI Dashboard ────────────────────────────────────
 // Authoritative 38-field analytics with official vs sample data segregation,
 // 12 KPI cards, financial comparisons across FY1/FY2/FY3, and interactive charts.
@@ -82,16 +83,10 @@ export default function FPOAnalytics() {
       fy2TotalLakhs > 0 ? (((fy3TotalLakhs - fy2TotalLakhs) / fy2TotalLakhs) * 100).toFixed(1) : "0"
 
     // Quantities
-    const parseQtyMT = (val?: string): number => {
-      if (!val) return 0
-      const num = parseFloat(val.replace(/[^0-9.]/g, ""))
-      if (isNaN(num)) return 0
-      if (val.toLowerCase().includes("quintal") || val.toLowerCase().includes("qtl")) return num * 0.1
-      return num
-    }
+    const parseQtyKG = (val?: string, unit?: string): number => weightKg(val, unit) ?? 0
 
-    const availableSaleQtyMT = activeFPOs.reduce((acc, f) => acc + parseQtyMT(f.availableQuantityForSale), 0)
-    const totalProduceQtyMT = activeFPOs.reduce((acc, f) => acc + parseQtyMT(f.produceQuantity), 0)
+    const availableSaleQtyKG = activeFPOs.reduce((acc, f) => acc + parseQtyKG(f.availableQuantityForSale, (f as any).availableQuantityForSaleUnit), 0)
+    const totalProduceQtyKG = activeFPOs.reduce((acc, f) => acc + parseQtyKG(f.produceQuantity, (f as any).produceQuantityUnit), 0)
 
     return {
       total,
@@ -112,8 +107,8 @@ export default function FPOAnalytics() {
       fy2TotalLakhs,
       fy3TotalLakhs,
       aggregateGrowth,
-      availableSaleQtyMT,
-      totalProduceQtyMT,
+      availableSaleQtyKG,
+      totalProduceQtyKG,
     }
   }, [activeFPOs])
 
@@ -347,7 +342,7 @@ export default function FPOAnalytics() {
           <div className="admin-overview-card__info">
             <span className="admin-overview-card__label">Available for Sale</span>
             <strong className="admin-overview-card__val" style={{ color: "#c2410c" }}>
-              {kpis.availableSaleQtyMT.toLocaleString()} <span style={{ fontSize: 12, fontWeight: 500 }}>MT</span>
+              {kpis.availableSaleQtyKG.toLocaleString()} <span style={{ fontSize: 12, fontWeight: 500 }}>KG</span>
             </strong>
             <small style={{ color: "var(--muted)" }}>Ready commercial aggregation</small>
           </div>
@@ -361,7 +356,7 @@ export default function FPOAnalytics() {
           <div className="admin-overview-card__info">
             <span className="admin-overview-card__label">Total Produce Volume</span>
             <strong className="admin-overview-card__val" style={{ color: "#a16207" }}>
-              {kpis.totalProduceQtyMT.toLocaleString()} <span style={{ fontSize: 12, fontWeight: 500 }}>MT</span>
+              {kpis.totalProduceQtyKG.toLocaleString()} <span style={{ fontSize: 12, fontWeight: 500 }}>KG</span>
             </strong>
             <small style={{ color: "var(--muted)" }}>Annual farm production</small>
           </div>

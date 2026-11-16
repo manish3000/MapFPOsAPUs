@@ -5,7 +5,7 @@ import re
 from typing import Optional
 from fastapi import APIRouter, Depends, File, UploadFile, HTTPException, Form, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, String, Boolean, Float, Integer, text
+from sqlalchemy import select, func, String, Boolean, Float, Integer, text
 from sqlalchemy.exc import IntegrityError
 import pandas as pd
 from pydantic import BaseModel
@@ -21,6 +21,24 @@ from app.seed_demo import apu_records, fpo_records
 from app.utils.data_cleaning import apply_contact_extraction
 
 router = APIRouter()
+
+
+@router.get("/weight-report")
+async def weight_conversion_report(
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Audit original mass values and derived KG without aggregating across crops."""
+    from collections import Counter
+    from app.utils.weights import WEIGHT_FIELDS, weight_columns
+    items = []
+    for model, kind in ((FPO, "FPO"), (APU, "APU")):
+        records = (await db.execute(select(model).where(model.is_active == True))).scalars().all()
+        for record in records:
+            audit = weight_columns({name: getattr(record, name, None) for field in WEIGHT_FIELDS for name in (field, field + "_unit")})["weight_audit"]
+            for field, result in audit.items():
+                items.append({"organization_id": record.id, "organization_type": kind, "field": field, **result})
+    return {"items": items, "summary": dict(Counter(item["status"] for item in items)), "unit": "KG"}
 
 
 # Local fallback centroids used when imported rows have no usable GPS point.
@@ -346,6 +364,7 @@ APU_COLUMN_MAP = {
 for _mapping, _model in ((FPO_COLUMN_MAP, FPO), (APU_COLUMN_MAP, APU)):
     for _column in _model.__table__.columns:
         _mapping.setdefault(_column.name, _column.name)
+        _mapping.setdefault(_column.name.replace("_", " "), _column.name)
 
 
 def _clean_col(raw: str) -> str:
@@ -367,6 +386,13 @@ def _clean_col(raw: str) -> str:
 
 
 def _normalise_columns(df: pd.DataFrame, col_map: dict) -> pd.DataFrame:
+    from app.utils.weights import ALIASES, WEIGHT_FIELDS
+    unit_columns = {}
+    for original in df.columns:
+        match = re.search(r"\(([^()]+)\)\s*$", str(original))
+        target = col_map.get(_clean_col(original))
+        if match and target in WEIGHT_FIELDS and match[1].strip().casefold() in ALIASES:
+            unit_columns[target + "_unit"] = match[1].strip()
     cleaned = [_clean_col(c) for c in df.columns]
     df.columns = cleaned
     rename = {}
@@ -380,7 +406,11 @@ def _normalise_columns(df: pd.DataFrame, col_map: dict) -> pd.DataFrame:
                 # raising a hard error (common when a CSV has two turnover cols).
                 continue
             rename[col] = target
-    return df.rename(columns=rename)
+    result = df.rename(columns=rename)
+    for name, unit in unit_columns.items():
+        if name not in result.columns:
+            result[name] = unit
+    return result
 
 
 def _safe_float(val, default=0.0) -> float:
@@ -394,7 +424,8 @@ def _safe_float(val, default=0.0) -> float:
 
 def _safe_int(val) -> Optional[int]:
     try:
-        return int(float(val))
+        number = float(str(val).replace(",", ""))
+        return int(number) if math.isfinite(number) and number.is_integer() and 0 <= number <= 2147483647 else None
     except Exception:
         return None
 
@@ -437,7 +468,10 @@ def _coerce_model_values(model, values: dict, row_number: int) -> dict:
             continue
 
         try:
-            if isinstance(column.type, Boolean):
+            if name == "import_source_data":
+                import json
+                converted[name] = json.loads(value) if isinstance(value, str) else value
+            elif isinstance(column.type, Boolean):
                 normalized = raw.casefold()
                 if normalized in {"1", "true", "yes", "y"}:
                     converted[name] = True
@@ -498,7 +532,7 @@ def _validate_geo_coordinates(df: pd.DataFrame) -> dict[int, str]:
 def _required_column_errors(model, values: dict) -> list[str]:
     errors = []
     for column in model.__table__.columns:
-        if column.nullable or column.computed or column.default is not None or column.server_default is not None:
+        if column.name == "block" or column.nullable or column.computed or column.default is not None or column.server_default is not None:
             continue
         value = values.get(column.name)
         if value is None or (isinstance(value, str) and not value.strip()):
@@ -544,25 +578,27 @@ async def bulk_import_fpos(
     inserted = 0
     updated = 0
     errors = []
+    weight_review = []
+    skipped = 0
 
     for idx, row in df.iterrows():
-        if idx in geo_errors:
-            errors.append({"row": int(idx) + 2, "error": geo_errors[idx]})
-            continue
         fpo_name = _cell_text(row.get("fpo_name"))
         district = _cell_text(row.get("district"))
         if not fpo_name or not district:
             errors.append({"row": idx + 2, "error": "fpo_name and district are required"})
             continue
 
+        # Scope identity by location and source serial; names alone are not unique.
+        serial = _safe_int(row.get("s_no"))
+        block = _cell_text(row.get("block"))
         with db.no_autoflush:
-            existing = (await db.execute(
-                select(FPO).where(
-                    FPO.fpo_name == fpo_name,
-                    FPO.district == district,
-                    FPO.is_active == True,
-                )
-            )).scalar_one_or_none()
+            candidates = (await db.execute(select(FPO).where(
+                FPO.fpo_name == fpo_name, FPO.district == district,
+                func.coalesce(FPO.block, "") == block, FPO.is_active == True,
+            ))).scalars().all()
+        exact = [item for item in candidates if serial is not None and item.s_no == serial]
+        legacy = [item for item in candidates if item.s_no is None]
+        existing = exact[0] if len(exact) == 1 else legacy[0] if len(legacy) == 1 else None
 
         fpo_data = {
             column.name: (None if pd.isna(row.get(column.name)) else row.get(column.name))
@@ -572,10 +608,27 @@ async def bulk_import_fpos(
         latitude, longitude = _resolve_import_coordinates(
             row.get("latitude"), row.get("longitude"), row.get("block"), row.get("village"), row.get("district")
         )
+        import json
+        source_data = row.get("import_source_data")
+        if isinstance(source_data, str):
+            try:
+                source_data = json.loads(source_data)
+            except (ValueError, TypeError):
+                source_data = None
+        fpo_data["import_source_data"] = source_data if isinstance(source_data, dict) else {str(k): None if pd.isna(v) else str(v) for k, v in row.items()}
+        # Optional bad values must not discard the organization. Keep raw values
+        # in import_source_data and report them while leaving typed values null.
+        for column in FPO.__table__.columns:
+            if column.name in ("fpo_name", "district", "block"):
+                continue
+            raw_value = fpo_data.get(column.name)
+            if isinstance(column.type, String) and column.type.length and raw_value is not None and len(str(raw_value)) > column.type.length:
+                fpo_data[column.name] = None
+                weight_review.append({"row": int(idx) + 2, "field": column.name, "reason": "Value exceeds column length; original preserved in import_source_data"})
         fpo_data.update({
             "fpo_name": fpo_name,
             "district": district,
-            "block": _cell_text(row.get("block")),
+            "block": block,
             "state_name": _cell_text(row.get("state_name")) or "Chhattisgarh",
             "latitude": latitude,
             "longitude": longitude,
@@ -604,6 +657,9 @@ async def bulk_import_fpos(
             errors.append({"row": int(idx) + 2, "error": "; ".join(required_errors)})
             continue
 
+        from app.utils.weights import weight_columns
+        converted = weight_columns(fpo_data)
+        weight_review.append({"row": int(idx) + 2, **converted})
         if existing and mode in ("update", "upsert"):
             try:
                 async with db.begin_nested():
@@ -622,6 +678,9 @@ async def bulk_import_fpos(
                 inserted += 1
             except IntegrityError as exc:
                 errors.append({"row": int(idx) + 2, "error": str(exc.orig or exc)})
+
+        else:
+            skipped += 1
 
     try:
         await db.commit()
@@ -646,9 +705,11 @@ async def bulk_import_fpos(
     return {
         "inserted": inserted,
         "updated": updated,
+        "skipped": skipped,
         "errors": errors,
         "total_rows": len(df),
         "extraction": extraction_audit,
+        "weight_conversion": weight_review,
     }
 
 
@@ -671,6 +732,7 @@ async def bulk_import_apus(
     inserted = 0
     updated = 0
     errors = []
+    weight_review = []
 
     for idx, row in df.iterrows():
         if idx in geo_errors:
@@ -709,6 +771,9 @@ async def bulk_import_apus(
             errors.append({"row": int(idx) + 2, "error": "; ".join(required_errors)})
             continue
 
+        from app.utils.weights import weight_columns
+        converted = weight_columns(apu_data)
+        weight_review.append({"row": int(idx) + 2, **converted})
         if existing and mode in ("update", "upsert"):
             try:
                 async with db.begin_nested():
@@ -748,7 +813,7 @@ async def bulk_import_apus(
     db.add(log)
     await db.commit()
 
-    return {"inserted": inserted, "updated": updated, "errors": errors, "total_rows": len(df), "extraction": extraction_audit}
+    return {"inserted": inserted, "updated": updated, "errors": errors, "total_rows": len(df), "extraction": extraction_audit, "weight_conversion": weight_review}
 
 
 @router.post("/preview")

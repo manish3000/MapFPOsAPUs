@@ -1,4 +1,5 @@
 import { useMemo, useState, useEffect } from "react"
+import { Navigate, useLocation, useNavigate } from "react-router-dom"
 import Icon from "./components/common/Icon"
 import LeafletMap from "./components/map/LeafletMap"
 import ProfileDrawer from "./components/profile/ProfileDrawer"
@@ -9,6 +10,7 @@ import InsightsModal from "./components/common/InsightsModal"
 import HelpModal from "./components/common/HelpModal"
 import AdminDashboard from "./admin/AdminDashboard"
 import AdminLoginPage from "./admin/AdminLoginPage"
+import OrganizationDashboard from "./admin/OrganizationDashboard"
 import AnalyticsDashboard from "./components/analytics/AnalyticsDashboard"
 import ViewerIPLimitModal from "./admin/ViewerIPLimitModal"
 import {
@@ -18,7 +20,7 @@ import {
   releaseViewerSession,
 } from "./admin/viewerIpGuard"
 import type { ViewerIPStatus } from "./admin/viewerIpGuard"
-import { useAuthStore, initAuth, logout } from "./admin/authStore"
+import { useAuthStore, getAuthState, initAuth, logout } from "./admin/authStore"
 import { useAdminStore, getIntegratedMarkers, refreshAdminRecords, refreshDashboardSettings, refreshAuditLogs, refreshAdminUsers, seedServerRegistryIfEmpty } from "./admin/adminStore"
 import { ROLE_LABELS } from "./admin/authTypes"
 import "./admin/admin.css"
@@ -30,7 +32,7 @@ import { sharedCrops } from "./utils/matching"
 import { resolveMarkerCoordinates } from "./utils/geolocation"
 import { fetchRoadRoute } from "./utils/roadRouting"
 import type { RoadRoute } from "./utils/roadRouting"
-import { openDashboardInNewTab, isDashboardRoute, closeOrReturnToMap } from "./utils/navigation"
+import { dashboardPathForRole } from "./utils/appRoutes"
 
 const MAP_PREFERENCES_KEY = "cg-fpo-apu-map-preferences-v1"
 
@@ -86,17 +88,18 @@ export default function App() {
   const [matchmakerOpen, setMatchmakerOpen] = useState<boolean>(false)
   const [insightsOpen, setInsightsOpen] = useState<boolean>(false)
   const [helpOpen, setHelpOpen] = useState<boolean>(false)
-  const [adminView, setAdminView] = useState<"closed" | "login" | "dashboard">("closed")
+  const location = useLocation()
+  const navigate = useNavigate()
   const auth = useAuthStore()
   const { fpos, apus } = useAdminStore()
 
   useEffect(() => { void refreshAdminRecords() }, [])
   useEffect(() => {
-    if (auth.currentUser && (auth.currentUser.role === "admin" || auth.currentUser.role === "super_admin")) {
+    if (auth.currentUser?.role === "admin") {
       void seedServerRegistryIfEmpty()
       void refreshDashboardSettings()
       void refreshAuditLogs()
-      if (auth.currentUser.role === "super_admin") void refreshAdminUsers()
+      void refreshAdminUsers()
     }
   }, [auth.currentUser])
 
@@ -107,7 +110,8 @@ export default function App() {
     }, 260)
     return () => clearTimeout(timer)
   }, [sidebarCollapsed])
-  const isDedicatedTab = isDashboardRoute()
+  const routePath = location.pathname.replace(/\/$/, "") || "/"
+  const isDedicatedTab = routePath !== "/"
 
 
   // Live integrated markers synced from admin database
@@ -458,24 +462,48 @@ export default function App() {
 
   // ── Dedicated Dashboard / Login Route (New Tab / Window) ───────────
 
-  if (isDedicatedTab) {
-    if (new URLSearchParams(window.location.search).get("view") === "analytics") {
-      return <AnalyticsDashboard onClose={closeOrReturnToMap} />
-    }
-    if (auth.currentUser) {
-      return <AdminDashboard onClose={closeOrReturnToMap} />
-    }
-    return (
-      <div className="admin-overlay">
-        <AdminLoginPage
-          onBackToMap={closeOrReturnToMap}
-          onLoginSuccess={() => {
-            // authStore updates session, triggering immediate render of AdminDashboard
-          }}
-        />
-      </div>
-    )
+  const adminPaths = new Set(["/admin/dashboard", "/admin/fpos", "/admin/apus", "/admin/users", "/admin/approvals", "/admin/alerts", "/admin/bulk-upload", "/admin/settings", "/admin/audit-logs", "/settings", "/reports"])
+  const fpoPaths = new Set(["/fpo/dashboard", "/fpo/entries", "/fpo/analytics", "/fpo/bulk-upload"])
+  const apuPaths = new Set(["/apu/dashboard", "/apu/entries", "/apu/analytics", "/apu/bulk-upload"])
+  const requestedPath = (location.state as { from?: string } | null)?.from
+  const signedInPath = () => {
+    const role = getAuthState().currentUser?.role
+    if (role === "admin" && requestedPath && (requestedPath.startsWith("/admin/") || requestedPath === "/settings" || requestedPath === "/reports")) return requestedPath
+    if (role === "fpo_user" && requestedPath?.startsWith("/fpo/")) return requestedPath
+    if (role === "apu_user" && requestedPath?.startsWith("/apu/")) return requestedPath
+    return dashboardPathForRole(role)
   }
+
+  if (location.pathname !== routePath) return <Navigate to={{ pathname: routePath, search: location.search, hash: location.hash }} replace />
+
+  if (routePath === "/login") {
+    if (!auth.initialized) return <RouteLoading />
+    if (auth.currentUser) return <Navigate to={dashboardPathForRole(auth.currentUser.role)} replace />
+    return <div className="admin-overlay"><AdminLoginPage onBackToMap={() => navigate("/")} onLoginSuccess={() => navigate(signedInPath(), { replace: true })} /></div>
+  }
+
+  if (adminPaths.has(routePath)) {
+    if (!auth.initialized) return <RouteLoading />
+    if (!auth.currentUser) return <Navigate to="/login" replace state={{ from: routePath }} />
+    if (auth.currentUser.role !== "admin") return <RouteAccessDenied message="This page is for Admin accounts." homePath={dashboardPathForRole(auth.currentUser.role)} />
+    return <AdminDashboard onClose={() => navigate("/")} />
+  }
+
+  if (routePath === "/analytics") {
+    if (auth.currentUser && auth.currentUser.role !== "admin") return <Navigate to={dashboardPathForRole(auth.currentUser.role)} replace />
+    return <AnalyticsDashboard onClose={() => navigate("/")} />
+  }
+
+  if (fpoPaths.has(routePath) || apuPaths.has(routePath)) {
+    if (!auth.initialized) return <RouteLoading />
+    if (!auth.currentUser) return <Navigate to="/login" replace state={{ from: routePath }} />
+    const requiredRole = fpoPaths.has(routePath) ? "fpo_user" : "apu_user"
+    if (auth.currentUser.role !== requiredRole) return <RouteAccessDenied message={`This page is for ${requiredRole === "fpo_user" ? "FPO" : "APU"} accounts.`} homePath={dashboardPathForRole(auth.currentUser.role)} />
+    return <OrganizationDashboard onLogout={() => navigate("/login", { replace: true })} />
+  }
+
+  if (routePath !== "/") return <RouteNotFound onHome={() => navigate("/")} />
+  if (auth.currentUser && auth.currentUser.role !== "admin") return <Navigate to={dashboardPathForRole(auth.currentUser.role)} replace />
 
   return (
     <div className="app-shell">
@@ -565,8 +593,8 @@ export default function App() {
             <Icon name="help" size={13} />
           </button>
 
-          <button type="button" className="nav-btn nav-btn--dashboard" onClick={() => openDashboardInNewTab("analytics")} title="Open FPO & APU analytics in a new window">
-            <span>Analytics</span><Icon name="external" size={11} className="ext-icon" />
+          <button type="button" className="nav-btn nav-btn--dashboard" onClick={() => navigate("/analytics")} title="Open FPO & APU analytics">
+            <span>Analytics</span>
           </button>
 
           {auth.currentUser ? (
@@ -574,8 +602,8 @@ export default function App() {
               <button
                 type="button"
                 className="nav-btn nav-btn--dashboard"
-                onClick={() => openDashboardInNewTab("dashboard")}
-                title="Open Dashboard (opens in new browser tab / window)"
+                onClick={() => navigate(dashboardPathForRole(auth.currentUser?.role))}
+                title="Open your dashboard"
               >
                 <Icon name="lock" size={12} />
                 <span className="full-text">Open Dashboard</span>
@@ -584,8 +612,8 @@ export default function App() {
               </button>
               <div
                 className="nav-btn nav-btn--user"
-                title={`Logged in as ${auth.currentUser.fullName} (${ROLE_LABELS[auth.currentUser.role]}) · Click to open Dashboard in new tab`}
-                onClick={() => openDashboardInNewTab("dashboard")}
+                title={`Logged in as ${auth.currentUser.fullName} (${ROLE_LABELS[auth.currentUser.role]}) · Open dashboard`}
+                onClick={() => navigate(dashboardPathForRole(auth.currentUser?.role))}
                 style={{ cursor: "pointer" }}
               >
                 <span className="user-avatar" style={{ background: auth.currentUser.role === 'admin' ? '#15803d' : '#0284c7', color: 'white' }}>
@@ -599,7 +627,7 @@ export default function App() {
               <button
                 type="button"
                 className="nav-btn nav-btn--icon"
-                onClick={() => { logout(); }}
+                onClick={() => { logout(); navigate("/") }}
                 title="Sign out"
                 style={{ color: '#ef4444' }}
               >
@@ -610,11 +638,11 @@ export default function App() {
             <button
               type="button"
               className="nav-btn nav-btn--dashboard"
-              onClick={() => openDashboardInNewTab("login")}
-              title="Login / Open Dashboard (opens in new browser tab / window)"
+              onClick={() => navigate("/login")}
+              title="Sign in"
             >
               <Icon name="lock" size={12} />
-              <span className="full-text">Login / Open Dashboard</span>
+              <span className="full-text">Login</span>
               <span className="short-text">Login</span>
               <Icon name="external" size={11} className="ext-icon" />
             </button>
@@ -1010,26 +1038,11 @@ export default function App() {
       <HelpModal isOpen={helpOpen} onClose={() => setHelpOpen(false)} />
 
 
-      {/* 4. Admin Login Page */}
-      {adminView === "login" && !auth.currentUser && (
-        <div className="admin-overlay">
-          <AdminLoginPage
-            onBackToMap={() => setAdminView("closed")}
-            onLoginSuccess={() => setAdminView("dashboard")}
-          />
-        </div>
-      )}
-
-      {/* 5. Admin Dashboard (auth-gated) */}
-      {adminView === "dashboard" && auth.currentUser && (
-        <AdminDashboard onClose={() => setAdminView("closed")} />
-      )}
-
-      {/* 6. Viewer Single-IP Access Limiter Modal (active when second viewer opens from same IP) */}
-      {!auth.currentUser && viewerStatus.isBlocked && adminView !== "login" && !isDedicatedTab && (
+      {/* Viewer Single-IP Access Limiter Modal (active on the public map route) */}
+      {!auth.currentUser && viewerStatus.isBlocked && !isDedicatedTab && (
         <ViewerIPLimitModal
           status={viewerStatus}
-          onAdminLoginClick={() => openDashboardInNewTab("login")}
+          onAdminLoginClick={() => navigate("/login")}
         />
       )}
 
@@ -1063,4 +1076,17 @@ export default function App() {
       )}
     </div>
   )
+}
+
+function RouteLoading() {
+  return <main className="route-status"><span className="route-spinner" /><p>Loading your secure workspace…</p></main>
+}
+
+function RouteAccessDenied({ message, homePath }: { message: string; homePath: string }) {
+  const navigate = useNavigate()
+  return <main className="route-status"><div className="route-status-card"><span className="route-status-icon">🔒</span><h1>Access denied</h1><p>{message}</p><button type="button" onClick={() => navigate(homePath, { replace: true })}>Go to your dashboard</button><button type="button" className="route-secondary" onClick={() => { logout(); navigate("/login", { replace: true }) }}>Sign in with another account</button></div></main>
+}
+
+function RouteNotFound({ onHome }: { onHome: () => void }) {
+  return <main className="route-status"><div className="route-status-card"><span className="route-status-code">404</span><h1>Page not found</h1><p>That section does not exist or may have moved.</p><button type="button" onClick={onHome}>Return to the map</button></div></main>
 }

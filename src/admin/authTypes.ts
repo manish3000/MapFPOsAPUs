@@ -1,8 +1,9 @@
 // ── Auth Type Definitions ────────────────────────────────────────────
 
-// Two roles supported: Admin (full permissions) and Viewer (read-only public access)
-// Also supports legacy role strings for backward compatibility during transition.
-export type AuthRole = "admin" | "viewer" | "super_admin" | "district_officer" | "data_entry"
+// The public map is unauthenticated; authenticated accounts are Admin or FPO/APU.
+export type AuthRole = "admin" | "fpo_user" | "apu_user"
+export type AccountStatus = "pending" | "approved" | "suspended" | "deactivated" | "rejected"
+export type VerificationStatus = "pending" | "verified" | "rejected" | "info_required"
 
 export interface AuthConfig {
   TESTING_MODE: boolean          // In testing mode: OTP bypassed, direct login, simplified roles
@@ -28,6 +29,9 @@ export interface AuthUser {
   email: string
   fullName: string
   role: AuthRole
+  accountStatus?: AccountStatus
+  organizationId?: string
+  organizationName?: string
   district?: string
   active: boolean
   locked: boolean
@@ -100,10 +104,8 @@ export interface RolePermissions {
 
 export const ROLE_LABELS: Record<string, string> = {
   admin: "Admin",
-  super_admin: "Admin",
-  viewer: "Viewer",
-  district_officer: "District Officer",
-  data_entry: "Data Entry",
+  fpo_user: "FPO",
+  apu_user: "APU",
 }
 
 export const ROLE_PERMISSIONS: Record<string, RolePermissions> = {
@@ -125,53 +127,18 @@ export const ROLE_PERMISSIONS: Record<string, RolePermissions> = {
     canViewOwnDistrictOnly: false,
     requiresApproval: false,
   },
-  super_admin: {
-    canViewFPOs: true,
-    canEditFPOs: true,
-    canDeleteFPOs: true,
-    canVerifyFPOs: true,
-    canViewAPUs: true,
-    canEditAPUs: true,
-    canDeleteAPUs: true,
-    canVerifyAPUs: true,
-    canBulkUpload: true,
-    canExport: true,
-    canManageUsers: true,
-    canManageSettings: true,
-    canViewAuditLogs: true,
-    canViewOwnDistrictOnly: false,
-    requiresApproval: false,
-  },
-  // Viewer role: Direct public read-only access without login or account
-  viewer: {
-    canViewFPOs: true,
-    canEditFPOs: false,
-    canDeleteFPOs: false,
-    canVerifyFPOs: false,
-    canViewAPUs: true,
-    canEditAPUs: false,
-    canDeleteAPUs: false,
-    canVerifyAPUs: false,
-    canBulkUpload: false,
-    canExport: false,
-    canManageUsers: false,
-    canManageSettings: false,
-    canViewAuditLogs: false,
-    canViewOwnDistrictOnly: false,
-    requiresApproval: false,
-  },
-  district_officer: {
+  fpo_user: {
     canViewFPOs: true, canEditFPOs: true, canDeleteFPOs: false, canVerifyFPOs: false,
-    canViewAPUs: true, canEditAPUs: true, canDeleteAPUs: false, canVerifyAPUs: false,
-    canBulkUpload: false, canExport: true,
+    canViewAPUs: false, canEditAPUs: false, canDeleteAPUs: false, canVerifyAPUs: false,
+    canBulkUpload: true, canExport: false,
     canManageUsers: false, canManageSettings: false, canViewAuditLogs: false,
-    canViewOwnDistrictOnly: true, requiresApproval: false,
+    canViewOwnDistrictOnly: false, requiresApproval: false,
   },
-  data_entry: {
-    canViewFPOs: true, canEditFPOs: true, canDeleteFPOs: false, canVerifyFPOs: false,
+  apu_user: {
+    canViewFPOs: false, canEditFPOs: false, canDeleteFPOs: false, canVerifyFPOs: false,
     canViewAPUs: true, canEditAPUs: true, canDeleteAPUs: false, canVerifyAPUs: false,
-    canBulkUpload: false, canExport: false,
+    canBulkUpload: true, canExport: false,
     canManageUsers: false, canManageSettings: false, canViewAuditLogs: false,
-    canViewOwnDistrictOnly: false, requiresApproval: true,
+    canViewOwnDistrictOnly: false, requiresApproval: false,
   },
 }

@@ -198,14 +198,29 @@ export async function parseFile(file: File): Promise<{ headers: string[]; rows: 
     }
     const headers = rawHeaders
 
-    const rows = rawData
-      .slice(headerIdx + 1)
-      .map((r: any[]) => {
-        const filled = r.map((c: any) => String(c !== undefined && c !== null ? c : "").trim())
-        while (filled.length < headers.length) filled.push("")
-        return filled.slice(0, headers.length)
-      })
-      .filter((r: string[]) => r.some((c) => c.length > 0))
+    // Expand only explicit merged FPO spans. Never forward-fill unrelated rows.
+    const nameColumn = headers.findIndex(h => /^fpo name$/i.test(h))
+    const sourceColumn = headers.length
+    headers.push("Source FPO Row")
+    if (nameColumn >= 0) {
+      for (const area of sheet["!merges"] || []) {
+        if (area.s.c <= nameColumn && area.e.c >= nameColumn && rawData[area.s.r]?.[nameColumn]) {
+          for (let r = area.s.r; r <= area.e.r; r++) {
+            rawData[r] ||= []
+            rawData[r][sourceColumn] = String(area.s.r + 1)
+            for (let c = 0; c < sourceColumn; c++) {
+              // Parent attributes only; crop/product/quantity cells remain child data.
+              if (c === nameColumn || (c < nameColumn && !rawData[r][c])) rawData[r][c] = rawData[area.s.r][c]
+            }
+          }
+        }
+      }
+    }
+    const rows = rawData.slice(headerIdx + 1).map((r: any[], index) => {
+      const filled = Array.from({ length: headers.length }, (_, c) => String(r[c] ?? "").trim())
+      if (nameColumn >= 0 && filled[nameColumn] && !filled[sourceColumn]) filled[sourceColumn] = String(headerIdx + index + 2)
+      return filled
+    }).filter(r => r.some(c => c.length > 0))
 
     return { headers, rows }
   } else {
@@ -216,6 +231,10 @@ export async function parseFile(file: File): Promise<{ headers: string[]; rows: 
 
 // ── Robust Prioritized Regex Patterns for 38 Columns ────────────────
 const FPO_FIELD_PATTERNS: { field: string; pattern: RegExp }[] = [
+  { field: "sourceFpoRow", pattern: /^source fpo row$/i },
+  { field: "sNo", pattern: /^serial no/i },
+  { field: "activityOrProductFocus", pattern: /^name of work$/i },
+  { field: "companyStatus", pattern: /^status$/i },
   { field: "cropName", pattern: /^crop$/i },
   { field: "latitude", pattern: /^gps\s*lat$/i },
   { field: "longitude", pattern: /^gps\s*long$/i },
@@ -250,13 +269,13 @@ const FPO_FIELD_PATTERNS: { field: string; pattern: RegExp }[] = [
   { field: "ceoContact", pattern: /ceo\s*contact|मुख्य\s*कार्यपालन.*संपर्क/i },
   { field: "alternativeContact", pattern: /alternative\s*contact|alternate\s*contact|वैकल्पिक\s*संपर्क/i },
   { field: "licenses", pattern: /licenses|लाइसेंस|अनुज्ञप्तियाँ/i },
-  { field: "cropName", pattern: /crop\s*name|फसल\s*का\s*नाम/i },
+  { field: "cropName", pattern: /^crop$|crop\s*name|फसल\s*का\s*नाम/i },
   { field: "availableQuantityForSale", pattern: /available\s*quana?tity|विक्रय\s*हेतु\s*उपलब्ध|quantity\s*for\s*sale/i },
   { field: "brandName", pattern: /brand\s*name|ब्रांड\s*का\s*नाम/i },
   { field: "workingProductName", pattern: /working\s*product|कार्यरत\s*उत्पाद/i },
   { field: "produceQuantity", pattern: /produce\s*quantity|उत्पादित\s*मात्रा|production\s*volume/i },
-  { field: "latitude", pattern: /gps\s*latitude|जीपीएस\s*अक्षांश|^latitude$/i },
-  { field: "longitude", pattern: /gps\s*longitude|जीपीएस\s*देशांतर|^longitude$/i },
+  { field: "latitude", pattern: /gps\s*lat$|gps\s*latitude|जीपीएस\s*अक्षांश|^latitude$/i },
+  { field: "longitude", pattern: /gps\s*long$|gps\s*longitude|जीपीएस\s*देशांतर|^longitude$/i },
   { field: "mainMarkets", pattern: /main\s*markets|प्रमुख\s*बाजार|प्रमुख\s*बाज़ार/i },
   { field: "remarks", pattern: /remarks|टिप्पणी/i },
 ]
@@ -318,14 +337,14 @@ export function validateFPORow(data: Record<string, string>): ValidationError[] 
     errors.push({ field: "district", message: "District is required", severity: "error" })
   }
   if (!data.block?.trim()) {
-    errors.push({ field: "block", message: "Block is required", severity: "error" })
+    errors.push({ field: "block", message: "Block is missing; retained for review", severity: "warning" })
   }
 
   // GPS coordinates validation
   if (data.latitude) {
     const lat = parseFloat(data.latitude)
     if (isNaN(lat) || lat < -90 || lat > 90) {
-      errors.push({ field: "latitude", message: "Latitude must be a valid number between -90 and 90", severity: "error" })
+      errors.push({ field: "latitude", message: "Latitude must be a valid number between -90 and 90", severity: "warning" })
     } else if (lat < 17 || lat > 26) {
       errors.push({ field: "latitude", message: "Latitude appears outside central India (approx 17°N to 26°N)", severity: "warning" })
     }
@@ -336,7 +355,7 @@ export function validateFPORow(data: Record<string, string>): ValidationError[] 
   if (data.longitude) {
     const lng = parseFloat(data.longitude)
     if (isNaN(lng) || lng < -180 || lng > 180) {
-      errors.push({ field: "longitude", message: "Longitude must be a valid number between -180 and 180", severity: "error" })
+      errors.push({ field: "longitude", message: "Longitude must be a valid number between -180 and 180", severity: "warning" })
     } else if (lng < 79 || lng > 86) {
       errors.push({ field: "longitude", message: "Longitude appears outside central India (approx 79°E to 86°E)", severity: "warning" })
     }
@@ -348,14 +367,14 @@ export function validateFPORow(data: Record<string, string>): ValidationError[] 
   const totalMem = parseOptionalCount(data.members)
   const womenMem = parseOptionalCount(data.womenMembers)
 
-  if (Number.isNaN(totalMem)) errors.push({ field: "members", message: "Member count must be a whole non-negative number", severity: "error" })
-  if (Number.isNaN(womenMem)) errors.push({ field: "womenMembers", message: "Women member count must be a whole non-negative number", severity: "error" })
+  if (Number.isNaN(totalMem)) errors.push({ field: "members", message: "Member count must be a whole non-negative number", severity: "warning" })
+  if (Number.isNaN(womenMem)) errors.push({ field: "womenMembers", message: "Women member count must be a whole non-negative number", severity: "warning" })
 
   if (totalMem !== undefined && womenMem !== undefined && !Number.isNaN(totalMem) && !Number.isNaN(womenMem) && womenMem > totalMem) {
     errors.push({
       field: "womenMembers",
       message: `Women members (${womenMem}) cannot exceed total members (${totalMem})`,
-      severity: "error",
+      severity: "warning",
     })
   }
 
@@ -436,7 +455,7 @@ function parseOptionalCount(raw?: string): number | undefined {
   const value = raw?.trim() || ""
   if (!value || /^(n\/a|na|-)$/i.test(value)) return undefined
   const count = Number(value.replace(/,/g, ""))
-  return Number.isSafeInteger(count) && count >= 0 ? count : NaN
+  return Number.isSafeInteger(count) && count >= 0 && count <= 2147483647 ? count : NaN
 }
 
 export function cleanDate(raw?: string | null): string {
@@ -469,6 +488,11 @@ export function cleanDistrictAndBlock(district?: string, block?: string): { dist
 }
 
 // ── Check duplicates by Registration Number / CIN or FPO Name ──────
+export function fpoImportKey(row: Record<string, unknown>, fallback = ""): string {
+  const clean = (value: unknown) => String(value ?? "").trim().replace(/\s+/g, " ").toLowerCase()
+  return JSON.stringify([clean(row.district), clean(row.block), clean(row.fpoName), (/^\d+(?:\.0+)?$/.test(clean(row.sNo)) ? String(Number(row.sNo)) : clean(row.sNo)) || clean(row.sourceFpoRow) || fallback])
+}
+
 export function detectDuplicatesFPO(
   rows: Record<string, string>[],
   existing: FPORecord[]
@@ -476,19 +500,8 @@ export function detectDuplicatesFPO(
   const seenInBatch = new Map<string, string>()
 
   return rows.map((row) => {
-    const regNo = (row.registrationNumber || "").toLowerCase().trim()
-    const name = (row.fpoName || "").toLowerCase().trim()
-    const cleanReg = regNo && regNo !== "n/a" && regNo !== "na" && regNo !== "-" ? regNo : ""
-    const cleanName = name.replace(/[^a-z0-9]/g, "")
-
-    // 1. Check against existing database records
-    const existingMatch = existing.find((f) => {
-      const exReg = (f.registrationNumber || "").toLowerCase().trim()
-      const exName = (f.fpoName || "").toLowerCase().trim().replace(/[^a-z0-9]/g, "")
-      if (cleanReg && exReg && exReg === cleanReg) return true
-      if (cleanName && exName && exName === cleanName) return true
-      return false
-    })
+    const batchKey = fpoImportKey(row)
+    const existingMatch = existing.find((f) => fpoImportKey(f as unknown as Record<string, unknown>) === batchKey)
 
     if (existingMatch) {
       return {
@@ -500,7 +513,6 @@ export function detectDuplicatesFPO(
     }
 
     // 2. Check if already seen earlier in this upload batch (multi-crop row)
-    const batchKey = cleanReg || cleanName
     if (batchKey && seenInBatch.has(batchKey)) {
       const priorName = seenInBatch.get(batchKey)!
       return {
@@ -668,10 +680,7 @@ export function rowsToFPORecords(
     .filter((r) => r.selected && !r.errors.some((error) => error.severity === "error"))
     .forEach((r) => {
       const d = r.data
-      const reg = (d.registrationNumber || "").toLowerCase().trim()
-      const cleanReg = reg && reg !== "n/a" && reg !== "na" && reg !== "-" ? reg : ""
-      const cleanName = (d.fpoName || "").toLowerCase().trim().replace(/[^a-z0-9]/g, "")
-      const key = cleanReg || cleanName || `row_${r.rowIndex}`
+      const key = fpoImportKey(d, `row_${r.rowIndex}`)
 
       const rawCrop = (d.cropName || "").trim()
       const cropsInRow = rawCrop
@@ -724,7 +733,7 @@ export function rowsToFPORecords(
       }
     })
 
-  return Array.from(fpoGroups.values()).map(({ primaryRow, crops, workingProducts, brands }) => {
+  return Array.from(fpoGroups.values()).map(({ primaryRow, crops, workingProducts, brands, allRows }) => {
     const d = primaryRow.data
     const rawMem = parseOptionalCount(d.members)
     const rawWomenMem = parseOptionalCount(d.womenMembers)
@@ -755,11 +764,11 @@ export function rowsToFPORecords(
       : (d.cropName || "").split(/[;,/|]/).map((crop) => crop.trim()).filter(Boolean)
 
     const extractedPin = extractPincode(d.pincode) || extractPincode(d.fpoAddress) || undefined
-    let lat = parseFloat(d.latitude) || 0
-    let lng = parseFloat(d.longitude) || 0
+    let lat = Number(d.latitude) || 0
+    let lng = Number(d.longitude) || 0
 
     // Auto-resolve GPS coordinates via address/PIN/district if missing or 0
-    if (!lat || !lng || isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) {
+    if (!lat || !lng || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
       const resolved = resolveMarkerCoordinates({
         x: lng,
         y: lat,
@@ -776,6 +785,7 @@ export function rowsToFPORecords(
 
     return {
       // 38 Authoritative CSV Fields
+      importSourceData: { ...d, sourceRowsJson: JSON.stringify(allRows.map(row => row.data)) },
       sNo: d.sNo || undefined,
       district: cleanDist,
       block: cleanBlk,
@@ -845,7 +855,7 @@ export function rowsToAPURecords(
       let lat = parseFloat(r.data.latitude) || 0
       let lng = parseFloat(r.data.longitude) || 0
 
-      if (!lat || !lng || isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) {
+      if (!lat || !lng || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
         const resolved = resolveMarkerCoordinates({
           x: lng,
           y: lat,
@@ -924,10 +934,10 @@ export function getBilingualFPOTemplate(): string {
     "780",
     "Seed, Fertilizer & FSSAI",
     "Paddy; Vegetables; Pulses",
-    "500 MT",
+    "500000 KG",
     "Bihan Gold",
     "Organic Rice, Cold-pressed Mustard Oil",
-    "1200 MT",
+    "1200000 KG",
     "21.1952",
     "81.9682",
     "Yes",
@@ -947,7 +957,7 @@ export function getBilingualFPOTemplate(): string {
 export function getAPUTemplate(): string {
   return [
     "APU Name,State,District,Address,Contact Details,Industry Type,Major Crops,Raw Material Requirements,Processing Capacity,Procurement Quantity,Latitude,Longitude",
-    '"Bilaspur Grain Processing Centre",Chhattisgarh,Bilaspur,"Industrial Area Phase-II, Bilaspur",+91-9425200000,"Rice Milling","Paddy; Maize","Paddy, Maize","500 MT/season","400 MT",22.0835,82.1473',
+    '"Bilaspur Grain Processing Centre",Chhattisgarh,Bilaspur,"Industrial Area Phase-II, Bilaspur",+91-9425200000,"Rice Milling","Paddy; Maize","Paddy, Maize","500000 KG","400000 KG",22.0835,82.1473',
   ].join("\n")
 }
 

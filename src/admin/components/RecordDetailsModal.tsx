@@ -1,3 +1,4 @@
+import { formatWeight } from "../../utils/weight"
 // ── Record Details Modal Component ──────────────────────────────────
 // Full modal viewer for FPO and APU records with formatted fields organized
 // into official sections matching the 38-column specification.
@@ -257,7 +258,7 @@ export default function RecordDetailsModal({
               </div>
               <div>
                 <small>Total Produce Quantity:</small>
-                <span>{isFpo ? fpo?.produceQuantity || "—" : "—"}</span>
+                <span>{isFpo ? formatWeight(fpo?.produceQuantity) || "—" : "—"}</span>
               </div>
               <div>
                 <small>Licenses (लाइसेंस विवरण):</small>

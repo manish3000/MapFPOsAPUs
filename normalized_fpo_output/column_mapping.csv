@@ -1,0 +1,41 @@
+﻿original_header,normalized_header
+Serial No. ,serial_no
+District,district
+Block,block
+Village,village
+FPO Name,fpo_name
+Legal Form of FPO (Cooperative Society/Registered Company),legal_form_of_fpo_cooperative_society_registered_company
+Registration No. (CIN No.),registration_no_cin_no
+Registeration Date,registeration_date
+Address of FPO (add pin-code)),address_of_fpo_add_pin_code
+Promoting Agency,promoting_agency
+"If Others Promoting Agency, Specify Name",if_others_promoting_agency_specify_name
+Name of Fund,name_of_fund
+Name of Resource Institution,name_of_resource_institution
+Name of CBBO/POPI,name_of_cbbo_popi
+CBBO/POPI Contact No. ,cbbo_popi_contact_no
+Email ID,email_id
+CEO Name,ceo_name
+CEO Contact No.,ceo_contact_no
+Alternative Contact No. ,alternative_contact_no
+No. of Members,no_of_members
+Women Members,women_members
+Licenses,licenses
+Crop,crop
+Available Quantity for sale purpose,available_quantity_for_sale_purpose
+Brand Name,brand_name
+Working Product Name,working_product_name
+Produce Quantity,produce_quantity
+GPS Lat,gps_lat
+GPS Long,gps_long
+Processing Facility (Y/N),processing_facility_y_n
+Willing for Pilot / Contract Farming (Y/N),willing_for_pilot_contract_farming_y_n
+Main Markets,main_markets
+Annual Turnover FY1 (₹),annual_turnover_fy1
+Annual Turnover FY2 (₹),annual_turnover_fy2
+Annual Turnover FY3 (₹),annual_turnover_fy3
+Net Profit/Loss FY3 (₹),net_profit_loss_fy3
+Turnover Growth FY2→FY3 (%),turnover_growth_fy2_fy3
+Name of Work,name_of_work
+Remarks,remarks
+Status,status

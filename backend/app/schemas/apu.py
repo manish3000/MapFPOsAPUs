@@ -9,6 +9,8 @@ class APUBase(BaseModel):
     apu_name: str
     district: str
     state: str = "Chhattisgarh"
+    legal_form: Optional[str] = None
+    registration_number: Optional[str] = None
     address: Optional[str] = None
     pincode: Optional[str] = None
     contact_details: Optional[str] = None
@@ -19,6 +21,13 @@ class APUBase(BaseModel):
     major_crops: Optional[str] = None
     commodities: Optional[str] = None
     raw_material_requirements: Optional[str] = None
+    produce_quantity_unit: Optional[str] = None
+    available_quantity_for_sale_unit: Optional[str] = None
+    procurement_quantity_unit: Optional[str] = None
+    processing_capacity_unit: Optional[str] = None
+    raw_material_requirements_unit: Optional[str] = None
+    produce_quantity: Optional[str] = None
+    available_quantity_for_sale: Optional[str] = None
     processing_capacity: Optional[str] = None
     procurement_quantity: Optional[str] = None
     total_land_coverage: Optional[str] = None
@@ -75,6 +84,13 @@ class APUUpdate(APUBase):
 
 
 class APUOut(APUBase):
+    produce_quantity_kg: Optional[float] = None
+    available_quantity_for_sale_kg: Optional[float] = None
+    procurement_quantity_kg: Optional[float] = None
+    processing_capacity_kg: Optional[float] = None
+    raw_material_requirements_kg: Optional[float] = None
+    weight_audit: Optional[dict] = None
+
     id: str
     is_active: bool
     created_at: datetime

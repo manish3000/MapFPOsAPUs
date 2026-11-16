@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
 
 from app.core.database import get_db
-from app.core.deps import require_admin
+from app.core.deps import get_optional_user, require_admin
 from app.models.apu import APU
 from app.models.audit import AuditLog
 from app.models.user import User
@@ -32,9 +32,15 @@ async def list_apus(
     verified: bool | None = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=500),
+    current_user: User | None = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ):
     q = select(APU).where(APU.is_active == True)
+    if current_user and current_user.role in ("fpo_user", "apu_user"):
+        if current_user.role != "apu_user" or not current_user.organization_id:
+            q = q.where(APU.id == "")
+        else:
+            q = q.where(APU.id == current_user.organization_id)
     if district:
         q = q.where(APU.district.ilike(f"%{district}%"))
     if crop:
@@ -60,7 +66,9 @@ async def list_apus(
 
 
 @router.get("/{apu_id}", response_model=APUOut)
-async def get_apu(apu_id: str, db: AsyncSession = Depends(get_db)):
+async def get_apu(apu_id: str, current_user: User | None = Depends(get_optional_user), db: AsyncSession = Depends(get_db)):
+    if current_user and current_user.role in ("fpo_user", "apu_user") and (current_user.role != "apu_user" or current_user.organization_id != apu_id):
+        raise HTTPException(status_code=404, detail="APU not found")
     apu = (await db.execute(select(APU).where(APU.id == apu_id, APU.is_active == True))).scalar_one_or_none()
     if not apu:
         raise HTTPException(status_code=404, detail="APU not found")
@@ -126,6 +134,10 @@ async def verify_apu(
     if not apu:
         raise HTTPException(status_code=404, detail="APU not found")
     apu.verified = not apu.verified
+    linked_users = (await db.execute(select(User).where(User.organization_id == apu.id, User.organization_type == "APU"))).scalars().all()
+    for linked_user in linked_users:
+        linked_user.verification_status = "verified" if apu.verified else "pending"
+        if apu.verified: linked_user.admin_remarks = None
     _log(db, current_user, "VERIFY", apu.id, apu.apu_name,
          f"{'Verified' if apu.verified else 'Unverified'} APU: {apu.apu_name}")
     await db.commit()

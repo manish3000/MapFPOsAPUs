@@ -6,7 +6,7 @@
 import { useState, useRef, useMemo } from "react"
 import { useAdminStore, refreshAdminRecords } from "../adminStore"
 import { bulkApi } from "../../lib/apiClient"
-import rawFpoCsv from "../../data/FPO_Details_District_Wise.csv?raw"
+import rawFpoCsv from "../../../cleaned_FPO_data.csv?raw"
 import {
   parseCSV,
   parseFile,
@@ -112,9 +112,10 @@ export default function BulkUpload() {
 
   // ── Quick Load Authoritative Official File ────────────────────────
   const handleQuickLoadOfficialCSV = () => {
-    const defaultName = "FPO Details - District Wise (जिलावार कृषक उत्पादक संगठन (FPO) का विवरण)(FPO Details).csv"
+    const defaultName = "cleaned_FPO_data.csv (229 source FPO entries)"
     setFileName(defaultName)
     setUploadType("fpo")
+    setImportStrategy("update_existing")
     setIsProcessingFile(true)
     try {
       const { headers: h, rows } = parseCSV(rawFpoCsv)
@@ -250,7 +251,7 @@ export default function BulkUpload() {
     const records = uploadType === "fpo" ? rowsToFPORecords(previewRows) : rowsToAPURecords(previewRows)
     if (records.length === 0) return
     const headers = Array.from(new Set(records.flatMap((record) => Object.keys(record).map((key) => key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)))) )
-    const escapeCsv = (value: unknown) => `"${String(Array.isArray(value) ? value.join(";") : value ?? "").replace(/"/g, '""')}"`
+    const escapeCsv = (value: unknown) => `"${String(Array.isArray(value) ? value.join(";") : value && typeof value === "object" ? JSON.stringify(value) : value ?? "").replace(/"/g, '""')}"`
     const csv = [headers.join(","), ...records.map((record) => {
       const values = record as unknown as Record<string, unknown>
       return headers.map((header) => {
@@ -264,7 +265,7 @@ export default function BulkUpload() {
       const result = uploadType === "fpo"
         ? await bulkApi.importFPOs(file, importStrategy === "update_existing" ? "update" : "insert")
         : await bulkApi.importAPUs(file, "insert")
-      setImportResult({ inserted: Number(result.inserted || 0), updated: Number(result.updated || 0), skipped: Array.isArray(result.errors) ? result.errors.length : 0 })
+      setImportResult({ inserted: Number(result.inserted || 0), updated: Number(result.updated || 0), skipped: Number(result.skipped || 0) + (Array.isArray(result.errors) ? result.errors.length : 0) })
       if (Array.isArray(result.errors) && result.errors.length) console.warn("Some import rows were rejected by the server", result.errors)
       await refreshAdminRecords(true)
       setStep("done")
@@ -386,7 +387,7 @@ export default function BulkUpload() {
               <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
                 <span style={{ fontSize: "16px" }}>⚡</span>
                 <strong style={{ color: "#14532d", fontSize: "14px" }}>
-                  Quick Load Authoritative District File
+                  Quick Load Current FPO Registry
                 </strong>
                 <span
                   style={{
@@ -398,11 +399,11 @@ export default function BulkUpload() {
                     borderRadius: "12px",
                   }}
                 >
-                  156 Rows · 38 Columns
+                  229 FPO Entries · 40 Columns
                 </span>
               </div>
               <p style={{ margin: 0, fontSize: "12px", color: "#166534", lineHeight: 1.4 }}>
-                Instant one-click parse and validation of <strong>FPO Details - District Wise.csv</strong> with multi-crop consolidation, automatic RFC 4180 multiline handling, and coordinate mapping.
+                Instant one-click parse and validation of <strong>cleaned_FPO_data.csv</strong> with source-aware multi-crop grouping, automatic RFC 4180 multiline handling, and coordinate mapping.
               </p>
             </div>
             <button

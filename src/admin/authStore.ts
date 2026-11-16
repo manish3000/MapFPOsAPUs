@@ -48,6 +48,12 @@ function now(): string {
   return new Date().toISOString()
 }
 
+function normalizeRole(value: unknown): AuthRole {
+  if (value === "admin" || value === "super_admin") return "admin"
+  if (value === "apu_user" || value === "apu") return "apu_user"
+  return "fpo_user"
+}
+
 function getClientIP(): string {
   return "127.0.0.1" // Client-side only — real IP would come from backend
 }
@@ -218,10 +224,10 @@ export function initAuth(): Promise<void> {
     if (getAccessToken()) {
       try {
         const remote = await authApi.getMe() as Record<string, unknown>
-        serverCurrentUser = { id: String(remote.id), username: String(remote.username), email: String(remote.email), fullName: String(remote.fullName), role: remote.role as AuthRole, active: true, locked: false, failedAttempts: 0, passwordHash: "", mustChangePassword: Boolean(remote.forcePasswordChange), lastLogin: String(remote.lastLogin || ""), createdAt: "", updatedAt: "" }
-        if (serverCurrentUser.role === "super_admin") {
+        serverCurrentUser = { id: String(remote.id), username: String(remote.username), email: String(remote.email), fullName: String(remote.fullName), role: normalizeRole(remote.role), accountStatus: (remote.accountStatus || remote.account_status || "approved") as AuthUser["accountStatus"], organizationId: String(remote.organizationId || remote.organization_id || "") || undefined, organizationName: String(remote.organizationName || remote.organization_name || "") || undefined, active: true, locked: false, failedAttempts: 0, passwordHash: "", mustChangePassword: Boolean(remote.forcePasswordChange), lastLogin: String(remote.lastLogin || ""), createdAt: "", updatedAt: "" }
+        if (serverCurrentUser.role === "admin") {
           const response = await usersApi.list() as { items: Record<string, unknown>[] }
-          serverUsers.push(...response.items.map((entry) => ({ id: String(entry.id), username: String(entry.username), email: String(entry.email), fullName: String(entry.fullName), role: entry.role as AuthRole, active: Boolean(entry.isActive), locked: false, failedAttempts: 0, passwordHash: "", mustChangePassword: false, lastLogin: String(entry.lastLogin || ""), createdAt: String(entry.createdAt || ""), updatedAt: "" })))
+          serverUsers.push(...response.items.map((entry) => ({ id: String(entry.id), username: String(entry.username), email: String(entry.email), fullName: String(entry.fullName), role: normalizeRole(entry.role), accountStatus: entry.accountStatus as AuthUser["accountStatus"], organizationId: String(entry.organizationId || "") || undefined, organizationName: "", active: Boolean(entry.isActive), locked: false, failedAttempts: 0, passwordHash: "", mustChangePassword: false, lastLogin: String(entry.lastLogin || ""), createdAt: String(entry.createdAt || ""), updatedAt: "" })))
         }
       } catch { clearTokens() }
     }
@@ -389,11 +395,17 @@ export async function login(
   try {
     const result = await authApi.login(usernameOrEmail, password) as Record<string, unknown>
     const data = result.user as Record<string, unknown>
-    const user: AuthUser = { id: String(data.id), username: String(data.username), email: String(data.email), fullName: String(data.fullName), role: data.role as AuthRole, active: true, locked: false, failedAttempts: 0, passwordHash: "", mustChangePassword: Boolean(data.forcePasswordChange), lastLogin: String(data.lastLogin || ""), createdAt: "", updatedAt: "" }
+    const user: AuthUser = { id: String(data.id), username: String(data.username), email: String(data.email), fullName: String(data.fullName), role: normalizeRole(data.role), accountStatus: (data.accountStatus || data.account_status || "approved") as AuthUser["accountStatus"], organizationId: String(data.organizationId || data.organization_id || "") || undefined, organizationName: String(data.organizationName || data.organization_name || "") || undefined, active: true, locked: false, failedAttempts: 0, passwordHash: "", mustChangePassword: Boolean(data.forcePasswordChange), lastLogin: String(data.lastLogin || ""), createdAt: "", updatedAt: "" }
     let users = state.users
-    if (user.role === "super_admin") {
+    if (user.role === "admin") {
       const response = await usersApi.list() as { items: Record<string, unknown>[] }
-      users = response.items.map((entry) => ({ id: String(entry.id), username: String(entry.username), email: String(entry.email), fullName: String(entry.fullName), role: entry.role as AuthRole, active: Boolean(entry.isActive), locked: false, failedAttempts: 0, passwordHash: "", mustChangePassword: false, lastLogin: String(entry.lastLogin || ""), createdAt: String(entry.createdAt || ""), updatedAt: "" }))
+      users = response.items.map((entry) => ({ id: String(entry.id), username: String(entry.username), email: String(entry.email), fullName: String(entry.fullName), role: normalizeRole(entry.role), accountStatus: entry.accountStatus as AuthUser["accountStatus"], organizationId: String(entry.organizationId || "") || undefined, organizationName: "", active: Boolean(entry.isActive), locked: false, failedAttempts: 0, passwordHash: "", mustChangePassword: false, lastLogin: String(entry.lastLogin || ""), createdAt: String(entry.createdAt || ""), updatedAt: "" }))
+    }
+    if (user.accountStatus && user.accountStatus !== "approved") {
+      await authApi.logout()
+      const message = user.accountStatus === "pending" ? "Registration is pending administrator approval." : `This account is ${user.accountStatus}. Contact your administrator.`
+      setState({ loading: false, lastError: message })
+      return { success: false, error: message }
     }
     const session: AuthSession = { userId: user.id, token: getAccessToken() || "", refreshToken: "", expiresAt: new Date(Date.now() + 3600000).toISOString(), refreshExpiresAt: "", createdAt: now(), lastActivity: now(), rememberMe, ip: "" }
     setState({ initialized: true, loading: false, currentUser: user, users, session, forcePasswordChange: user.mustChangePassword, lastError: null })
@@ -831,7 +843,7 @@ export async function adminCreateUser(data: {
 
 export async function adminUpdateUser(
   userId: string,
-  updates: Partial<Pick<AuthUser, "fullName" | "email" | "role" | "district" | "active">>
+  updates: Partial<Pick<AuthUser, "fullName" | "email" | "role" | "district" | "active" | "accountStatus">>
 ): Promise<{ success: boolean; error?: string }> {
   if (!state.currentUser || (state.currentUser.role !== "admin" && (state.currentUser.role as string) !== "super_admin")) {
     return { success: false, error: "Insufficient permissions. Admin access required." }
@@ -843,7 +855,10 @@ export async function adminUpdateUser(
   const old = state.users[idx]
   const roleChanged = updates.role && updates.role !== old.role
 
-  try { await usersApi.update(userId, { full_name: updates.fullName, email: updates.email, role: updates.role, is_active: updates.active }) }
+  try {
+    if (updates.accountStatus) await usersApi.updateStatus(userId, updates.accountStatus)
+    else await usersApi.update(userId, { full_name: updates.fullName, email: updates.email, role: updates.role, is_active: updates.active })
+  }
   catch (error) { return { success: false, error: error instanceof Error ? error.message : "User update failed" } }
 
   const updated = { ...old, ...updates, updatedAt: now() }

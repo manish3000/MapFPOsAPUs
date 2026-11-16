@@ -1,8 +1,10 @@
+import { formatWeight } from "../../utils/weight"
 import { useState, useMemo, useEffect, type ReactNode } from "react"
 import Icon from "../common/Icon"
 import Tag from "../common/Tag"
 import type { MarkerItem } from "../../types"
 import type { MatchResult } from "../../types"
+import type { IconName } from "../../types"
 import { analyticsApi } from "../../lib/apiClient"
 import { formatKm } from "../../utils/distance"
 import OfficialRegistryDetails from "./OfficialRegistryDetails"
@@ -20,7 +22,15 @@ interface ProfileDrawerProps {
   routeSummary?: ReactNode
 }
 
-const tabs = ["Overview", "MCA & Registry", "Products & Capacity", "Partner Matches", "Contact & Logistics"]
+const sections: { label: string; icon: IconName }[] = [
+  { label: "Overview", icon: "spark" },
+  { label: "MCA & Registry", icon: "building" },
+  { label: "Products & Capacity", icon: "leaf" },
+  { label: "Partner Matches", icon: "users" },
+  { label: "Location & Infrastructure", icon: "map" },
+  { label: "Contacts", icon: "phone" },
+  { label: "Financial Information", icon: "ruler" },
+]
 
 export default function ProfileDrawer({
   marker,
@@ -33,6 +43,7 @@ export default function ProfileDrawer({
   routeSummary,
 }: ProfileDrawerProps) {
   const [tab, setTab] = useState("Overview")
+  const [sectionMenuOpen, setSectionMenuOpen] = useState(false)
   const [sortBy, setSortBy] = useState<"distance" | "name">("distance")
   const [matches, setMatches] = useState<MatchResult[]>([])
 
@@ -60,6 +71,10 @@ export default function ProfileDrawer({
   const operationalStatus = marker.lifecycle?.trim() || "N/A"
   const hasOfficialData = marker.isSample !== true &&
     (marker.recordSource === "official" || marker.recordSource === "imported" || marker.recordSource === "manual")
+  const contactPhone = hasOfficialData ? marker.contactNumber || marker.phone : undefined
+  const contactPerson = hasOfficialData ? marker.officer || marker.ceoName : undefined
+  const registeredOffice = hasOfficialData ? marker.officeAddress || marker.registeredAddress || marker.fpoOfficeAddress || marker.fpoRegisteredAddress || marker.fpoAddress || marker.address : undefined
+  const registeredLocation = hasOfficialData ? formatOrganizationLocation(marker) : "Location not provided in database"
   const members = hasOfficialData ? marker.members : undefined
   const volume = hasOfficialData
     ? (isFpo ? marker.produceQuantity : marker.processingCapacity)
@@ -68,12 +83,12 @@ export default function ProfileDrawer({
     if (!hasOfficialData || !marker.produceQuantity) return undefined
     const normalize = (value: string) => value.trim().toLocaleLowerCase()
     const cropNames = (marker.cropName || "").split(/[;,/|]/).map(normalize).filter(Boolean)
-    if (cropNames.length === 1 && cropNames[0] === normalize(crop)) return marker.produceQuantity
-    if (marker.crops.length === 1 && normalize(marker.crops[0]) === normalize(crop)) return marker.produceQuantity
+    if (cropNames.length === 1 && cropNames[0] === normalize(crop)) return formatWeight(marker.produceQuantity)
+    if (marker.crops.length === 1 && normalize(marker.crops[0]) === normalize(crop)) return formatWeight(marker.produceQuantity)
 
     return marker.produceQuantity.split(/[;,/|]/).map((entry) => {
       const match = entry.match(/^\s*(.+?)\s*[:=]\s*(.+?)\s*$/)
-      return match && normalize(match[1]) === normalize(crop) ? match[2] : undefined
+      return match && normalize(match[1]) === normalize(crop) ? formatWeight(match[2]) : undefined
     }).find(Boolean)
   }
 
@@ -82,6 +97,32 @@ export default function ProfileDrawer({
     : marker.commodities?.length
       ? marker.commodities
       : marker.crops
+  const activeSection = sections.find((section) => section.label === tab) || sections[0]
+  const financialDetails: [string, unknown][] = [
+    ["Annual turnover", marker.turnover],
+    ["Last year turnover", marker.lastYearTurnoverLakhs],
+    ["Turnover FY 1", marker.turnoverFY1],
+    ["Turnover FY 2", marker.turnoverFY2],
+    ["Turnover FY 3", marker.turnoverFY3],
+    ["Net profit / loss", marker.netProfitLossFY3],
+    ["Turnover growth", marker.turnoverGrowthPercent],
+    ["Authorized capital", marker.authorizedCapital],
+    ["Paid-up capital", marker.paidUpCapital],
+  ]
+  const locationDetails: [string, unknown][] = [
+    ["Registered address", registeredOffice],
+    ["Village / locality", marker.village || marker.locality],
+    ["Block / tehsil", marker.block],
+    ["District", marker.districtName || marker.district],
+    ["State", marker.stateName || marker.state],
+    ["PIN code", marker.pincode],
+    ["Map location", registeredLocation],
+    ["Land coverage", marker.totalLandCoverage],
+    ["Processing facility", marker.hasProcessingFacility],
+    ["Processing capacity", formatWeight(marker.processingCapacity)],
+    ["Permanent units", marker.permanentUnits],
+  ]
+  const changeSection = (section: string) => { setTab(section); setSectionMenuOpen(false) }
 
   return (
     <aside className={`profile-drawer ${routeSummary ? "profile-drawer--route-only" : ""}`}>
@@ -113,7 +154,7 @@ export default function ProfileDrawer({
             {marker.type.toUpperCase()}
           </Tag>
           <Tag tone="neutral">Source: {sourceStatus}</Tag>
-          <Tag tone={marker.verified ? "green" : "orange"}>Verification: {verificationStatus}</Tag>
+          <Tag tone={marker.verified ? "green" : "orange"}>{verificationStatus}</Tag>
           <Tag tone="neutral">Operational: {operationalStatus}</Tag>
           {marker.border && <Tag tone="blue">Border District</Tag>}
         </div>
@@ -133,7 +174,7 @@ export default function ProfileDrawer({
       <div className="profile-actions">
         <button
           className={`paction-btn paction-btn--primary ${!isFpo ? "paction-btn--supplier" : ""}`}
-          onClick={() => setTab("Partner Matches")}
+          onClick={() => changeSection("Partner Matches")}
           aria-label={`Find ${matches.length} ${isFpo ? "APU buyers" : "FPO suppliers"}`}
         >
           <Icon name="users" size={16} />
@@ -166,28 +207,21 @@ export default function ProfileDrawer({
         </div>
       </section>
 
-      {/* Tabs */}
-      <div className="drawer-tabs">
-        {tabs.map((t) => (
-          <button
-            key={t}
-            type="button"
-            className={tab === t ? "active" : ""}
-            onClick={(event) => {
-              setTab(t)
-              event.currentTarget.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" })
-            }}
-            aria-label={t}
-          >
-            {t}
-            {t === "Partner Matches" && (
-              <span className="tab-badge">{matches.length}</span>
-            )}
+      <div className="drawer-content-layout">
+        <nav className="drawer-section-nav" aria-label="Organization detail sections">
+          {sections.map((section) => <button type="button" key={section.label} className={tab === section.label ? "active" : ""} aria-current={tab === section.label ? "page" : undefined} onClick={() => changeSection(section.label)}>
+            <Icon name={section.icon} size={15} /><span>{section.label}</span>{section.label === "Partner Matches" && <span className="drawer-section-nav__count">{matches.length}</span>}
+          </button>)}
+        </nav>
+        <div className="drawer-section-mobile">
+          <button type="button" className="drawer-section-mobile__trigger" aria-expanded={sectionMenuOpen} aria-haspopup="menu" onClick={() => setSectionMenuOpen((open) => !open)}>
+            <Icon name={activeSection.icon} size={17} /><span><small>VIEWING SECTION</small><strong>{activeSection.label}</strong></span><Icon name="chevron" size={16} className={sectionMenuOpen ? "is-open" : ""} />
           </button>
-        ))}
-      </div>
-
-      <div className="drawer-body">
+          {sectionMenuOpen && <div className="drawer-section-mobile__menu" role="menu">{sections.map((section) => <button type="button" role="menuitem" key={section.label} className={tab === section.label ? "active" : ""} onClick={() => changeSection(section.label)}>
+            <Icon name={section.icon} size={16} /><span>{section.label}</span>{section.label === "Partner Matches" && <span className="drawer-section-nav__count">{matches.length}</span>}
+          </button>)}</div>}
+        </div>
+        <div className="drawer-body">
         {/* Tab 1: OVERVIEW */}
         {tab === "Overview" && (
           <>
@@ -220,7 +254,7 @@ export default function ProfileDrawer({
                 </div>
                 <div className="fact-cell">
                   <small>{isFpo ? "Annual Yield" : "Processing Capacity"}</small>
-                  <strong>{volume || "N/A"}</strong>
+                  <strong>{formatWeight(volume)}</strong>
                 </div>
                 {!isFpo && marker.permanentUnits != null && hasOfficialData && (
                   <div className="fact-cell">
@@ -299,11 +333,11 @@ export default function ProfileDrawer({
                       <>
                         <div>
                           <span>Procurement Quantity</span>
-                          <strong>{hasOfficialData ? (marker.procurementQuantity || "N/A") : "N/A"}</strong>
+                          <strong>{hasOfficialData ? formatWeight(marker.procurementQuantity) : "N/A"}</strong>
                         </div>
                         <div>
                           <span>Raw material</span>
-                          <strong>{hasOfficialData ? (marker.rawMaterialRequirements || "N/A") : "N/A"}</strong>
+                          <strong>{hasOfficialData ? formatWeight(marker.rawMaterialRequirements) : "N/A"}</strong>
                         </div>
                       </>
                     )}
@@ -316,7 +350,7 @@ export default function ProfileDrawer({
               <div className="capacity-summary-card">
                 <div className="capacity-summary-row">
                   <span>Processing Capacity</span>
-                  <strong>{volume || "N/A"}</strong>
+                  <strong>{formatWeight(volume)}</strong>
                 </div>
               </div>
             )}
@@ -407,18 +441,24 @@ export default function ProfileDrawer({
           </div>
         )}
 
-        {/* Tab 4: CONTACT & LOGISTICS */}
-        {tab === "Contact & Logistics" && (
+        {tab === "Location & Infrastructure" && (
+          <section className="drawer-detail-section">
+            <div className="drawer-detail-section__heading"><span className="drawer-detail-section__icon"><Icon name="map" size={17} /></span><div><h3>Location & infrastructure</h3><p>Registered location and facility details from the organization record.</p></div></div>
+            <div className="drawer-info-grid">{locationDetails.map(([label, value]) => { const displayValue = value == null || String(value).trim() === "" ? "N/A" : String(value); return <article className="drawer-info-card" key={label}><small>{label}</small><strong className={displayValue === "N/A" ? "is-na" : ""}>{displayValue}</strong></article> })}</div>
+          </section>
+        )}
+
+        {tab === "Contacts" && (
           <div className="contact-tab-content">
+            <div className="drawer-detail-section__heading"><span className="drawer-detail-section__icon"><Icon name="phone" size={17} /></span><div><h3>Organization contacts</h3><p>Contact details saved in the organization record.</p></div></div>
             <div className="contact-details-card">
               <div className="contact-row">
                 <div className="contact-icon">
                   <Icon name="users" size={16} />
                 </div>
                 <div>
-                  <small>Designated Nodal Officer</small>
-                  <strong>{marker.officer ?? "District Agriculture Officer"}</strong>
-                  <span>Contact authorized for commercial procurement</span>
+                  <small>{contactPerson ? "Organization contact" : "Contact person"}</small>
+                  <strong>{contactPerson || "N/A"}</strong>
                 </div>
               </div>
 
@@ -427,34 +467,30 @@ export default function ProfileDrawer({
                   <Icon name="phone" size={16} />
                 </div>
                 <div>
-                  <small>Official Phone Helpline</small>
-                  <strong>{marker.phone ?? "+91-771-4029100"}</strong>
-                  <span>Mon – Sat, 9:30 AM to 6:00 PM</span>
+                  <small>Registered phone</small>
+                  <strong>{contactPhone || "N/A"}</strong>
                 </div>
               </div>
-
-              <div className="contact-row">
-                <div className="contact-icon">
-                  <Icon name="building" size={16} />
-                </div>
-                <div>
-                  <small>Registered Office / Yard</small>
-                  <strong>{marker.fpoAddress || marker.address || marker.registeredAddress || `Block Development Complex, ${marker.district}`}</strong>
-                  <span>{formatOrganizationLocation(marker)}</span>
-                </div>
-              </div>
+              <div className="contact-row"><div className="contact-icon"><Icon name="building" size={16} /></div><div><small>Email address</small><strong>{marker.emailAddress || marker.emailId || "N/A"}</strong></div></div>
             </div>
 
-            <div className="contact-action-bar">
+            {contactPhone && <div className="contact-action-bar">
               <a
-                href={`tel:${marker.phone?.replace(/[^0-9+]/g, "") || "+917714029100"}`}
+                href={`tel:${contactPhone.replace(/[^0-9+]/g, "")}`}
                 className="call-btn"
               >
                 <Icon name="phone" size={15} /> Call Representative
               </a>
-            </div>
+            </div>}
           </div>
         )}
+        {tab === "Financial Information" && (
+          <section className="drawer-detail-section">
+            <div className="drawer-detail-section__heading"><span className="drawer-detail-section__icon"><Icon name="ruler" size={17} /></span><div><h3>Financial information</h3><p>Financial figures reported in the organization record.</p></div></div>
+            <div className="drawer-info-grid drawer-info-grid--financial">{financialDetails.map(([label, value]) => { const displayValue = value == null || String(value).trim() === "" ? "N/A" : String(value); return <article className="drawer-info-card" key={label}><small>{label}</small><strong className={displayValue === "N/A" ? "is-na" : ""}>{displayValue}</strong></article> })}</div>
+          </section>
+        )}
+      </div>
       </div>
     </aside>
   )

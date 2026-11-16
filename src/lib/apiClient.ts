@@ -64,7 +64,15 @@ async function apiFetch<T>(
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(err.detail || `API error ${res.status}`)
+    const detail = Array.isArray(err.detail)
+      ? err.detail.map((item: unknown) => {
+          if (!item || typeof item !== "object") return String(item)
+          const issue = item as { loc?: unknown[]; msg?: string }
+          const field = issue.loc?.slice(1).map(String).join(" → ")
+          return `${field ? `${field}: ` : ""}${issue.msg || "Invalid value"}`
+        }).join("; ")
+      : err.detail
+    throw new Error(detail || `API error ${res.status}`)
   }
 
   if (res.status === 204) return undefined as unknown as T
@@ -73,8 +81,11 @@ async function apiFetch<T>(
 
 // ── Auth API ────────────────────────────────────────────────────────
 export const authApi = {
+  register(data: Record<string, unknown>) {
+    return apiFetch<{ status: string }>("/api/auth/register", { method: "POST", body: JSON.stringify(data) })
+  },
   testCredentials() {
-    return apiFetch<{ admin: { username: string; password: string }; viewer: { username: string; password: string } }>("/api/auth/test-credentials")
+    return apiFetch<{ admin: { username: string; password: string } }>("/api/auth/test-credentials")
   },
   async login(username: string, password: string) {
     const data = await apiFetch<{
@@ -104,6 +115,36 @@ export const authApi = {
       body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
     })
   },
+}
+
+// RBAC endpoints: the API must derive organization scope from the authenticated token.
+export const rbacApi = {
+  registrations() { return apiFetch<{ items: Record<string, unknown>[] }>("/api/admin/registrations") },
+  organizationOptions() { return apiFetch<{ items: Record<string, unknown>[] }>("/api/admin/registration-organizations") },
+  registrationAction(id: string, action: "approve" | "reject" | "info-required", note?: string, organizationId?: string) {
+    return apiFetch(`/api/admin/registrations/${encodeURIComponent(id)}/${action}`, {
+      method: "POST",
+      body: JSON.stringify({ note, organization_id: organizationId }),
+    })
+  },
+  myOrganization() { return apiFetch<Record<string, unknown>>("/api/my/organization") },
+  updateMyOrganization(data: Record<string, unknown>) { return apiFetch<Record<string, unknown>>("/api/my/organization", { method: "PUT", body: JSON.stringify(data) }) },
+  alerts() { return apiFetch<{ items: Record<string, unknown>[] }>("/api/admin/alerts") },
+  reviewAlert(id: string, status: "approved" | "rejected" | "flagged", note?: string) { return apiFetch(`/api/admin/alerts/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status, note }) }) },
+  thresholds() { return apiFetch<{ thresholds: Record<string, number> }>("/api/admin/thresholds") },
+  updateThresholds(thresholds: Record<string, number>) { return apiFetch("/api/admin/thresholds", { method: "PUT", body: JSON.stringify({ thresholds }) }) },
+  validateEntry(data: Record<string, unknown>) { return apiFetch<{ warnings: { field: string; severity: string; message: string; previous_value?: number; average?: number; deviation_pct?: number; requires_justification?: boolean }[] }>("/api/validate/entry", { method: "POST", body: JSON.stringify(data) }) },
+  submitEntry(data: Record<string, unknown>) { return apiFetch("/api/my/data-entries", { method: "POST", body: JSON.stringify(data) }) },
+  editEntry(id: string, data: Record<string, unknown>) { return apiFetch(`/api/my/data-entries/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(data) }) },
+  async bulkUpload(file: File) {
+    const form = new FormData(); form.append("file", file)
+    const token = getAccessToken()
+    const response = await fetch(`${API_BASE}/api/my/bulk-upload`, { method: "POST", headers: token ? { Authorization: `Bearer ${token}` } : {}, body: form })
+    if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.detail || "Bulk upload failed") }
+    return response.json() as Promise<{ created: number }>
+  },
+  myEntries() { return apiFetch<{ items: Record<string, unknown>[] }>("/api/my/data-entries") },
+  myAnalytics() { return apiFetch<Record<string, unknown>>("/api/my/analytics") },
 }
 
 // ── FPO API ─────────────────────────────────────────────────────────
@@ -274,6 +315,7 @@ export const usersApi = {
   update(id: string, data: Record<string, unknown>) {
     return apiFetch(`/api/users/${id}`, { method: "PUT", body: JSON.stringify(data) })
   },
+  updateStatus(id: string, status: string) { return apiFetch(`/api/users/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) }) },
   delete(id: string) {
     return apiFetch(`/api/users/${id}`, { method: "DELETE" })
   },

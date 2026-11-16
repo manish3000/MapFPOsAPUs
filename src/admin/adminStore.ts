@@ -1,3 +1,4 @@
+import { weightKg } from "../utils/weight"
 // ── Admin Data Store ─────────────────────────────────────────────────
 // Client state is hydrated from the FastAPI database APIs.
 
@@ -14,7 +15,7 @@ import type { MarkerItem } from "../types"
 import { getAuthState } from "./authStore"
 import { resolveMarkerCoordinates, extractPincode } from "../utils/geolocation"
 import { getBlocksForDistrict, PINCODE_DIRECTORY } from "./components/geoData"
-import { BILINGUAL_FPO_HEADERS } from "./csvParser"
+import { BILINGUAL_FPO_HEADERS, fpoImportKey } from "./csvParser"
 import { fpoApi, apuApi, settingsApi, auditApi, usersApi, bulkApi } from "../lib/apiClient"
 
 export class AuthorizationError extends Error {
@@ -35,7 +36,7 @@ export function requireAdminAuth(actionName: string): void {
     throw new AuthorizationError(401, `401 Unauthorized: Valid Admin session required to perform ${actionName}`)
   }
   const role = auth.currentUser.role
-  if (role !== "admin" && role !== "super_admin") {
+  if (role !== "admin") {
     console.error(`[API 403 Forbidden] Attempted action: ${actionName} by role: ${role}`)
     throw new AuthorizationError(403, `403 Forbidden: Admin privileges required to perform ${actionName}`)
   }
@@ -357,6 +358,7 @@ export function refreshAdminRecords(force = false): Promise<void> {
       const fpos = fpoItems.map((item) => {
         const raw = fromApi(item as Record<string, unknown>)
         const row = raw as unknown as FPORecord
+        row.block = row.block ?? ""
         const sourceCropName = typeof raw.cropName === "string" ? raw.cropName.trim() : ""
         const sourceCropValues = sourceCropName ? sourceCropName.split(/[;,/|]/).map((crop) => crop.trim()).filter(Boolean) : []
         row.majorCrops = sourceCropValues.length > 0
@@ -386,6 +388,34 @@ export function refreshAdminRecords(force = false): Promise<void> {
       console.error("Could not hydrate FPO/APU records from the API", error)
     })
   return hydration
+}
+
+export async function refreshOrganizationRecord(type: "FPO" | "APU", id: string): Promise<void> {
+  const item = type === "FPO" ? await fpoApi.get(id) : await apuApi.get(id)
+  const raw = fromApi(item)
+  const row = raw as unknown as FPORecord | APURecord
+  const cropSource = typeof raw.cropName === "string" ? raw.cropName : typeof raw.majorCrops === "string" ? raw.majorCrops : ""
+  const cropValues = cropSource.split(/[;,/|]/).map((crop) => crop.trim()).filter(Boolean)
+  row.majorCrops = cropValues
+  row.commodities = typeof raw.commodities === "string"
+    ? raw.commodities.split(/[;,/|]/).map((crop) => crop.trim()).filter(Boolean)
+    : cropValues
+  if (type === "FPO") {
+    const existingIndex = state.fpos.findIndex((record) => record.id === id)
+    const fpos = [...state.fpos]
+    if (existingIndex < 0) fpos.push(row as FPORecord)
+    else fpos[existingIndex] = row as FPORecord
+    state = { ...state, fpos }
+    knownFpoIds.add(id)
+  } else {
+    const existingIndex = state.apus.findIndex((record) => record.id === id)
+    const apus = [...state.apus]
+    if (existingIndex < 0) apus.push(row as APURecord)
+    else apus[existingIndex] = row as APURecord
+    state = { ...state, apus }
+    knownApuIds.add(id)
+  }
+  emit()
 }
 
 export async function seedServerRegistryIfEmpty(): Promise<void> {
@@ -817,18 +847,8 @@ export function bulkImportFPOs(
   const currentFpos = [...state.fpos]
 
   records.forEach((r) => {
-    const regNo = (r.registrationNumber || "").toLowerCase().trim()
-    const name = (r.fpoName || "").toLowerCase().trim()
-
-    const existingIdx = currentFpos.findIndex((f) => {
-      if (regNo && f.registrationNumber && f.registrationNumber.toLowerCase().trim() === regNo) {
-        return true
-      }
-      if (name && f.fpoName.toLowerCase().trim() === name) {
-        return true
-      }
-      return false
-    })
+    const identity = fpoImportKey(r as unknown as Record<string, unknown>)
+    const existingIdx = currentFpos.findIndex(f => fpoImportKey(f as unknown as Record<string, unknown>) === identity)
 
     if (existingIdx !== -1) {
       if (mode === "update_existing") {
@@ -954,8 +974,8 @@ export function updateSettings(updates: Partial<DashboardSettings>): void {
 // ── Export functionality ────────────────────────────────────────────
 export function exportFPOsCSV(recordsToExport?: FPORecord[]): string {
   const records = recordsToExport || state.fpos
-  const titleRow = "FPO Details - District Wise (जिलावार कृषक उत्पादक संगठन (FPO) का विवरण)" + ",".repeat(37)
-  const headers = BILINGUAL_FPO_HEADERS.join(",")
+  const titleRow = "FPO Details - District Wise (जिलावार कृषक उत्पादक संगठन (FPO) का विवरण)" + ",".repeat(42)
+  const headers = [...BILINGUAL_FPO_HEADERS, "Available Quantity (KG)", "Produce Quantity (KG)", "Processing Capacity (KG)", "Procurement Quantity (KG)", "Demand (KG)"].join(",")
 
   const rows = records.map((f, idx) => [
     String(f.sNo ?? idx + 1),
@@ -996,6 +1016,7 @@ export function exportFPOsCSV(recordsToExport?: FPORecord[]): string {
     String(f.netProfitLossFY3 || ""),
     String(f.turnoverGrowthPercent || ""),
     f.remarks || "",
+    ...["availableQuantityForSale", "produceQuantity", "processingCapacity", "procurementQuantity", "rawMaterialRequirements"].map(field => String(weightKg((f as any)[field], (f as any)[field + "Unit"]) ?? "")),
   ])
 
   addAuditLog("EXPORT", "FPO", undefined, undefined, `Exported ${records.length} FPO records in 38-column bilingual schema`)
@@ -1010,22 +1031,22 @@ export function exportAPUsCSV(): string {
   const headers = [
     "ID", "APU Name", "State", "District", "Address", "Contact Details",
     "Industry Type", "Major Crops", "Raw Material Requirements",
-    "Processing Capacity", "Procurement Quantity", "Latitude", "Longitude",
+    "Processing Capacity (KG)", "Procurement Quantity (KG)", "Latitude", "Longitude",
     "Verified", "Turnover", "Health Score", "Lifecycle", "Availability",
-    "Officer", "Phone", "Created At", "Updated At",
+    "Officer", "Phone", "Created At", "Updated At", "Processing Capacity Original", "Procurement Quantity Original", "Demand (KG)",
   ]
 
   const rows = state.apus.map((a) => [
     a.id, a.apuName, a.state, a.district, a.address, a.contactDetails,
     a.industryType, a.majorCrops.join("; "), a.rawMaterialRequirements,
-    a.processingCapacity, a.procurementQuantity, String(a.latitude),
+    String(weightKg(a.processingCapacity, (a as any).processingCapacityUnit) ?? ""), String(weightKg(a.procurementQuantity, (a as any).procurementQuantityUnit) ?? ""), String(a.latitude),
     String(a.longitude), String(a.verified), a.turnover || "",
     String(a.healthScore || ""), a.lifecycle || "", a.availability || "",
-    a.officer || "", a.phone || "", a.createdAt, a.updatedAt,
+    a.officer || "", a.phone || "", a.createdAt, a.updatedAt, a.processingCapacity, a.procurementQuantity, String(weightKg(a.rawMaterialRequirements) ?? ""),
   ])
 
   addAuditLog("EXPORT", "APU", undefined, undefined, `Exported ${state.apus.length} APU records`)
-  return [headers.join(","), ...rows.map((r) => r.map((c) => `"${c}"`).join(","))].join("\n")
+  return [headers.join(","), ...rows.map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(","))].join("\n")
 }
 
 export function exportAuditLogsCSV(): string {
@@ -1034,7 +1055,7 @@ export function exportAuditLogsCSV(): string {
     l.id, l.timestamp, l.user, l.action, l.entityType,
     l.entityId || "", l.entityName || "", l.details,
   ])
-  return [headers.join(","), ...rows.map((r) => r.map((c) => `"${c}"`).join(","))].join("\n")
+  return [headers.join(","), ...rows.map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(","))].join("\n")
 }
 
 // ── Convert admin records to public markers for map integration ─────
@@ -1078,10 +1099,7 @@ export function getIntegratedMarkers(): MarkerItem[] {
       state: f.stateName,
       members: f.members,
       turnover: f.turnover,
-      production: (() => {
-        const value = Number(String(f.produceQuantity || "").replace(/,/g, "").match(/\d+(?:\.\d+)?/)?.[0])
-        return Number.isFinite(value) && value > 0 ? value : undefined
-      })(),
+      production: weightKg(f.produceQuantity, (f as any).produceQuantityUnit) ?? undefined,
       lifecycle: f.lifecycle,
       availability: f.availability,
       verified: f.verified,
@@ -1112,10 +1130,10 @@ export function getIntegratedMarkers(): MarkerItem[] {
       womenMembers: f.womenMembers,
       licenses: f.licenses,
       cropName: f.cropName,
-      availableQuantityForSale: f.availableQuantityForSale,
+      availableQuantityForSale: weightKg(f.availableQuantityForSale, (f as any).availableQuantityForSaleUnit) === null ? f.availableQuantityForSale : `${weightKg(f.availableQuantityForSale, (f as any).availableQuantityForSaleUnit)} KG`,
       brandName: f.brandName,
       workingProductName: f.workingProductName,
-      produceQuantity: f.produceQuantity,
+      produceQuantity: weightKg(f.produceQuantity, (f as any).produceQuantityUnit) === null ? f.produceQuantity : `${weightKg(f.produceQuantity, (f as any).produceQuantityUnit)} KG`,
       hasProcessingFacility: f.hasProcessingFacility,
       willingForContractFarming: f.willingForContractFarming,
       mainMarkets: f.mainMarkets,
@@ -1156,7 +1174,6 @@ export function getIntegratedMarkers(): MarkerItem[] {
   })
 
   const fromApus: MarkerItem[] = state.apus.map((a, i) => {
-    const incDate = a.dateOfIncorporation || "2019-06-20"
     const turnLakhs = a.lastYearTurnoverLakhs || (a.turnover ? (a.turnover.includes("Cr") ? `₹${Math.round(parseFloat(a.turnover.replace(/[^0-9.]/g, "") || "1") * 100)} Lakhs` : a.turnover) : undefined)
     const extractedPin = a.pincode || extractPincode(a.address) || undefined
     const coords = resolveMarkerCoordinates({
@@ -1177,22 +1194,19 @@ export function getIntegratedMarkers(): MarkerItem[] {
       x: coords.lng,
       y: coords.lat,
       crops: a.majorCrops || [],
-      score: a.healthScore || 70,
+      score: a.healthScore,
       district: a.district,
       state: a.state,
       members: a.members,
       turnover: a.turnover,
-      capacity: (() => {
-        const value = Number(String(a.processingCapacity || "").replace(/,/g, "").match(/\d+(?:\.\d+)?/)?.[0])
-        return Number.isFinite(value) && value > 0 ? value : undefined
-      })(),
-      processingCapacity: a.processingCapacity,
-      procurementQuantity: a.procurementQuantity,
-      rawMaterialRequirements: a.rawMaterialRequirements,
+      capacity: weightKg(a.processingCapacity, (a as any).processingCapacityUnit) ?? undefined,
+      processingCapacity: weightKg(a.processingCapacity, (a as any).processingCapacityUnit) === null ? a.processingCapacity : `${weightKg(a.processingCapacity, (a as any).processingCapacityUnit)} KG`,
+      procurementQuantity: weightKg(a.procurementQuantity, (a as any).procurementQuantityUnit) === null ? a.procurementQuantity : `${weightKg(a.procurementQuantity, (a as any).procurementQuantityUnit)} KG`,
+      rawMaterialRequirements: weightKg(a.rawMaterialRequirements, (a as any).rawMaterialRequirementsUnit) === null ? a.rawMaterialRequirements : `${weightKg(a.rawMaterialRequirements, (a as any).rawMaterialRequirementsUnit)} KG`,
       isSample: a.isSample,
       recordSource: a.recordSource,
-      lifecycle: (a.lifecycle as MarkerItem["lifecycle"]) || "Active",
-      availability: (a.availability as MarkerItem["availability"]) || "Available",
+      lifecycle: a.lifecycle as MarkerItem["lifecycle"],
+      availability: a.availability as MarkerItem["availability"],
       verified: a.verified,
       officer: a.officer,
       phone: a.phone,
@@ -1201,28 +1215,28 @@ export function getIntegratedMarkers(): MarkerItem[] {
       address: a.address,
 
       // MCA & Agricultural Registry Details
-      activityOrProductFocus: a.activityOrProductFocus || a.industryType || "Commercial Agro Processing & Value Addition",
-      authorizedCapital: a.authorizedCapital || "₹50.00 Lakhs",
-      cin: a.cin || `U15100CT2019PTC020${String(2000 + i).slice(-3)}`,
-      companyStatus: a.companyStatus || (a.verified ? "Active" : "Under Verification"),
-      dateOfIncorporation: incDate,
-      emailAddress: a.emailAddress || `${a.apuName.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 16)}@agrihub.cg.gov.in`,
-      fpoAge: a.fpoAge || computeAge(incDate),
-      registeredAddress: a.registeredAddress || a.address || `${a.district}, ${a.state}`,
-      paidUpCapital: a.paidUpCapital || "₹35.00 Lakhs",
-      roc: a.roc || (a.state === "Chhattisgarh" ? "RoC-Chhattisgarh" : `RoC-${a.state}`),
+      activityOrProductFocus: a.activityOrProductFocus || a.industryType,
+      authorizedCapital: a.authorizedCapital,
+      cin: a.cin,
+      companyStatus: a.companyStatus,
+      dateOfIncorporation: a.dateOfIncorporation,
+      emailAddress: a.emailAddress,
+      fpoAge: a.fpoAge,
+      registeredAddress: a.registeredAddress || a.address,
+      paidUpCapital: a.paidUpCapital,
+      roc: a.roc,
       stateName: a.state,
       lastYearTurnoverLakhs: turnLakhs,
-      ceoName: a.ceoName || a.officer || "Sunil Agrawal",
-      ceoPhone: a.ceoPhone || a.phone || "+91-94252-00000",
+      ceoName: a.ceoName || a.officer,
+      ceoPhone: a.ceoPhone || a.phone,
       districtName: a.district,
-      contactNumber: a.contactNumber || a.phone || "+91-94252-00000",
-      officeAddress: a.officeAddress || a.address || `Agro Processing Growth Center, ${a.district}, ${a.state}`,
-      involvedInInputs: a.involvedInInputs !== undefined ? a.involvedInInputs : "Yes (By-product cattle feed, bran cake, de-oiled rice bran)",
-      womenMembers: a.womenMembers !== undefined ? a.womenMembers : 10,
-      otherBusinessActivities: a.otherBusinessActivities || "Warehousing, Cold Chain Storage & Commercial Value Addition",
-      supportingAgencies: a.supportingAgencies || "Dept. of Commerce & Industry / PM-FME / NABARD",
-      totalLandCoverage: a.totalLandCoverage || "12 Acres Facility",
+      contactNumber: a.contactNumber || a.phone,
+      officeAddress: a.officeAddress || a.address,
+      involvedInInputs: a.involvedInInputs,
+      womenMembers: a.womenMembers,
+      otherBusinessActivities: a.otherBusinessActivities,
+      supportingAgencies: a.supportingAgencies,
+      totalLandCoverage: a.totalLandCoverage,
       commodities: a.commodities && a.commodities.length > 0 ? a.commodities : a.majorCrops,
     }
   })

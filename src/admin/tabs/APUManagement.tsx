@@ -1,3 +1,4 @@
+import { formatWeight } from "../../utils/weight"
 // ── APU Management Tab ──────────────────────────────────────────────
 // Comprehensive APU administration with searchable dropdowns, tag-based crop & product pickers,
 // autocomplete reuse, dynamic validation, view details modal, and individual & bulk operations.
@@ -92,11 +93,11 @@ export default function APUManagement() {
 
   const savedCapacities = useMemo(() => {
     return [
-      "500 MT/season",
-      "1,000 MT/year",
-      "2,500 MT/year",
-      "5,000 MT/season",
-      "10,000 MT/year",
+      "500000 KG",
+      "1000000 KG",
+      "2500000 KG",
+      "5000000 KG",
+      "10000000 KG",
       ...Array.from(new Set(apus.map((a) => a.processingCapacity).filter(Boolean))),
     ]
   }, [apus])
@@ -692,7 +693,7 @@ export default function APUManagement() {
                 value={formData.processingCapacity || ""}
                 onChange={(val) => setFormData((d) => ({ ...d, processingCapacity: val }))}
                 suggestions={savedCapacities}
-                placeholder="e.g. 2,500 MT/year or 500 MT/season"
+                placeholder="e.g. 2500000 KG (period rates need review)"
                 hint="Used to calculate procurement demand for matching FPOs"
               />
 
@@ -701,7 +702,7 @@ export default function APUManagement() {
                 <input
                   value={formData.procurementQuantity || ""}
                   onChange={(e) => setFormData((d) => ({ ...d, procurementQuantity: e.target.value }))}
-                  placeholder="e.g. 2,000 MT"
+                  placeholder="e.g. 2000000 KG"
                   className="admin-input"
                 />
               </div>
@@ -940,7 +941,7 @@ export default function APUManagement() {
                         )}
                       </div>
                     </td>
-                    <td className="admin-td--mono">{record.processingCapacity}</td>
+                    <td className="admin-td--mono">{formatWeight(record.processingCapacity, (record as any).processingCapacityUnit)}</td>
                     <td>
                       <span
                         className={`admin-score ${

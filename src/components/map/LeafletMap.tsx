@@ -1,3 +1,4 @@
+import { formatWeight } from "../../utils/weight"
 import { useEffect, useRef, useCallback, useState } from "react"
 import L from "leaflet"
 import { renderToStaticMarkup } from "react-dom/server"
@@ -210,7 +211,7 @@ function buildPopupHtml(m: MarkerItem): string {
 
     <div style="display:flex;align-items:center;justify-content:space-between;padding-top:7px;border-top:1px solid #e2e8f0;font-size:11px;">
       <span style="color:#64748b;">${isFpo ? (m.availableQuantityForSale ? "Sale Volume" : "Annual Harvest") : "Processing Capacity"}</span>
-      <strong style="color:#0f172a;font-weight:700;">${isFpo ? (m.availableQuantityForSale || (m.production ? `${m.production} MT/yr` : "Active")) : (m.capacity ? `${m.capacity} MT/yr` : "Active")}</strong>
+      <strong style="color:#0f172a;font-weight:700;">${isFpo ? (formatWeight(m.availableQuantityForSale) || (m.production ? `${m.production} KG` : "Active")) : (m.capacity ? `${m.capacity} KG` : "Active")}</strong>
     </div>
 
     <div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px;font-size:11px;">

@@ -1,5 +1,5 @@
 """Analytics & KPI router."""
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, text, cast
 from geoalchemy2 import Geography
@@ -9,6 +9,8 @@ import re
 from app.core.database import get_db
 from app.models.fpo import FPO
 from app.models.apu import APU
+from app.models.user import User
+from app.core.deps import get_optional_user
 
 router = APIRouter()
 
@@ -24,8 +26,14 @@ def _haversine(lat1, lon1, lat2, lon2) -> float:
 
 
 @router.get("/kpi")
-async def get_kpi(db: AsyncSession = Depends(get_db)):
+async def get_kpi(current_user: User | None = Depends(get_optional_user), db: AsyncSession = Depends(get_db)):
     """Dashboard KPI summary."""
+    if current_user and current_user.role in ("fpo_user", "apu_user"):
+        if current_user.role == "fpo_user":
+            org = (await db.execute(select(FPO).where(FPO.id == current_user.organization_id, FPO.is_active == True))).scalar_one_or_none()
+            return {"fpo_total": int(org is not None), "apu_total": 0, "fpo_verified": int(bool(org and org.verified)), "apu_verified": 0, "total_entities": int(org is not None), "organization_name": org.fpo_name if org else None}
+        org = (await db.execute(select(APU).where(APU.id == current_user.organization_id, APU.is_active == True))).scalar_one_or_none()
+        return {"fpo_total": 0, "apu_total": int(org is not None), "fpo_verified": 0, "apu_verified": int(bool(org and org.verified)), "total_entities": int(org is not None), "organization_name": org.apu_name if org else None}
     fpo_total = (await db.execute(select(func.count(FPO.id)).where(FPO.is_active == True))).scalar_one()
     apu_total = (await db.execute(select(func.count(APU.id)).where(APU.is_active == True))).scalar_one()
     fpo_verified = (await db.execute(select(func.count(FPO.id)).where(FPO.is_active == True, FPO.verified == True))).scalar_one()
@@ -58,8 +66,13 @@ async def get_kpi(db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/districts")
-async def get_district_stats(db: AsyncSession = Depends(get_db)):
+async def get_district_stats(current_user: User | None = Depends(get_optional_user), db: AsyncSession = Depends(get_db)):
     """Per-district FPO+APU counts for map choropleth."""
+    if current_user and current_user.role in ("fpo_user", "apu_user"):
+        model = FPO if current_user.role == "fpo_user" else APU
+        org = (await db.execute(select(model).where(model.id == current_user.organization_id, model.is_active == True))).scalar_one_or_none()
+        if not org: return {"districts": []}
+        return {"districts": [{"district": org.district, "fpo_count": 1 if current_user.role == "fpo_user" else 0, "apu_count": 1 if current_user.role == "apu_user" else 0}]}
     fpos = (await db.execute(
         select(FPO.district, func.count(FPO.id).label("fpo_count"))
         .where(FPO.is_active == True).group_by(FPO.district)
@@ -82,9 +95,12 @@ async def get_district_stats(db: AsyncSession = Depends(get_db)):
 async def get_distance(
     fpo_id: str = Query(...),
     apu_id: str = Query(...),
+    current_user: User | None = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Calculate haversine distance between an FPO and an APU."""
+    if current_user and current_user.role in ("fpo_user", "apu_user"):
+        raise HTTPException(status_code=403, detail="Cross-organization matching is not available to organization accounts")
     fpo = (await db.execute(select(FPO).where(FPO.id == fpo_id))).scalar_one_or_none()
     apu = (await db.execute(select(APU).where(APU.id == apu_id))).scalar_one_or_none()
 
@@ -113,9 +129,12 @@ async def get_matching(
     crop: str | None = Query(None),
     district: str | None = Query(None),
     verified: bool | None = Query(None),
+    current_user: User | None = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Rank nearby counterpart organizations using PostGIS distance and crop fit."""
+    if current_user and current_user.role in ("fpo_user", "apu_user"):
+        raise HTTPException(status_code=403, detail="Cross-organization matching is not available to organization accounts")
     if bool(fpo_id) == bool(apu_id):
         return {"error": "Provide exactly one of fpo_id or apu_id", "matches": []}
     source = (await db.execute(select(FPO if fpo_id else APU).where((FPO.id == fpo_id) if fpo_id else (APU.id == apu_id), (FPO.is_active if fpo_id else APU.is_active) == True))).scalar_one_or_none()
@@ -140,9 +159,9 @@ async def get_matching(
         candidates = [(candidate, _haversine(source.latitude, source.longitude, candidate.latitude, candidate.longitude)) for candidate in targets]
 
     matches = []
+    from app.utils.weights import parse_weight
     def numeric(value):
-        found = re.search(r"\d+(?:\.\d+)?", str(value or "").replace(",", ""))
-        return float(found.group()) if found else 0.0
+        return parse_weight(value)["kg"] or 0.0
     for candidate, dist in candidates:
         if dist > max_distance_km:
             continue

@@ -404,7 +404,7 @@ export default function MatchingModal({
                     <div className="metrics-row">
                       <div>
                         <span>Processing Capacity</span>
-                        <strong>{apu.capacity === undefined ? "—" : `${apu.capacity.toLocaleString()} MT/season`}</strong>
+                        <strong>{apu.capacity === undefined ? "—" : `${apu.capacity.toLocaleString()} KG`}</strong>
                       </div>
                     </div>
                   </div>

@@ -1,0 +1,539 @@
+{
+  "inserted": 7,
+  "updated": 0,
+  "skipped": 0,
+  "errors": [],
+  "total_rows": 7,
+  "extraction": [
+    {
+      "row": 2,
+      "original": {
+        "s_no": "72.0",
+        "district": "Gaurela Pendra Marwahi",
+        "fpo_name": "Sonbhadra Tribal Farmer Producer Company Limited",
+        "promoting_agency": "SFAC",
+        "ceo_name": "-",
+        "ceo_contact": "-",
+        "licenses": "-",
+        "remarks": "Related to Gaurela Pendra Marwahi district",
+        "import_source_data": "{\"sNo\":\"72.0\",\"district\":\"Gaurela Pendra Marwahi\",\"block\":\"\",\"village\":\"\",\"fpoName\":\"Sonbhadra Tribal Farmer Producer Company Limited\",\"legalForm\":\"\",\"registrationNumber\":\"\",\"registrationDate\":\"\",\"fpoAddress\":\"\",\"promotingAgency\":\"SFAC\",\"otherPromotingAgency\":\"\",\"fundName\":\"\",\"resourceInstitution\":\"\",\"cbboName\":\"\",\"cbboContact\":\"\",\"emailId\":\"\",\"ceoName\":\"-\",\"ceoContact\":\"-\",\"alternativeContact\":\"\",\"members\":\"\",\"womenMembers\":\"\",\"licenses\":\"-\",\"cropName\":\"\",\"availableQuantityForSale\":\"\",\"brandName\":\"\",\"workingProductName\":\"\",\"produceQuantity\":\"\",\"latitude\":\"\",\"longitude\":\"\",\"hasProcessingFacility\":\"\",\"willingForContractFarming\":\"\",\"mainMarkets\":\"\",\"turnoverFY1\":\"\",\"turnoverFY2\":\"\",\"turnoverFY3\":\"\",\"netProfitLossFY3\":\"\",\"turnoverGrowthPercent\":\"\",\"activityOrProductFocus\":\"\",\"remarks\":\"Related to Gaurela Pendra Marwahi district\",\"companyStatus\":\"\"}"
+      },
+      "mobile_numbers": [],
+      "pin_codes": [],
+      "warnings": []
+    },
+    {
+      "row": 3,
+      "original": {
+        "s_no": "73.0",
+        "district": "Gaurela Pendra Marwahi",
+        "fpo_name": "Amarkantak Tribes Farmers Producer Company Limited",
+        "promoting_agency": "SFAC",
+        "ceo_name": "-",
+        "ceo_contact": "-",
+        "licenses": "-",
+        "remarks": "Related to Gaurela Pendra Marwahi district",
+        "import_source_data": "{\"sNo\":\"73.0\",\"district\":\"Gaurela Pendra Marwahi\",\"block\":\"\",\"village\":\"\",\"fpoName\":\"Amarkantak Tribes Farmers Producer Company Limited\",\"legalForm\":\"\",\"registrationNumber\":\"\",\"registrationDate\":\"\",\"fpoAddress\":\"\",\"promotingAgency\":\"SFAC\",\"otherPromotingAgency\":\"\",\"fundName\":\"\",\"resourceInstitution\":\"\",\"cbboName\":\"\",\"cbboContact\":\"\",\"emailId\":\"\",\"ceoName\":\"-\",\"ceoContact\":\"-\",\"alternativeContact\":\"\",\"members\":\"\",\"womenMembers\":\"\",\"licenses\":\"-\",\"cropName\":\"\",\"availableQuantityForSale\":\"\",\"brandName\":\"\",\"workingProductName\":\"\",\"produceQuantity\":\"\",\"latitude\":\"\",\"longitude\":\"\",\"hasProcessingFacility\":\"\",\"willingForContractFarming\":\"\",\"mainMarkets\":\"\",\"turnoverFY1\":\"\",\"turnoverFY2\":\"\",\"turnoverFY3\":\"\",\"netProfitLossFY3\":\"\",\"turnoverGrowthPercent\":\"\",\"activityOrProductFocus\":\"\",\"remarks\":\"Related to Gaurela Pendra Marwahi district\",\"companyStatus\":\"\"}"
+      },
+      "mobile_numbers": [],
+      "pin_codes": [],
+      "warnings": []
+    },
+    {
+      "row": 4,
+      "original": {
+        "s_no": "94.0",
+        "district": "Jashpur",
+        "fpo_name": "SOGRAEKGAON FARMER PRODUCER COMPANY LIMITED",
+        "legal_form": "Producer Company",
+        "promoting_agency": "2.O Small Farmers Agri-Business Consortium (SFAC)",
+        "cbbo_name": "Ekgaon Technologies Private Limited",
+        "company_status": "Inactive",
+        "import_source_data": "{\"sNo\":\"94.0\",\"district\":\"Jashpur\",\"block\":\"\",\"village\":\"\",\"fpoName\":\"SOGRAEKGAON FARMER PRODUCER COMPANY LIMITED\",\"legalForm\":\"Producer Company\",\"registrationNumber\":\"\",\"registrationDate\":\"\",\"fpoAddress\":\"\",\"promotingAgency\":\"2.O Small Farmers Agri-Business Consortium (SFAC)\",\"otherPromotingAgency\":\"\",\"fundName\":\"\",\"resourceInstitution\":\"\",\"cbboName\":\"Ekgaon Technologies Private Limited\",\"cbboContact\":\"\",\"emailId\":\"\",\"ceoName\":\"\",\"ceoContact\":\"\",\"alternativeContact\":\"\",\"members\":\"\",\"womenMembers\":\"\",\"licenses\":\"\",\"cropName\":\"\",\"availableQuantityForSale\":\"\",\"brandName\":\"\",\"workingProductName\":\"\",\"produceQuantity\":\"\",\"latitude\":\"\",\"longitude\":\"\",\"hasProcessingFacility\":\"\",\"willingForContractFarming\":\"\",\"mainMarkets\":\"\",\"turnoverFY1\":\"\",\"turnoverFY2\":\"\",\"turnoverFY3\":\"\",\"netProfitLossFY3\":\"\",\"turnoverGrowthPercent\":\"\",\"activityOrProductFocus\":\"\",\"remarks\":\"\",\"companyStatus\":\"Inactive\"}"
+      },
+      "mobile_numbers": [],
+      "pin_codes": [],
+      "warnings": []
+    },
+    {
+      "row": 5,
+      "original": {
+        "s_no": "145.0",
+        "district": "Mahasamund",
+        "fpo_name": "Basna Farmers Producer Company Limited",
+        "legal_form": "Producer Company",
+        "registration_number": "U01220CT2016PTC007219",
+        "registration_date": "2016-04-13 00:00:00",
+        "fpo_address": "FPO No Work Closed",
+        "promoting_agency": "Small Farmers Agri-Business Consortium (SFAC)",
+        "fund_name": "Vegetable Initiative for Urban Cluster (VIUC)",
+        "resource_institution": "Evangelical Social Action Forum (ESAF)",
+        "ceo_name": "Rohit Kumar",
+        "ceo_contact": "9098704123",
+        "crop_name": "Paddy",
+        "turnover_f_y1": "0",
+        "turnover_f_y2": "0",
+        "turnover_f_y3": "0",
+        "net_profit_loss_f_y3": "0",
+        "import_source_data": "{\"sNo\":\"145.0\",\"district\":\"Mahasamund\",\"block\":\"\",\"village\":\"\",\"fpoName\":\"Basna Farmers Producer Company Limited\",\"legalForm\":\"Producer Company\",\"registrationNumber\":\"U01220CT2016PTC007219\",\"registrationDate\":\"2016-04-13 00:00:00\",\"fpoAddress\":\"FPO No Work Closed\",\"promotingAgency\":\"Small Farmers Agri-Business Consortium (SFAC)\",\"otherPromotingAgency\":\"\",\"fundName\":\"Vegetable Initiative for Urban Cluster (VIUC)\",\"resourceInstitution\":\"Evangelical Social Action Forum (ESAF)\",\"cbboName\":\"\",\"cbboContact\":\"\",\"emailId\":\"\",\"ceoName\":\"Rohit Kumar\",\"ceoContact\":\"9098704123\",\"alternativeContact\":\"\",\"members\":\"\",\"womenMembers\":\"\",\"licenses\":\"\",\"cropName\":\"Paddy\",\"availableQuantityForSale\":\"\",\"brandName\":\"\",\"workingProductName\":\"\",\"produceQuantity\":\"\",\"latitude\":\"\",\"longitude\":\"\",\"hasProcessingFacility\":\"\",\"willingForContractFarming\":\"\",\"mainMarkets\":\"\",\"turnoverFY1\":\"0\",\"turnoverFY2\":\"0\",\"turnoverFY3\":\"0\",\"netProfitLossFY3\":\"0\",\"turnoverGrowthPercent\":\"\",\"activityOrProductFocus\":\"\",\"remarks\":\"\",\"companyStatus\":\"\"}"
+      },
+      "mobile_numbers": [
+        "9098704123"
+      ],
+      "pin_codes": [],
+      "warnings": []
+    },
+    {
+      "row": 6,
+      "original": {
+        "s_no": "146.0",
+        "district": "Mahasamund",
+        "fpo_name": "Mahasamund Krishi Kiran Farmers Producer Company Limited",
+        "legal_form": "Producer Company",
+        "registration_number": "U01120CT2016PTC007270",
+        "registration_date": "2016-05-13 00:00:00",
+        "fpo_address": "FPO No Work Closed",
+        "promoting_agency": "Small Farmers Agri-Business Consortium (SFAC)",
+        "fund_name": "Vegetable Initiative for Urban Cluster (VIUC)",
+        "resource_institution": "Evangelical Social Action Forum (ESAF)",
+        "ceo_name": "Ganesh Sahu",
+        "ceo_contact": "9098704123",
+        "crop_name": "Vegetables",
+        "turnover_f_y1": "0",
+        "turnover_f_y2": "0",
+        "turnover_f_y3": "0",
+        "net_profit_loss_f_y3": "0",
+        "import_source_data": "{\"sNo\":\"146.0\",\"district\":\"Mahasamund\",\"block\":\"\",\"village\":\"\",\"fpoName\":\"Mahasamund Krishi Kiran Farmers Producer Company Limited\",\"legalForm\":\"Producer Company\",\"registrationNumber\":\"U01120CT2016PTC007270\",\"registrationDate\":\"2016-05-13 00:00:00\",\"fpoAddress\":\"FPO No Work Closed\",\"promotingAgency\":\"Small Farmers Agri-Business Consortium (SFAC)\",\"otherPromotingAgency\":\"\",\"fundName\":\"Vegetable Initiative for Urban Cluster (VIUC)\",\"resourceInstitution\":\"Evangelical Social Action Forum (ESAF)\",\"cbboName\":\"\",\"cbboContact\":\"\",\"emailId\":\"\",\"ceoName\":\"Ganesh Sahu\",\"ceoContact\":\"9098704123\",\"alternativeContact\":\"\",\"members\":\"\",\"womenMembers\":\"\",\"licenses\":\"\",\"cropName\":\"Vegetables\",\"availableQuantityForSale\":\"\",\"brandName\":\"\",\"workingProductName\":\"\",\"produceQuantity\":\"\",\"latitude\":\"\",\"longitude\":\"\",\"hasProcessingFacility\":\"\",\"willingForContractFarming\":\"\",\"mainMarkets\":\"\",\"turnoverFY1\":\"0\",\"turnoverFY2\":\"0\",\"turnoverFY3\":\"0\",\"netProfitLossFY3\":\"0\",\"turnoverGrowthPercent\":\"\",\"activityOrProductFocus\":\"\",\"remarks\":\"\",\"companyStatus\":\"\"}"
+      },
+      "mobile_numbers": [
+        "9098704123"
+      ],
+      "pin_codes": [],
+      "warnings": []
+    },
+    {
+      "row": 7,
+      "original": {
+        "s_no": "147.0",
+        "district": "Mahasamund",
+        "fpo_name": "MAA SARMODAI MAHILA FARMER PRODUCER COMPANY LIMITED",
+        "legal_form": "Producer Company",
+        "fpo_address": "FPO No Work Closed",
+        "promoting_agency": "Foundation for Development of Rural Value Chains (FDRVC (MoRD-NRLM))",
+        "cbbo_name": "Chhattisgarh State Livelihoods Mission",
+        "turnover_f_y1": "0",
+        "turnover_f_y2": "0",
+        "turnover_f_y3": "0",
+        "net_profit_loss_f_y3": "0",
+        "activity_or_product_focus": "Business of Seeds, Fertilizers and Pesticides",
+        "import_source_data": "{\"sNo\":\"147.0\",\"district\":\"Mahasamund\",\"block\":\"\",\"village\":\"\",\"fpoName\":\"MAA SARMODAI MAHILA FARMER PRODUCER COMPANY LIMITED\",\"legalForm\":\"Producer Company\",\"registrationNumber\":\"\",\"registrationDate\":\"\",\"fpoAddress\":\"FPO No Work Closed\",\"promotingAgency\":\"Foundation for Development of Rural Value Chains (FDRVC (MoRD-NRLM))\",\"otherPromotingAgency\":\"\",\"fundName\":\"\",\"resourceInstitution\":\"\",\"cbboName\":\"Chhattisgarh State Livelihoods Mission\",\"cbboContact\":\"\",\"emailId\":\"\",\"ceoName\":\"\",\"ceoContact\":\"\",\"alternativeContact\":\"\",\"members\":\"\",\"womenMembers\":\"\",\"licenses\":\"\",\"cropName\":\"\",\"availableQuantityForSale\":\"\",\"brandName\":\"\",\"workingProductName\":\"\",\"produceQuantity\":\"\",\"latitude\":\"\",\"longitude\":\"\",\"hasProcessingFacility\":\"\",\"willingForContractFarming\":\"\",\"mainMarkets\":\"\",\"turnoverFY1\":\"0\",\"turnoverFY2\":\"0\",\"turnoverFY3\":\"0\",\"netProfitLossFY3\":\"0\",\"turnoverGrowthPercent\":\"\",\"activityOrProductFocus\":\"Business of Seeds, Fertilizers and Pesticides\",\"remarks\":\"\",\"companyStatus\":\"\"}"
+      },
+      "mobile_numbers": [],
+      "pin_codes": [],
+      "warnings": []
+    },
+    {
+      "row": 8,
+      "original": {
+        "s_no": "181.0",
+        "district": "Raigarh",
+        "fpo_name": "DHOKRA EKGAON FARMER PRODUCER COMPANY LIMITED",
+        "legal_form": "Producer Company",
+        "promoting_agency": "2.O Small Farmers Agri-Business Consortium (SFAC)",
+        "cbbo_name": "Ekgaon Technologies Private Limited",
+        "remarks": "Record Not Found",
+        "import_source_data": "{\"sNo\":\"181.0\",\"district\":\"Raigarh\",\"block\":\"\",\"village\":\"\",\"fpoName\":\"DHOKRA EKGAON FARMER PRODUCER COMPANY LIMITED\",\"legalForm\":\"Producer Company\",\"registrationNumber\":\"\",\"registrationDate\":\"\",\"fpoAddress\":\"\",\"promotingAgency\":\"2.O Small Farmers Agri-Business Consortium (SFAC)\",\"otherPromotingAgency\":\"\",\"fundName\":\"\",\"resourceInstitution\":\"\",\"cbboName\":\"Ekgaon Technologies Private Limited\",\"cbboContact\":\"\",\"emailId\":\"\",\"ceoName\":\"\",\"ceoContact\":\"\",\"alternativeContact\":\"\",\"members\":\"\",\"womenMembers\":\"\",\"licenses\":\"\",\"cropName\":\"\",\"availableQuantityForSale\":\"\",\"brandName\":\"\",\"workingProductName\":\"\",\"produceQuantity\":\"\",\"latitude\":\"\",\"longitude\":\"\",\"hasProcessingFacility\":\"\",\"willingForContractFarming\":\"\",\"mainMarkets\":\"\",\"turnoverFY1\":\"\",\"turnoverFY2\":\"\",\"turnoverFY3\":\"\",\"netProfitLossFY3\":\"\",\"turnoverGrowthPercent\":\"\",\"activityOrProductFocus\":\"\",\"remarks\":\"Record Not Found\",\"companyStatus\":\"\"}"
+      },
+      "mobile_numbers": [],
+      "pin_codes": [],
+      "warnings": []
+    }
+  ],
+  "weight_conversion": [
+    {
+      "row": 2,
+      "produce_quantity_kg": null,
+      "available_quantity_for_sale_kg": null,
+      "procurement_quantity_kg": null,
+      "processing_capacity_kg": null,
+      "raw_material_requirements_kg": null,
+      "weight_audit": {
+        "produce_quantity": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "available_quantity_for_sale": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "procurement_quantity": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "processing_capacity": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "raw_material_requirements": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        }
+      }
+    },
+    {
+      "row": 3,
+      "produce_quantity_kg": null,
+      "available_quantity_for_sale_kg": null,
+      "procurement_quantity_kg": null,
+      "processing_capacity_kg": null,
+      "raw_material_requirements_kg": null,
+      "weight_audit": {
+        "produce_quantity": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "available_quantity_for_sale": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "procurement_quantity": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "processing_capacity": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "raw_material_requirements": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        }
+      }
+    },
+    {
+      "row": 4,
+      "produce_quantity_kg": null,
+      "available_quantity_for_sale_kg": null,
+      "procurement_quantity_kg": null,
+      "processing_capacity_kg": null,
+      "raw_material_requirements_kg": null,
+      "weight_audit": {
+        "produce_quantity": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "available_quantity_for_sale": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "procurement_quantity": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "processing_capacity": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "raw_material_requirements": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        }
+      }
+    },
+    {
+      "row": 5,
+      "produce_quantity_kg": null,
+      "available_quantity_for_sale_kg": null,
+      "procurement_quantity_kg": null,
+      "processing_capacity_kg": null,
+      "raw_material_requirements_kg": null,
+      "weight_audit": {
+        "produce_quantity": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "available_quantity_for_sale": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "procurement_quantity": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "processing_capacity": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "raw_material_requirements": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        }
+      }
+    },
+    {
+      "row": 6,
+      "produce_quantity_kg": null,
+      "available_quantity_for_sale_kg": null,
+      "procurement_quantity_kg": null,
+      "processing_capacity_kg": null,
+      "raw_material_requirements_kg": null,
+      "weight_audit": {
+        "produce_quantity": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "available_quantity_for_sale": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "procurement_quantity": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "processing_capacity": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "raw_material_requirements": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        }
+      }
+    },
+    {
+      "row": 7,
+      "produce_quantity_kg": null,
+      "available_quantity_for_sale_kg": null,
+      "procurement_quantity_kg": null,
+      "processing_capacity_kg": null,
+      "raw_material_requirements_kg": null,
+      "weight_audit": {
+        "produce_quantity": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "available_quantity_for_sale": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "procurement_quantity": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "processing_capacity": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "raw_material_requirements": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        }
+      }
+    },
+    {
+      "row": 8,
+      "produce_quantity_kg": null,
+      "available_quantity_for_sale_kg": null,
+      "procurement_quantity_kg": null,
+      "processing_capacity_kg": null,
+      "raw_material_requirements_kg": null,
+      "weight_audit": {
+        "produce_quantity": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "available_quantity_for_sale": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "procurement_quantity": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "processing_capacity": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        },
+        "raw_material_requirements": {
+          "raw_value": null,
+          "raw_unit": null,
+          "original_quantity": null,
+          "original_unit": null,
+          "kg": null,
+          "status": "missing",
+          "reason": null
+        }
+      }
+    }
+  ]
+}

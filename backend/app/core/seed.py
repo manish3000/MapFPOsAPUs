@@ -1,9 +1,10 @@
-"""Seed default super-admin user on first startup."""
+"""Seed default super-admin user and abnormality thresholds on first startup."""
 from passlib.context import CryptContext
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.models.user import User
-from sqlalchemy import select
+from app.models.rbac import AbnormalityThreshold
+from sqlalchemy import select, func
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
@@ -28,7 +29,8 @@ async def seed_super_admin():
                 full_name="Super Administrator",
                 email=settings.SUPER_ADMIN_EMAIL,
                 hashed_password=hash_password(settings.SUPER_ADMIN_PASSWORD),
-                role="super_admin",
+                role="admin",
+                account_status="approved",
                 is_active=True,
                 force_password_change=False,
             )
@@ -44,7 +46,6 @@ async def seed_super_admin():
     async with AsyncSessionLocal() as db:
         test_users = [
             (settings.TEST_ADMIN_USERNAME, "Test Administrator", "test-admin@localhost", settings.TEST_ADMIN_PASSWORD, "admin"),
-            (settings.TEST_VIEWER_USERNAME, "Test Viewer", "test-viewer@localhost", settings.TEST_VIEWER_PASSWORD, "viewer"),
         ]
         if settings.ENABLE_TEST_LOGIN:
             for username, full_name, email, password, role in test_users:
@@ -66,3 +67,32 @@ async def seed_super_admin():
                     user.is_active = False
             await db.commit()
 
+
+
+    # ── Seed default abnormality thresholds ──────────────────────────────
+    async with AsyncSessionLocal() as db:
+        count = (await db.execute(select(func.count(AbnormalityThreshold.id)))).scalar_one()
+        if count == 0:
+            defaults = [
+                ("produce_quantity", "Production Quantity"),
+                ("procurement_quantity", "Procurement Quantity"),
+                ("processing_capacity", "Processing Capacity"),
+                ("turnover_fy1", "Turnover FY1"),
+                ("turnover_fy2", "Turnover FY2"),
+                ("turnover_fy3", "Turnover FY3"),
+                ("members", "Total Members"),
+                ("women_members", "Women Members"),
+                ("available_quantity_for_sale", "Available Qty for Sale"),
+                ("total_land_coverage", "Total Land Coverage"),
+            ]
+            for field_name, display_name in defaults:
+                db.add(AbnormalityThreshold(
+                    field_name=field_name,
+                    display_name=display_name,
+            low_warn_pct=20.0,
+                    medium_warn_pct=50.0,
+                    high_warn_pct=100.0,
+                    critical_pct=200.0,
+                ))
+            await db.commit()
+            print(f"[SEED] {len(defaults)} abnormality thresholds created.")

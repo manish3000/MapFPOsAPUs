@@ -18,8 +18,9 @@ import {
 } from "./authStore"
 import type { PasswordStrength } from "./authTypes"
 import Icon from "../components/common/Icon"
+import RegistrationPage from "./RegistrationPage"
 
-type LoginView = "login" | "otp" | "forgot" | "forgot-otp" | "reset-password" | "force-change"
+type LoginView = "login" | "otp" | "forgot" | "forgot-otp" | "reset-password" | "force-change" | "register"
 
 interface AdminLoginPageProps {
   onBackToMap: () => void
@@ -215,6 +216,8 @@ export default function AdminLoginPage({ onBackToMap, onLoginSuccess }: AdminLog
     else setForcePwStrength(null)
   }, [forcePw])
 
+  if (view === "register") return <RegistrationPage onBack={() => setView("login")} />
+
   // ── Password strength bar ─────────────────────────────────────────
   const PasswordStrengthBar = ({ strength }: { strength: PasswordStrength | null }) => {
     if (!strength) return null
@@ -346,6 +349,7 @@ export default function AdminLoginPage({ onBackToMap, onLoginSuccess }: AdminLog
                 </>
               )}
             </button>
+            <button type="button" className="login-link-btn" style={{ marginTop: 10, display: "block", width: "100%", textAlign: "center" }} onClick={() => { setError(null); setView("register") }}>Register an FPO / APU</button>
           </form>
         )}
 

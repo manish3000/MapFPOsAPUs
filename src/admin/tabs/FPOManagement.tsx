@@ -634,7 +634,7 @@ export default function FPOManagement() {
     if (!canExport) return
     const csv = exportFPOsCSV(filtered)
     downloadCSV(csv, `fpo-38col-records-${new Date().toISOString().slice(0, 10)}.csv`)
-    setStatusNotice(`Exported ${filtered.length} FPOs in 38-column bilingual format.`)
+    setStatusNotice(`Exported ${filtered.length} FPOs in bilingual CSV with KG audit columns.`)
     setTimeout(() => setStatusNotice(null), 4000)
   }
 
@@ -1039,7 +1039,7 @@ export default function FPOManagement() {
                   <input
                     value={formData.produceQuantity || ""}
                     onChange={(e) => setFormData((d) => ({ ...d, produceQuantity: e.target.value }))}
-                    placeholder="e.g. 1,200 MT / Season"
+                    placeholder="e.g. 1200000 KG"
                     className="admin-input"
                   />
                 </div>
@@ -1450,8 +1450,8 @@ export default function FPOManagement() {
           </button>
 
           {canExport && (
-            <button className="admin-btn admin-btn--secondary" onClick={handleExport} title="Export in 38-column bilingual format">
-              📥 Export 38-Col CSV
+            <button className="admin-btn admin-btn--secondary" onClick={handleExport} title="Export in bilingual CSV with KG audit columns">
+              📥 Export KG CSV
             </button>
           )}
 

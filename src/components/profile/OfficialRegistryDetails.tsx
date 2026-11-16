@@ -1,3 +1,4 @@
+import { formatWeight } from "../../utils/weight"
 import { useState } from "react"
 import type { MarkerItem } from "../../types"
 import CropIcon from "../common/CropIcon"
@@ -412,8 +413,8 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
             <DetailRow label="Brand Name" value={marker.brandName} />
             <DetailRow label="Working Products" value={marker.workingProductName} />
             <DetailRow label="Licenses Held" value={marker.licenses} />
-            <DetailRow label="Available Quantity for Sale" value={marker.availableQuantityForSale} />
-            <DetailRow label="Produce Quantity" value={marker.produceQuantity} />
+            <DetailRow label="Available Quantity for Sale" value={formatWeight(marker.availableQuantityForSale)} />
+            <DetailRow label="Produce Quantity" value={formatWeight(marker.produceQuantity)} />
             <DetailRow label="Annual Turnover FY1" value={marker.turnoverFY1} />
             <DetailRow label="Annual Turnover FY2" value={marker.turnoverFY2} />
             <DetailRow label="Annual Turnover FY3" value={marker.turnoverFY3} />

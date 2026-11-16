@@ -68,9 +68,9 @@ export interface MarkerItem {
   procurementQuantity?: string
   rawMaterialRequirements?: string
   turnover?: string
-  /** FPO: seasonal production volume (MT) */
+  /** FPO: seasonal production volume (KG) */
   production?: number
-  /** APU: processing capacity (MT/season) */
+  /** APU: processing capacity (KG) */
   capacity?: number
   lifecycle?: string
   availability?: string

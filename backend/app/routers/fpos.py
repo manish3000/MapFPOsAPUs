@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
 
 from app.core.database import get_db
-from app.core.deps import get_current_user, require_admin
+from app.core.deps import get_current_user, get_optional_user, require_admin
 from app.models.fpo import FPO
 from app.models.audit import AuditLog
 from app.models.user import User
@@ -34,9 +34,15 @@ async def list_fpos(
     record_source: str | None = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=500),
+    current_user: User | None = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ):
     q = select(FPO).where(FPO.is_active == True)
+    if current_user and current_user.role in ("fpo_user", "apu_user"):
+        if current_user.role != "fpo_user" or not current_user.organization_id:
+            q = q.where(FPO.id == "")
+        else:
+            q = q.where(FPO.id == current_user.organization_id)
     if district:
         q = q.where(FPO.district.ilike(f"%{district}%"))
     if block:
@@ -67,8 +73,11 @@ async def list_fpos(
 
 
 @router.get("/{fpo_id}", response_model=FPOOut)
-async def get_fpo(fpo_id: str, db: AsyncSession = Depends(get_db)):
-    fpo = (await db.execute(select(FPO).where(FPO.id == fpo_id, FPO.is_active == True))).scalar_one_or_none()
+async def get_fpo(fpo_id: str, current_user: User | None = Depends(get_optional_user), db: AsyncSession = Depends(get_db)):
+    q = select(FPO).where(FPO.id == fpo_id, FPO.is_active == True)
+    if current_user and current_user.role in ("fpo_user", "apu_user") and (current_user.role != "fpo_user" or current_user.organization_id != fpo_id):
+        raise HTTPException(status_code=404, detail="FPO not found")
+    fpo = (await db.execute(q)).scalar_one_or_none()
     if not fpo:
         raise HTTPException(status_code=404, detail="FPO not found")
     return _to_out(fpo)
@@ -134,6 +143,10 @@ async def verify_fpo(
     if not fpo:
         raise HTTPException(status_code=404, detail="FPO not found")
     fpo.verified = not fpo.verified
+    linked_users = (await db.execute(select(User).where(User.organization_id == fpo.id, User.organization_type == "FPO"))).scalars().all()
+    for linked_user in linked_users:
+        linked_user.verification_status = "verified" if fpo.verified else "pending"
+        if fpo.verified: linked_user.admin_remarks = None
     _log(db, current_user, "VERIFY", fpo.id, fpo.fpo_name,
          f"{'Verified' if fpo.verified else 'Unverified'} FPO: {fpo.fpo_name}")
     await db.commit()

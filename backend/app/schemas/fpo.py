@@ -6,9 +6,10 @@ from datetime import datetime
 
 
 class FPOBase(BaseModel):
+    import_source_data: Optional[dict] = None
     fpo_name: str
     district: str
-    block: str
+    block: Optional[str] = None
     village: Optional[str] = None
     state_name: str = "Chhattisgarh"
     programme_name: Optional[str] = None
@@ -48,6 +49,14 @@ class FPOBase(BaseModel):
     brand_name: Optional[str] = None
     working_product_name: Optional[str] = None
     produce_quantity: Optional[str] = None
+    produce_quantity_unit: Optional[str] = None
+    available_quantity_for_sale_unit: Optional[str] = None
+    procurement_quantity_unit: Optional[str] = None
+    processing_capacity_unit: Optional[str] = None
+    raw_material_requirements_unit: Optional[str] = None
+    processing_capacity: Optional[str] = None
+    procurement_quantity: Optional[str] = None
+    raw_material_requirements: Optional[str] = None
     activity_or_product_focus: Optional[str] = None
     commodities: Optional[str] = None
     total_land_coverage: Optional[str] = None
@@ -105,6 +114,13 @@ class FPOUpdate(FPOBase):
 
 
 class FPOOut(FPOBase):
+    produce_quantity_kg: Optional[float] = None
+    available_quantity_for_sale_kg: Optional[float] = None
+    procurement_quantity_kg: Optional[float] = None
+    processing_capacity_kg: Optional[float] = None
+    raw_material_requirements_kg: Optional[float] = None
+    weight_audit: Optional[dict] = None
+
     id: str
     is_active: bool
     created_at: datetime

@@ -302,7 +302,7 @@ export default function DistrictUnitsDrawer({
                 <div className="district-unit-card__metrics">
                   <div>
                     <small>{isFpo ? "Farmer Members" : "Processing Capacity"}</small>
-                    <strong>{isFpo ? (m.members ? `${m.members.toLocaleString()} Farmers` : "Active") : (m.capacity ? `${m.capacity} MT/yr` : "Operational")}</strong>
+                    <strong>{isFpo ? (m.members ? `${m.members.toLocaleString()} Farmers` : "Active") : (m.capacity ? `${m.capacity} KG` : "Operational")}</strong>
                   </div>
                   <div>
                     <small>Annual Turnover</small>
