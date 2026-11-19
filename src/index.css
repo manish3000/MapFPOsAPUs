@@ -5163,7 +5163,11 @@ path.leaflet-interactive {
 }
 
 .workspace--sidebar-collapsed > .profile-drawer {
-  display: none;
+  display: flex;
+}
+
+.filter-sidebar--collapsed {
+  visibility: hidden;
 }
 
 /* ── Sidebar Docked Edge Tab ─────────────────────────────────────────── */

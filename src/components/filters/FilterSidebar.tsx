@@ -136,7 +136,7 @@ export default function FilterSidebar({
           <div className="segmented-control entity-type-control" role="group" aria-label="Filter by entity type">
             {([
               ["all", "All"],
-              ["fpo", "FPU"],
+              ["fpo", "FPO"],
               ["apu", "APU"],
             ] as const).map(([value, label]) => (
               <button
@@ -155,6 +155,7 @@ export default function FilterSidebar({
         {/* Data Source Filter: Official vs Sample */}
         <div className="filter-group">
           <label className="filter-label">Data Registry Source</label>
+          <button type="button" className={`segmented-btn ${filters.dataSource === "master" ? "segmented-btn--active" : ""}`} onClick={() => setFilters((f) => ({ ...f, dataSource: "master" }))}>Cleaned FPO master + APUs</button>
           <div className="segmented-control">
             <button
               type="button"
@@ -648,7 +649,7 @@ function AppliedFilters({
   const items: { key: string; label: string; remove: () => void; crop?: string }[] = []
   const add = (key: string, label: string, remove: () => void) => items.push({ key, label, remove })
   if (filters.type !== "all") {
-    add("type", `Type: ${filters.type === "fpo" ? "FPU" : "APU"}`, () => setFilters((f) => ({ ...f, type: "all" })))
+    add("type", `Type: ${filters.type === "fpo" ? "FPO" : "APU"}`, () => setFilters((f) => ({ ...f, type: "all" })))
   }
   if (filters.state && filters.state !== "all") {
     add("state", `State: ${filters.state}`, () => setFilters((f) => ({ ...f, state: "all", district: "all", block: "all", division: "all" })))
@@ -666,7 +667,7 @@ function AppliedFilters({
     add("agency", `Agency: ${filters.promotingAgency}`, () => setFilters((f) => ({ ...f, promotingAgency: "all" })))
   }
   if (filters.dataSource && filters.dataSource !== "all") {
-    add("source", `Source: ${filters.dataSource === "official" ? "Official" : "Sample"}`, () => setFilters((f) => ({ ...f, dataSource: "all" })))
+    add("source", `Source: ${filters.dataSource === "master" ? "Cleaned master" : filters.dataSource === "official" ? "Official" : "Sample"}`, () => setFilters((f) => ({ ...f, dataSource: "all" })))
   }
   if (filters.lifecycle !== "all") add("lifecycle", `Stage: ${filters.lifecycle}`, () => setFilters((f) => ({ ...f, lifecycle: "all" })))
   if (filters.availability !== "all") add("availability", `Availability: ${filters.availability}`, () => setFilters((f) => ({ ...f, availability: "all" })))

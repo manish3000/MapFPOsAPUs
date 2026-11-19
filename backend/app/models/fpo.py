@@ -2,7 +2,7 @@
 import uuid
 from datetime import datetime, timezone
 from sqlalchemy import JSON, Numeric, String, Boolean, DateTime, Float, Integer, Text, Computed, Index
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from geoalchemy2 import Geometry
 from app.core.database import Base
 
@@ -18,6 +18,9 @@ class FPO(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
 
     import_source_data: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    external_fpo_id: Mapped[str | None] = mapped_column(String(100), nullable=True, unique=True)
+    master_data: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    crop_details: Mapped[list["CropProductDetail"]] = relationship("CropProductDetail", lazy="selectin")
 
     # Core Identification
     fpo_name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)

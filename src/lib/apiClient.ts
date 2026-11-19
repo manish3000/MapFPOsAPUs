@@ -34,7 +34,7 @@ async function apiFetch<T>(
 ): Promise<T> {
   const token = getAccessToken()
   const headers: Record<string, string> = {
-    "Content-Type": "application/json",
+    ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
     ...(options.headers as Record<string, string>),
   }
   if (token) headers["Authorization"] = `Bearer ${token}`
@@ -148,6 +148,14 @@ export const rbacApi = {
 }
 
 // ── FPO API ─────────────────────────────────────────────────────────
+export const masterApi = {
+  imports() { return apiFetch<{ items: Record<string, unknown>[] }>("/api/master/imports") },
+  quality() { return apiFetch<{ items: Record<string, unknown>[] }>("/api/master/quality") },
+  evidence(sheet: string) { return apiFetch<{ items: Record<string, unknown>[] }>(`/api/master/evidence?sheet=${encodeURIComponent(sheet)}`) },
+  review(id: string, status: string, note: string) { return apiFetch(`/api/master/quality/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status, note }) }) },
+  import(file: File, dryRun = true) { const form = new FormData(); form.append("file", file); return apiFetch<Record<string, unknown>>(`/api/master/import?dry_run=${dryRun}`, { method: "POST", body: form }) },
+}
+
 export const fpoApi = {
   list(params?: { district?: string; search?: string; page?: number; page_size?: number }) {
     const q = new URLSearchParams(

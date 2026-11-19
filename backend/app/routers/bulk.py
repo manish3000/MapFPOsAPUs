@@ -19,6 +19,9 @@ from app.models.audit import AuditLog
 from app.models.user import User
 from app.seed_demo import apu_records, fpo_records
 from app.utils.data_cleaning import apply_contact_extraction
+from app.services.fpo_identity import identity_key, normalize_identity, registration_key, merge_registered_fpos
+from app.services.fpo_row_import import import_crop_rows
+from app.models.crop_detail import FPOIdentityAlias
 
 router = APIRouter()
 
@@ -581,6 +584,15 @@ async def bulk_import_fpos(
     weight_review = []
     skipped = 0
 
+    await db.execute(text("SELECT pg_advisory_xact_lock(20261118)"))
+    from app.services.backup import backup_database
+    backup = await backup_database(db)
+    identity_merge = await merge_registered_fpos(db, current_user.username)
+    registry = (await db.execute(select(FPO).where(~FPO.id.in_(select(FPOIdentityAlias.existing_id))))).scalars().all()
+    registered = {identity_key(item.fpo_name, item.registration_number): item for item in registry if identity_key(item.fpo_name, item.registration_number)}
+    inserted_ids, updated_ids = set(), set()
+    detail_counts = {"inserted": 0, "unchanged": 0}
+
     for idx, row in df.iterrows():
         fpo_name = _cell_text(row.get("fpo_name"))
         district = _cell_text(row.get("district"))
@@ -588,17 +600,16 @@ async def bulk_import_fpos(
             errors.append({"row": idx + 2, "error": "fpo_name and district are required"})
             continue
 
-        # Scope identity by location and source serial; names alone are not unique.
-        serial = _safe_int(row.get("s_no"))
+        # Registration AND name identify the FPO; source serial identifies neither.
         block = _cell_text(row.get("block"))
-        with db.no_autoflush:
-            candidates = (await db.execute(select(FPO).where(
-                FPO.fpo_name == fpo_name, FPO.district == district,
-                func.coalesce(FPO.block, "") == block, FPO.is_active == True,
-            ))).scalars().all()
-        exact = [item for item in candidates if serial is not None and item.s_no == serial]
-        legacy = [item for item in candidates if item.s_no is None]
-        existing = exact[0] if len(exact) == 1 else legacy[0] if len(legacy) == 1 else None
+        key = identity_key(fpo_name, _cell_text(row.get("registration_number")))
+        existing = registered.get(key) if key else None
+        if not existing:
+            candidates = [item for item in registry if normalize_identity(item.fpo_name) == normalize_identity(fpo_name)
+                and normalize_identity(item.district) == normalize_identity(district)
+                and normalize_identity(item.block) == normalize_identity(block)
+                and (not key or not registration_key(item.registration_number))]
+            existing = candidates[0] if len(candidates) == 1 else None
 
         fpo_data = {
             column.name: (None if pd.isna(row.get(column.name)) else row.get(column.name))
@@ -660,27 +671,35 @@ async def bulk_import_fpos(
         from app.utils.weights import weight_columns
         converted = weight_columns(fpo_data)
         weight_review.append({"row": int(idx) + 2, **converted})
-        if existing and mode in ("update", "upsert"):
-            try:
-                async with db.begin_nested():
+        try:
+            async with db.begin_nested():
+                if existing:
+                    protected = {"id", "external_fpo_id", "master_data", "is_sample", "verified", "record_source", "created_by", "crop_name", "major_crops", "working_product_name", "brand_name", "available_quantity_for_sale", "produce_quantity"}
                     for k, v in fpo_data.items():
-                        if k != "created_by":
+                        if k not in protected and v not in (None, "") and getattr(existing, k, None) in (None, ""):
                             setattr(existing, k, v)
-                    await db.flush()
-                updated += 1
-            except IntegrityError as exc:
-                errors.append({"row": int(idx) + 2, "error": str(exc.orig or exc)})
-        elif not existing:
-            try:
-                async with db.begin_nested():
-                    db.add(FPO(**fpo_data))
-                    await db.flush()
-                inserted += 1
-            except IntegrityError as exc:
-                errors.append({"row": int(idx) + 2, "error": str(exc.orig or exc)})
-
-        else:
+                    existing.is_active = True
+                    target = existing
+                else:
+                    target = FPO(**fpo_data, crop_details=[])
+                    db.add(target)
+                await db.flush()
+                children = await import_crop_rows(db, target, fpo_data["import_source_data"], current_user.username)
+            if existing:
+                if target.id not in inserted_ids:
+                    updated_ids.add(target.id)
+            else:
+                inserted_ids.add(target.id)
+                registry.append(target)
+            if key:
+                registered[key] = target
+            for field in detail_counts:
+                detail_counts[field] += children[field]
+        except (IntegrityError, HTTPException, ValueError) as exc:
+            errors.append({"row": int(idx) + 2, "error": str(getattr(exc, "detail", None) or getattr(exc, "orig", None) or exc)})
             skipped += 1
+
+    inserted, updated = len(inserted_ids), len(updated_ids)
 
     try:
         await db.commit()
@@ -706,6 +725,9 @@ async def bulk_import_fpos(
         "inserted": inserted,
         "updated": updated,
         "skipped": skipped,
+        "crop_details": detail_counts,
+        "identity_merge": identity_merge,
+        "backup": backup,
         "errors": errors,
         "total_rows": len(df),
         "extraction": extraction_audit,

@@ -1,7 +1,7 @@
 """SQLAlchemy ORM models for RBAC: DataEntry, AbnormalityThreshold, RegistrationRequest."""
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import JSON, Numeric, String, Boolean, DateTime, Float, Integer, Text
+from sqlalchemy import JSON, Numeric, String, Boolean, DateTime, Float, Integer, Text, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column
 from app.core.database import Base
 
@@ -15,6 +15,7 @@ class DataEntry(Base):
     __tablename__ = "data_entries"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    detail_row_id: Mapped[str | None] = mapped_column(ForeignKey("fpo_crop_details.detail_row_id", ondelete="RESTRICT"), nullable=True, index=True)
     organization_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     organization_type: Mapped[str] = mapped_column(String(10), nullable=False)  # "FPO" | "APU"
     user_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)

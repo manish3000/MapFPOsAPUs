@@ -47,6 +47,9 @@ export type CgDivision =
   | "Bastar Division"
 
 export interface MarkerItem {
+  cropDetails?: import("../admin/adminTypes").CropProductDetail[]
+  externalFpoId?: string
+  mergedFpoIds?: string[]
   id: number
   apiId?: string
   name: string
@@ -172,5 +175,5 @@ export interface AppFilters {
   processingFacility?: "all" | "yes" | "no"
   willingContractFarming?: "all" | "yes" | "no"
   promotingAgency?: string
-  dataSource?: "all" | "official" | "sample"
+  dataSource?: "all" | "master" | "official" | "sample"
 }

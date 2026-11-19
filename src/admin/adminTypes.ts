@@ -1,6 +1,30 @@
 // ── Admin Dashboard Type Definitions ──────────────────────────────────
 
+export interface CropProductDetail {
+  detailRowId: string
+  fpoId?: string
+  crop: string | null
+  workingProductName: string | null
+  brandName: string | null
+  availableQuantityKg: number | null
+  produceQuantityKg: number | null
+  availableQuantityOriginal?: string | null
+  produceQuantityOriginal?: string | null
+  availableStatus: string
+  produceStatus: string
+  relationshipReview?: string | null
+  quantityReview?: string | null
+  cropReview?: string | null
+  reviewStatus: string
+  sourceData?: Record<string, unknown> | null
+  isActive: boolean
+}
+
 export interface FPORecord {
+  mergedFpoIds?: string[]
+  externalFpoId?: string
+  masterData?: Record<string, unknown>
+  cropDetails?: CropProductDetail[]
   importSourceData?: Record<string, string>
   id: string
   // ── 38 Authoritative CSV Fields ──

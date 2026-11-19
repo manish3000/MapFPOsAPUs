@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { rbacApi } from "../../lib/apiClient"
+import MasterDataPanel from "../components/MasterDataPanel"
 
 type Row = Record<string, unknown>
 export default function AccessReview({ mode }: { mode: "registrations" | "alerts" }) {
@@ -49,6 +50,7 @@ export default function AccessReview({ mode }: { mode: "registrations" | "alerts
   }
   return <section className="rbac-review"><div className="rbac-review-head"><div><span className="rbac-kicker">ADMIN REVIEW</span><h2>{mode === "registrations" ? "Registration requests" : "Abnormality monitoring"}</h2><p>{mode === "registrations" ? `${reviewQueue.length} requests awaiting review · ${reviewedRegistrations.length} reviewed` : `${items.length} entries in the review queue`}</p></div><button className="rbac-secondary" onClick={() => void reload()}>Refresh</button></div>
     {mode === "alerts" && <div className="rbac-thresholds"><strong>Deviation thresholds (%)</strong>{(["low", "medium", "high", "critical"] as const).map((key) => <label key={key}>{key}<input type="number" min="0" value={thresholds[key] ?? ""} onChange={(e) => setThresholds((old) => ({ ...old, [key]: Number(e.target.value) }))} /></label>)}<button className="rbac-secondary" disabled={busy === "thresholds"} onClick={() => void saveThresholds()}>{busy === "thresholds" ? "Saving…" : "Save thresholds"}</button></div>}
+    {mode === "alerts" && <MasterDataPanel mode="review" />}
     {error && <div className="rbac-message rbac-error">{error}</div>}
     {notice && <div className="rbac-message rbac-success" role="status">{notice}</div>}
     {!reviewQueue.length && !error && mode === "alerts" && <div className="rbac-empty">Nothing to review right now.</div>}

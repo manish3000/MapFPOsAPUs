@@ -1,11 +1,15 @@
 """Pydantic schemas for FPO endpoints."""
 from __future__ import annotations
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from typing import Optional
 from datetime import datetime
+from app.schemas.crop_detail import CropDetailInput, CropDetailOut
 
 
 class FPOBase(BaseModel):
+    crop_details: Optional[list[CropDetailInput]] = None
+    external_fpo_id: Optional[str] = None
+    master_data: Optional[dict] = None
     import_source_data: Optional[dict] = None
     fpo_name: str
     district: str
@@ -41,8 +45,8 @@ class FPOBase(BaseModel):
     cbbo_name: Optional[str] = None
     cbbo_contact: Optional[str] = None
     supporting_agencies: Optional[str] = None
-    members: Optional[int] = None
-    women_members: Optional[int] = None
+    members: Optional[int] = Field(default=None, ge=0, le=2_147_483_647)
+    women_members: Optional[int] = Field(default=None, ge=0, le=2_147_483_647)
     crop_name: Optional[str] = None
     major_crops: Optional[str] = None
     available_quantity_for_sale: Optional[str] = None
@@ -95,6 +99,18 @@ class FPOBase(BaseModel):
             raise ValueError("Latitude must be between -90 and 90")
         return value
 
+    @model_validator(mode="after")
+    def validate_members(self):
+        if type(self).__name__ == "FPOOut":
+            return self
+        if self.members is not None and self.women_members is not None and self.women_members > self.members:
+            raise ValueError("Women members cannot exceed total membership")
+        if self.email_id and "email_id" in self.model_fields_set:
+            import re
+            if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", self.email_id):
+                raise ValueError("Enter a valid email address")
+        return self
+
     @field_validator("longitude")
     @classmethod
     def valid_longitude(cls, value: float) -> float:
@@ -114,6 +130,8 @@ class FPOUpdate(FPOBase):
 
 
 class FPOOut(FPOBase):
+    merged_fpo_ids: list[str] = []
+    crop_details: list[CropDetailOut] = []
     produce_quantity_kg: Optional[float] = None
     available_quantity_for_sale_kg: Optional[float] = None
     procurement_quantity_kg: Optional[float] = None

@@ -7,6 +7,7 @@ import * as XLSX from "xlsx"
 import { resolveMarkerCoordinates, extractPincode } from "../utils/geolocation"
 import { matchDistrictName } from "../data/districtNames"
 import { ALL_DISTRICTS } from "../data/markers"
+import { fpoIdentityKey } from "../utils/fpoIdentity"
 
 // ── 38 Authoritative CSV Headers (Bilingual English + Hindi) ────────
 export const BILINGUAL_FPO_HEADERS = [
@@ -489,8 +490,7 @@ export function cleanDistrictAndBlock(district?: string, block?: string): { dist
 
 // ── Check duplicates by Registration Number / CIN or FPO Name ──────
 export function fpoImportKey(row: Record<string, unknown>, fallback = ""): string {
-  const clean = (value: unknown) => String(value ?? "").trim().replace(/\s+/g, " ").toLowerCase()
-  return JSON.stringify([clean(row.district), clean(row.block), clean(row.fpoName), (/^\d+(?:\.0+)?$/.test(clean(row.sNo)) ? String(Number(row.sNo)) : clean(row.sNo)) || clean(row.sourceFpoRow) || fallback])
+  return fpoIdentityKey(row, fallback)
 }
 
 export function detectDuplicatesFPO(

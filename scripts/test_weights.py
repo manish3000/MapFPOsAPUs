@@ -40,11 +40,11 @@ class WeightTests(unittest.TestCase):
         # Exercise the actual Pydantic request schema without requiring PostGIS.
         import ast, sys
         from pathlib import Path
-        from pydantic import BaseModel, model_validator, ValidationError
+        from pydantic import BaseModel, model_validator, ValidationError, Field
         sys.path.insert(0, str(Path("backend").resolve()))
         module = ast.parse(Path("backend/app/routers/rbac.py").read_text(encoding="utf-8"))
         definition = next(node for node in module.body if isinstance(node, ast.ClassDef) and node.name == "EntryInput")
-        namespace = {"BaseModel": BaseModel, "model_validator": model_validator}
+        namespace = {"BaseModel": BaseModel, "model_validator": model_validator, "Field": Field}
         exec(compile(ast.Module(body=[definition], type_ignores=[]), "EntryInput", "exec"), namespace)
         schema = namespace["EntryInput"]
         request = schema(field="produce_quantity", value=5, unit="Quintal")

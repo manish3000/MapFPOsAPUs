@@ -20,7 +20,7 @@ export default function RegistrationPage({ onBack }: { onBack: () => void }) {
         additional_info: `Legal form: ${form.legal_form}`,
       })
       setRegistered(true)
-      setMessage("Your account is ready. Sign in now to complete your organization profile while verification is pending.")
+      setMessage("Your registration was submitted. An administrator must approve your account before you can sign in.")
     } catch (error) {
       const reason = error instanceof Error ? error.message : ""
       setMessage(/502|bad gateway|failed to fetch/i.test(reason)
@@ -30,7 +30,7 @@ export default function RegistrationPage({ onBack }: { onBack: () => void }) {
   }
   return <main className="rbac-page"><div className="rbac-register-shell">
     <header className="rbac-register-top"><div className="rbac-register-brand"><span className="rbac-brand-mark">CG</span><span><strong>FPO &amp; APU Portal</strong><small>Chhattisgarh Agriculture Directory</small></span></div><button type="button" className="rbac-back" onClick={onBack}>← <span>Back to sign in</span></button></header>
-    <div className="rbac-register-layout"><aside className="rbac-register-intro"><span className="rbac-kicker">ORGANIZATION ACCESS</span><h1>Bring your organization onto the platform.</h1><p>Create your account and start completing your organization profile right away. Admin verification happens separately.</p><div className="rbac-steps"><div><b>01</b><span><strong>Create account</strong><small>Register with your organization credentials.</small></span></div><div><b>02</b><span><strong>Complete your profile</strong><small>Add location, contact, capacity, production and supply details.</small></span></div><div><b>03</b><span><strong>Admin verification</strong><small>Track status and respond to any admin remarks.</small></span></div></div></aside>
+    <div className="rbac-register-layout"><aside className="rbac-register-intro"><span className="rbac-kicker">ORGANIZATION ACCESS</span><h1>Bring your organization onto the platform.</h1><p>Submit your organization details for admin approval. You can sign in after your registration is approved.</p><div className="rbac-steps"><div><b>01</b><span><strong>Create account</strong><small>Register with your organization credentials.</small></span></div><div><b>02</b><span><strong>Complete your profile</strong><small>Add location, contact, capacity, production and supply details.</small></span></div><div><b>03</b><span><strong>Admin verification</strong><small>Track status and respond to any admin remarks.</small></span></div></div></aside>
       <form className="rbac-card rbac-register-card" onSubmit={submit}><div className="rbac-form-heading"><div><span className="rbac-kicker">NEW ACCOUNT</span><h2>Register your organization</h2></div><span className="rbac-required-note">* Required</span></div>
         <section className="rbac-form-section"><h3>Organization and account details</h3><div className="rbac-form-grid">
           <label>Organization type *<select value={form.organization_type} onChange={(e) => update("organization_type", e.target.value)}><option>FPO</option><option>APU</option></select></label>

@@ -19,6 +19,8 @@ services:
   api:
     build: ./backend
     restart: unless-stopped
+    volumes:
+      - ./backend/backups:/app/backups
     env_file: ./backend/.env
     environment:
       DATABASE_URL: postgresql+asyncpg://cgfpo:${POSTGRES_PASSWORD}@db:5432/cgfpo

@@ -4,7 +4,8 @@
 // and confirmed database import.
 
 import { useState, useRef, useMemo } from "react"
-import { useAdminStore, refreshAdminRecords } from "../adminStore"
+import MasterDataPanel from "../components/MasterDataPanel"
+import { useAdminStore, refreshAdminRecords, toApi } from "../adminStore"
 import { bulkApi } from "../../lib/apiClient"
 import rawFpoCsv from "../../../cleaned_FPO_data.csv?raw"
 import {
@@ -94,6 +95,7 @@ export default function BulkUpload() {
   const [uploadType, setUploadType] = useState<"fpo" | "apu">("fpo")
   const [fileName, setFileName] = useState("")
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [cropWorkbook, setCropWorkbook] = useState<File | null>(null)
   const [isProcessingFile, setIsProcessingFile] = useState(false)
   const [headers, setHeaders] = useState<string[]>([])
   const [rawRows, setRawRows] = useState<string[][]>([])
@@ -103,7 +105,7 @@ export default function BulkUpload() {
   const [importStrategy, setImportStrategy] = useState<"insert_all" | "update_existing" | "skip_duplicates">(
     "update_existing"
   )
-  const [importResult, setImportResult] = useState<{ inserted: number; updated: number; skipped: number }>({
+  const [importResult, setImportResult] = useState<{ inserted: number; updated: number; skipped: number; cropRows?: number }>({
     inserted: 0,
     updated: 0,
     skipped: 0,
@@ -112,6 +114,7 @@ export default function BulkUpload() {
 
   // ── Quick Load Authoritative Official File ────────────────────────
   const handleQuickLoadOfficialCSV = () => {
+    setCropWorkbook(null)
     const defaultName = "cleaned_FPO_data.csv (229 source FPO entries)"
     setFileName(defaultName)
     setUploadType("fpo")
@@ -144,6 +147,12 @@ export default function BulkUpload() {
     setIsProcessingFile(true)
     try {
       const { headers: h, rows } = await parseFile(file)
+      if (uploadType === "fpo" && /\.xlsx$/i.test(file.name) && h.includes("FPO ID") && h.includes("Detail Row ID")) {
+        setCropWorkbook(file)
+        setStep("upload")
+        return
+      }
+      setCropWorkbook(null)
       setHeaders(h)
       setRawRows(rows)
       const mappings = autoMapColumns(h, uploadType)
@@ -250,22 +259,17 @@ export default function BulkUpload() {
   const handleExecuteImport = async () => {
     const records = uploadType === "fpo" ? rowsToFPORecords(previewRows) : rowsToAPURecords(previewRows)
     if (records.length === 0) return
-    const headers = Array.from(new Set(records.flatMap((record) => Object.keys(record).map((key) => key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)))) )
+    const apiRecords = records.map(record => toApi(record as unknown as Record<string, unknown>))
+    const headers = Array.from(new Set(apiRecords.flatMap(record => Object.keys(record))))
     const escapeCsv = (value: unknown) => `"${String(Array.isArray(value) ? value.join(";") : value && typeof value === "object" ? JSON.stringify(value) : value ?? "").replace(/"/g, '""')}"`
-    const csv = [headers.join(","), ...records.map((record) => {
-      const values = record as unknown as Record<string, unknown>
-      return headers.map((header) => {
-        const key = header.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase())
-        return escapeCsv(values[key])
-      }).join(",")
-    })].join("\n")
+    const csv = [headers.join(","), ...apiRecords.map(record => headers.map(header => escapeCsv(record[header])).join(","))].join("\n")
     const file = new File([csv], `${uploadType}-import.csv`, { type: "text/csv" })
     setIsProcessingFile(true)
     try {
       const result = uploadType === "fpo"
         ? await bulkApi.importFPOs(file, importStrategy === "update_existing" ? "update" : "insert")
         : await bulkApi.importAPUs(file, "insert")
-      setImportResult({ inserted: Number(result.inserted || 0), updated: Number(result.updated || 0), skipped: Number(result.skipped || 0) + (Array.isArray(result.errors) ? result.errors.length : 0) })
+      setImportResult({ inserted: Number(result.inserted || 0), updated: Number(result.updated || 0), skipped: Number(result.skipped || 0) + (Array.isArray(result.errors) ? result.errors.length : 0), cropRows: Number((result.crop_details as { inserted?: number } | undefined)?.inserted || 0) })
       if (Array.isArray(result.errors) && result.errors.length) console.warn("Some import rows were rejected by the server", result.errors)
       await refreshAdminRecords(true)
       setStep("done")
@@ -275,6 +279,7 @@ export default function BulkUpload() {
   }
 
   const handleReset = () => {
+    setCropWorkbook(null)
     setStep("upload")
     setFileName("")
     setSelectedFile(null)
@@ -295,6 +300,8 @@ export default function BulkUpload() {
   // ── Render ────────────────────────────────────────────────────────
   return (
     <div className="admin-tab-content">
+      <MasterDataPanel mode="import" selectedFile={cropWorkbook} />
+      {cropWorkbook && <p role="status">Detected FPO crop workbook: {cropWorkbook.name}. Use Preview import above, then Apply previewed import to save the FPOs and their crop rows.</p>}
       {/* Progress Steps Indicator */}
       <div className="upload-steps">
         {["upload", "mapping", "preview", "confirm", "done"].map((s, i) => (
@@ -833,6 +840,7 @@ export default function BulkUpload() {
             <br />
             <strong>{importResult.updated}</strong> existing records updated.
             <br />
+            {uploadType === "fpo" && <><strong>{importResult.cropRows || 0}</strong> crop/product rows saved under their FPO.<br /></>}
             <strong>{importResult.skipped}</strong> duplicates skipped.
           </p>
           <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 16 }}>

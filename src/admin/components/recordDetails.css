@@ -1,0 +1,36 @@
+.admin-modal.record-details { width: min(960px, calc(100vw - 32px)); max-width: 960px; max-height: calc(100dvh - 40px); padding: 0; border-radius: 18px; }
+.record-details .admin-modal-head { padding: 20px 24px 16px; align-items: flex-start; gap: 20px; }
+.record-details .admin-modal-head-title { min-width: 0; }
+.record-details .admin-modal-head-title h3 { font-size: 22px; line-height: 1.4; margin: 8px 0; overflow-wrap: anywhere; }
+.record-details .admin-modal-close { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; }
+.record-detail-location { display: flex; align-items: center; gap: 6px; margin: 0; color: #64748b; font-size: 12px; }
+.record-details-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 24px; background: #f7f9f7; }
+.record-details .admin-details-status-row { padding: 10px 12px; gap: 10px; flex-wrap: wrap; background: #fff; }
+.record-external-id { font-size: 11px; color: #64748b; }
+.record-details .admin-modal-details-grid { overflow: visible; margin: 16px 0 0; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.record-details .admin-details-card { min-width: 0; padding: 18px; border-radius: 12px; }
+.record-details .admin-details-card h4 { font-size: 13px; text-transform: none; letter-spacing: 0; margin-bottom: 16px; color: #243c2d; }
+.record-detail-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
+.record-detail-kpis > div { padding: 16px; border: 1px solid #e0e9e2; border-radius: 12px; background: #eef6f0; }
+.record-details--apu .record-detail-kpis > div { background: #fff7ed; border-color: #f5e4d0; }
+.record-detail-kpis small { display: block; color: #627369; font-size: 11px; line-height: 1.5; }
+.record-detail-kpis strong { display: block; margin-top: 8px; font-size: 19px; color: #243c2d; overflow-wrap: anywhere; }
+.record-detail-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 0; }
+.record-detail-fields > div { min-width: 0; }
+.record-detail-fields dt { color: #64748b; font-size: 11px; line-height: 1.5; }
+.record-detail-fields dd { margin: 4px 0 0; color: #243c2d; font-size: 13px; font-weight: 500; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-line; }
+.record-detail-fields dd.is-missing { color: #87938a; font-weight: 400; }
+.record-detail-fields dd a { display: block; color: #176b3a; text-decoration: underline; text-underline-offset: 3px; }
+.record-details .crop-detail-table { padding: 0; }
+.record-details .admin-modal-actions { flex-shrink: 0; margin: 0; padding: 14px 24px; border-top: 1px solid #e2e8f0; background: #fff; }
+.record-details :is(button, a):focus-visible { outline: 2px solid #176b3a; outline-offset: 3px; }
+@media (max-width: 640px) {
+  .admin-modal.record-details { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); border-radius: 14px; }
+  .record-details .admin-modal-head, .record-details-scroll { padding: 16px; }
+  .record-details .admin-modal-head-title h3 { font-size: 18px; }
+  .record-details .admin-modal-details-grid { grid-template-columns: minmax(0, 1fr); }
+  .record-detail-kpis { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .record-detail-kpis > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; }
+  .record-detail-kpis strong { margin: 0; font-size: 16px; text-align: right; }
+  .record-details .admin-modal-actions { padding: 12px 16px; }
+}

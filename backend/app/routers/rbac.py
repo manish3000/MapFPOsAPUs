@@ -21,8 +21,9 @@ MONITORED_FIELDS = {"produce_quantity", "procurement_quantity", "processing_capa
 
 
 class EntryInput(BaseModel):
+    detail_row_id: str | None = None
     field: str
-    value: float
+    value: float = Field(ge=0, allow_inf_nan=False)
     unit: str | None = None
     weight_audit: dict | None = None
     value_kg: float | None = None
@@ -35,6 +36,8 @@ class EntryInput(BaseModel):
             raise ValueError("A finite numeric value is required")
         self.weight_audit = None
         self.value_kg = None
+        if self.field in ("members", "women_members") and (not self.value.is_integer() or self.value > 2_147_483_647):
+            raise ValueError("Membership must be a whole number within the supported range")
         if self.field in WEIGHT_FIELDS:
             result = parse_weight(self.value, self.unit)
             if result["kg"] is None:
@@ -51,6 +54,40 @@ class ReviewInput(BaseModel):
     status: str
     note: str | None = None
 
+
+async def _validate_detail_owner(db, data, user):
+    if user.organization_type == "FPO" and data.field in ("produce_quantity", "available_quantity_for_sale"):
+        from app.models.crop_detail import CropProductDetail
+        detail = await db.get(CropProductDetail, data.detail_row_id) if data.detail_row_id else None
+        if not detail or detail.fpo_id != user.organization_id or not detail.is_active:
+            raise HTTPException(422, "Select an active crop/product belonging to your FPO")
+    elif data.detail_row_id:
+        raise HTTPException(422, "Crop detail is only valid for FPO production or availability")
+
+
+async def _apply_entry(db, row):
+    from app.utils.weights import WEIGHT_FIELDS
+    if row.detail_row_id:
+        from app.models.crop_detail import CropProductDetail
+        detail = await db.get(CropProductDetail, row.detail_row_id)
+        if not detail or detail.fpo_id != row.organization_id:
+            raise HTTPException(409, "Crop/product relationship no longer matches")
+        field = "produce" if row.field_name == "produce_quantity" else "available"
+        setattr(detail, field + "_quantity_kg", row.value_kg)
+        setattr(detail, field + "_quantity_original", f"{row.field_value} KG")
+        setattr(detail, field + "_status", "Confirmed")
+    else:
+        model = FPO if row.organization_type == "FPO" else APU
+        item = await db.get(model, row.organization_id)
+        if item and hasattr(item, row.field_name):
+            if row.organization_type == "FPO" and row.field_name in ("produce_quantity", "available_quantity_for_sale"):
+                raise HTTPException(422, "A crop/product link is required before approving this FPO quantity")
+            value = int(float(row.field_value)) if row.field_name in ("members", "women_members") else row.field_value
+            if row.field_name in WEIGHT_FIELDS:
+                value = f"{row.value_kg} KG"
+                setattr(item, row.field_name + "_unit", "KG")
+            setattr(item, row.field_name, value)
+
 class RegistrationDecision(BaseModel):
     note: str | None = None
     organization_id: str | None = None
@@ -60,18 +97,20 @@ class OrganizationProfileInput(BaseModel):
 
 
 def _entry_out(row: DataEntry) -> dict:
-    return {"id": row.id, "organization_id": row.organization_id, "organization_type": row.organization_type,
+    return {"id": row.id, "detail_row_id": row.detail_row_id, "organization_id": row.organization_id, "organization_type": row.organization_type,
             "field": row.field_name, "value": row.field_value, "value_kg": float(row.value_kg) if row.value_kg is not None else None, "unit": "KG" if row.value_kg is not None else None, "weight_audit": row.weight_audit, "previous_value": row.previous_value,
             "average": row.historical_average, "deviation_pct": row.deviation_percent, "severity": row.severity,
             "justification": row.justification, "status": row.status, "review_status": row.status,
             "username": row.username, "created_at": row.created_at.isoformat() if row.created_at else None}
 
 
-async def _assess(db: AsyncSession, org_id: str, field: str, value: float, exclude_id: str | None = None) -> dict:
+async def _assess(db: AsyncSession, org_id: str, field: str, value: float, exclude_id: str | None = None, detail_row_id: str | None = None) -> dict:
     if field not in MONITORED_FIELDS:
         raise HTTPException(status_code=422, detail="Unsupported data field")
-    query = select(DataEntry).where(DataEntry.organization_id == org_id, DataEntry.field_name == field)
+    query = select(DataEntry).where(DataEntry.organization_id == org_id, DataEntry.field_name == field,
+        DataEntry.status.in_(("approved", "auto_approved")))
     if exclude_id: query = query.where(DataEntry.id != exclude_id)
+    if detail_row_id: query = query.where(DataEntry.detail_row_id == detail_row_id)
     history = (await db.execute(query.order_by(desc(DataEntry.created_at)).limit(4))).scalars().all()
     from app.utils.weights import WEIGHT_FIELDS
     if field in WEIGHT_FIELDS:
@@ -79,12 +118,28 @@ async def _assess(db: AsyncSession, org_id: str, field: str, value: float, exclu
     previous = float(history[0].field_value) if history else None
     values = [float(x.field_value) for x in history if x.field_value is not None]
     average = sum(values) / len(values) if values else None
+    if not values:
+        from app.models.crop_detail import CropProductDetail
+        from app.utils.weights import parse_weight
+        if detail_row_id:
+            detail = await db.get(CropProductDetail, detail_row_id)
+            amount = getattr(detail, "produce_quantity_kg" if field == "produce_quantity" else "available_quantity_kg", None)
+            previous = float(amount) if amount is not None else None
+        else:
+            organization = await db.get(FPO, org_id) or await db.get(APU, org_id)
+            raw = getattr(organization, field, None)
+            if field in WEIGHT_FIELDS:
+                previous = parse_weight(raw, getattr(organization, field + "_unit", None))["kg"]
+            elif raw is not None:
+                try: previous = float(raw)
+                except (TypeError, ValueError): pass
+        average = previous
     duplicate = any(float(x.field_value) == value for x in history if x.field_value is not None)
     configs = (await db.execute(select(AbnormalityThreshold).where(or_(AbnormalityThreshold.field_name == field,
         AbnormalityThreshold.field_name == "*"), AbnormalityThreshold.is_active == True).order_by(AbnormalityThreshold.field_name))).scalars().first()
     bands = DEFAULTS if not configs else {"low": configs.low_warn_pct, "medium": configs.medium_warn_pct,
         "high": configs.high_warn_pct, "critical": configs.critical_pct}
-    deviation = abs((value - average) / average * 100) if average not in (None, 0) else None
+    deviation = abs(value - average) / max(abs(average), 1) * 100 if average is not None else None
     severity = None
     if deviation is not None:
         if deviation >= bands["critical"]: severity = "critical"
@@ -113,7 +168,8 @@ async def _assess(db: AsyncSession, org_id: str, field: str, value: float, exclu
 
 @router.post("/validate/entry")
 async def validate_entry(data: EntryInput, user: User = Depends(require_org_user), db: AsyncSession = Depends(get_db)):
-    assessed = await _assess(db, user.organization_id, data.field, data.value)
+    await _validate_detail_owner(db, data, user)
+    assessed = await _assess(db, user.organization_id, data.field, data.value, detail_row_id=data.detail_row_id)
     return {"warnings": assessed["warnings"]}
 
 
@@ -121,18 +177,23 @@ async def validate_entry(data: EntryInput, user: User = Depends(require_org_user
 async def submit_entry(data: EntryInput, user: User = Depends(require_org_user), db: AsyncSession = Depends(get_db)):
     if not data.field.strip() or len(data.field) > 100 or data.value < 0:
         raise HTTPException(status_code=422, detail="Field and non-negative quantity are required")
-    assessment = await _assess(db, user.organization_id, data.field, data.value)
+    await _validate_detail_owner(db, data, user)
+    assessment = await _assess(db, user.organization_id, data.field, data.value, detail_row_id=data.detail_row_id)
     requires = assessment["severity"] in ("high", "critical")
     if requires and not (data.justification or "").strip():
         raise HTTPException(status_code=422, detail="A justification is required for high or critical deviations")
     row = DataEntry(organization_id=user.organization_id, organization_type=user.organization_type or "FPO",
-        user_id=user.id, username=user.username, field_name=data.field, field_value=str(data.value), value_kg=data.value_kg, weight_audit=data.weight_audit,
+        detail_row_id=data.detail_row_id, user_id=user.id, username=user.username, field_name=data.field, field_value=str(data.value), value_kg=data.value_kg, weight_audit=data.weight_audit,
         previous_value=str(assessment["previous"]) if assessment["previous"] is not None else None,
         historical_average=str(assessment["average"]) if assessment["average"] is not None else None,
         deviation_percent=assessment["deviation"], severity=assessment["severity"],
         is_abnormal=bool(assessment["warnings"]), justification=data.justification,
         status="pending_review" if assessment["warnings"] else "auto_approved")
     db.add(row)
+    if row.detail_row_id:
+        row.status = "pending_review"
+    elif row.status == "auto_approved":
+        await _apply_entry(db, row)
     db.add(AuditLog(user=user.username, action="DATA_ENTRY", entity_type="DataEntry", entity_name=data.field,
         details=f"Submitted {data.field}={data.value}; abnormality={assessment['severity'] or 'none'}; justification={data.justification or ''}"))
     await db.commit(); await db.refresh(row)
@@ -156,18 +217,21 @@ async def bulk_upload(file: UploadFile = File(...), user: User = Depends(require
             justification = (row_data.get("justification") or "").strip() or None
             if not field or len(field) > 100 or value < 0:
                 raise ValueError(f"Invalid field or quantity on row {line}")
-            normalized = EntryInput(field=field, value=value, unit=row_data.get("unit"))
+            normalized = EntryInput(field=field, value=value, unit=row_data.get("unit"), detail_row_id=row_data.get("detail_row_id"))
+            await _validate_detail_owner(db, normalized, user)
             value = normalized.value
-            assessment = await _assess(db, user.organization_id, field, value)
+            assessment = await _assess(db, user.organization_id, field, value, detail_row_id=normalized.detail_row_id)
             if assessment["severity"] in ("high", "critical") and not justification:
                 raise ValueError(f"Row {line} requires a justification for a high or critical deviation")
             entry = DataEntry(organization_id=user.organization_id, organization_type=user.organization_type or "FPO",
-                user_id=user.id, username=user.username, field_name=field, field_value=str(value), value_kg=normalized.value_kg, weight_audit=normalized.weight_audit,
+                detail_row_id=normalized.detail_row_id, user_id=user.id, username=user.username, field_name=field, field_value=str(value), value_kg=normalized.value_kg, weight_audit=normalized.weight_audit,
                 previous_value=str(assessment["previous"]) if assessment["previous"] is not None else None,
                 historical_average=str(assessment["average"]) if assessment["average"] is not None else None,
                 deviation_percent=assessment["deviation"], severity=assessment["severity"],
                 is_abnormal=bool(assessment["warnings"]), justification=justification,
                 status="pending_review" if assessment["warnings"] else "auto_approved")
+            if entry.detail_row_id: entry.status = "pending_review"
+            elif entry.status == "auto_approved": await _apply_entry(db, entry)
             db.add(entry); created.append(entry)
         if not created: raise ValueError("CSV has no data rows")
     except (UnicodeDecodeError, csv.Error, ValueError) as exc:
@@ -193,8 +257,12 @@ async def edit_entry(entry_id: str, data: EntryInput, user: User = Depends(requi
     if not row: raise HTTPException(status_code=404, detail="Entry not found")
     if data.field != row.field_name:
         raise HTTPException(status_code=422, detail="An entry's field cannot be changed")
+    if data.detail_row_id and data.detail_row_id != row.detail_row_id:
+        raise HTTPException(status_code=422, detail="An entry's crop/product link cannot be changed")
     if data.value < 0: raise HTTPException(status_code=422, detail="Quantity must be non-negative")
-    assessment = await _assess(db, user.organization_id, data.field, data.value, exclude_id=row.id)
+    data.detail_row_id = data.detail_row_id or row.detail_row_id
+    await _validate_detail_owner(db, data, user)
+    assessment = await _assess(db, user.organization_id, data.field, data.value, exclude_id=row.id, detail_row_id=data.detail_row_id)
     justification = (data.justification or "").strip()
     if assessment["severity"] in ("high", "critical") and not justification:
         raise HTTPException(status_code=422, detail="A justification is required for high or critical deviations")
@@ -208,6 +276,10 @@ async def edit_entry(entry_id: str, data: EntryInput, user: User = Depends(requi
     row.severity = assessment["severity"]
     row.is_abnormal = bool(assessment["warnings"])
     row.status = "pending_review" if assessment["warnings"] else "auto_approved"
+    if row.detail_row_id:
+        row.status = "pending_review"
+    elif row.status == "auto_approved":
+        await _apply_entry(db, row)
     db.add(AuditLog(user=user.username, action="DATA_ENTRY_CORRECTION", entity_type="DataEntry", entity_id=row.id,
         entity_name=row.field_name, details=f"Original value={original}; corrected value={data.value}; correction justification={justification}; previous justification retained={row.justification or ''}"))
     await db.commit(); await db.refresh(row)
@@ -235,6 +307,12 @@ async def my_organization(user: User = Depends(require_org_user), db: AsyncSessi
     values.update({"name": item.fpo_name if user.organization_type == "FPO" else item.apu_name,
         "type": user.organization_type, "verification_status": user.verification_status,
         "admin_remarks": user.admin_remarks})
+    if user.organization_type == "FPO":
+        from app.schemas.crop_detail import CropDetailOut
+        from app.services.fpo_identity import attach_merged_ids
+        await attach_merged_ids(db, [item])
+        values["merged_fpo_ids"] = item.merged_fpo_ids
+        values["crop_details"] = [CropDetailOut.model_validate(detail).model_dump() for detail in item.crop_details]
     return values
 
 
@@ -243,14 +321,44 @@ async def update_my_organization(data: OrganizationProfileInput, user: User = De
     model = FPO if user.organization_type == "FPO" else APU
     item = (await db.execute(select(model).where(model.id == user.organization_id, model.is_active == True))).scalar_one_or_none()
     if not item: raise HTTPException(status_code=404, detail="Organization not found")
-    protected = {"id", "location", "verified", "health_score", "is_sample", "record_source", "is_active", "created_at", "updated_at", "created_by", "s_no"}
+    protected = {"id", "external_fpo_id", "master_data", "location", "verified", "health_score", "is_sample", "record_source", "is_active", "created_at", "updated_at", "created_by", "s_no"}
     allowed = {column.name for column in model.__table__.columns} - protected
+    quantity_warnings = []
+    if user.organization_type == "FPO":
+        from app.schemas.fpo import FPOUpdate
+        from app.services.crop_details import save_crop_details
+        from pydantic import ValidationError
+        try:
+            validated = FPOUpdate.model_validate(data.model_dump(exclude_unset=True))
+        except ValidationError as error:
+            raise HTTPException(422, str(error)) from error
+        from app.services.fpo_validation import validate_fpo_fields
+        validate_fpo_fields(validated.model_dump(exclude_unset=True), item)
+        await save_crop_details(db, item, [row.model_dump() for row in validated.crop_details] if validated.crop_details is not None else None, user.username)
     for key, value in data.model_dump(exclude_unset=True).items():
+        from app.utils.weights import WEIGHT_FIELDS, parse_weight
+        if user.organization_type == "FPO" and key in ("produce_quantity", "available_quantity_for_sale"):
+            continue  # FPO supply writes must identify a crop/product row.
+        if user.organization_type == "APU" and key in WEIGHT_FIELDS and value != getattr(item, key, None):
+            normalized = parse_weight(value, data.model_dump().get(key + "_unit"))
+            if normalized["kg"] is None and value not in (None, ""):
+                raise HTTPException(422, f"{key}: enter an explicit mass unit such as KG, quintal or tonne")
+            old = parse_weight(getattr(item, key, None), getattr(item, key + "_unit", None))["kg"]
+            new = normalized["kg"]
+            if old is not None and new is not None and abs(new - old) / max(abs(old), 1) >= .5:
+                deviation = abs(new - old) / max(abs(old), 1) * 100
+                db.add(DataEntry(organization_id=item.id, organization_type="APU", user_id=user.id, username=user.username,
+                    field_name=key, field_value=str(new), value_kg=new, weight_audit=normalized,
+                    previous_value=str(old), deviation_percent=deviation, severity="high", is_abnormal=True, status="pending_review"))
+                quantity_warnings.append(f"{key}: {deviation:.1f}% change sent for review; previous confirmed quantity retained")
+                continue
         if key in allowed and not key.endswith("_kg") and key != "weight_audit": setattr(item, key, value)
     # User edits never change verification; only admins can set this state.
     item.verified = user.verification_status == "verified"
     await db.commit(); await db.refresh(item)
-    return await my_organization(user, db)
+    result = await my_organization(user, db)
+    result["quantity_warnings"] = quantity_warnings
+    return result
 
 
 @router.get("/admin/registrations")
@@ -285,9 +393,14 @@ async def review_registration(request_id: str, action: str, data: RegistrationDe
     if action in ("approve", "verify"):
         selected_id = (data.organization_id if data and data.organization_id else applicant.organization_id)
         if request.organization_type == "FPO":
+            from app.services.fpo_identity import canonical_fpo_id, find_registered_fpo
+            if selected_id:
+                selected_id = await canonical_fpo_id(db, selected_id)
             query = select(FPO).where(FPO.is_active == True)
             if selected_id: query = query.where(FPO.id == selected_id)
-            else: query = query.where(FPO.fpo_name.ilike(request.organization_name.strip()))
+            else:
+                matched = await find_registered_fpo(db, request.organization_name, request.registration_number)
+                query = query.where(FPO.id == (matched.id if matched else ""))
             org = (await db.execute(query.limit(1))).scalar_one_or_none()
         else:
             query = select(APU).where(APU.is_active == True)
@@ -346,6 +459,10 @@ async def review_registration(request_id: str, action: str, data: RegistrationDe
             linked_user.admin_remarks = data.note if data else None
         request.status = "info_required"
     if action != "info-required": request.status = "approved" if action in ("approve", "verify") else "rejected"
+    if action in ("approve", "verify"):
+        applicant.account_status = "approved"
+    elif applicant.account_status == "pending" and action == "reject":
+        applicant.account_status = "rejected"
     request.reviewed_at = datetime.now(timezone.utc); request.reviewed_by = user.id
     db.add(AuditLog(user=user.username, action=f"REGISTRATION_{action.upper()}", entity_type="User", entity_id=applicant.id,
         entity_name=applicant.username, details=f"{action.title()} registration for {request.organization_name}; note={data.note if data else ''}"))
@@ -354,14 +471,15 @@ async def review_registration(request_id: str, action: str, data: RegistrationDe
 
 @router.get("/admin/registration-organizations")
 async def registration_organizations(_: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
-    fpos = (await db.execute(select(FPO).where(FPO.is_active == True).order_by(FPO.fpo_name))).scalars().all()
+    from app.models.crop_detail import FPOIdentityAlias
+    fpos = (await db.execute(select(FPO).where(FPO.is_active == True, ~FPO.id.in_(select(FPOIdentityAlias.existing_id))).order_by(FPO.fpo_name))).scalars().all()
     apus = (await db.execute(select(APU).where(APU.is_active == True).order_by(APU.apu_name))).scalars().all()
     return {"items": [{"id": o.id, "name": o.fpo_name, "type": "FPO", "district": o.district} for o in fpos] + [{"id": o.id, "name": o.apu_name, "type": "APU", "district": o.district} for o in apus]}
 
 
 @router.get("/admin/alerts")
 async def alerts(_: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
-    rows = (await db.execute(select(DataEntry).where(DataEntry.is_abnormal == True).order_by(desc(DataEntry.created_at)).limit(1000))).scalars().all()
+    rows = (await db.execute(select(DataEntry).where(or_(DataEntry.is_abnormal == True, DataEntry.status == "pending_review")).order_by(desc(DataEntry.created_at)).limit(1000))).scalars().all()
     names = {}
     for row in rows:
         model = FPO if row.organization_type == "FPO" else APU
@@ -377,6 +495,7 @@ async def review_alert(entry_id: str, data: ReviewInput, user: User = Depends(re
     row = (await db.execute(select(DataEntry).where(DataEntry.id == entry_id))).scalar_one_or_none()
     if not row: raise HTTPException(status_code=404, detail="Entry not found")
     row.status = data.status; row.reviewed_by = user.id; row.reviewed_at = datetime.now(timezone.utc); row.review_notes = data.note
+    if data.status == "approved": await _apply_entry(db, row)
     db.add(AuditLog(user=user.username, action=f"ENTRY_{data.status.upper()}", entity_type="DataEntry", entity_id=row.id,
         entity_name=row.field_name, details=f"Reviewed original value {row.field_value}; decision={data.status}; note={data.note or ''}"))
     await db.commit(); return _entry_out(row)

@@ -140,7 +140,7 @@ function upsertBoundaryLayer(
       path.options.interactive = interactive
       path.options.bubblingMouseEvents = false
       const element = path.getElement()
-      if (element) element.style.pointerEvents = interactive ? "auto" : "none"
+      if (element instanceof SVGElement || element instanceof HTMLElement) element.style.pointerEvents = interactive ? "auto" : "none"
     })
     return existing
   }
@@ -770,7 +770,7 @@ export default function LeafletMap({
       ;(layer as L.Path).setStyle(BOUNDARY_STYLES.district(selected, !selected))
       if (selected) selectedBounds = (layer as L.Polygon).getBounds()
     })
-    if (selectedBounds?.isValid()) {
+    if (selectedBounds && (selectedBounds as L.LatLngBounds).isValid()) {
       map.fitBounds(selectedBounds, { padding: [38, 38], maxZoom: 9.8, animate: true, duration: 0.65 })
     }
   }, [highlightDistrict, boundaryLevel, boundaryRevision])
@@ -853,7 +853,7 @@ export default function LeafletMap({
       }
       layer.on("click", (event: L.LeafletMouseEvent) => {
         L.DomEvent.stopPropagation(event)
-        L.DomEvent.preventDefault(event)
+        if (event.originalEvent) L.DomEvent.preventDefault(event.originalEvent)
         if (districtClicksDisabledRef.current) return
         onClick(event)
       })
@@ -890,7 +890,7 @@ export default function LeafletMap({
       },
     )
 
-    const blockData = showBlocks && selectedDistrictCode
+    const blockData: AdminCollection | null = (showBlocks || (boundaryLevel === "tehsils" && Boolean(selectedBlockFeature))) && selectedDistrictCode
       ? (
         boundaryLevel === "tehsils" && selectedBlockFeature
           ? { type: "FeatureCollection", features: [selectedBlockFeature] }

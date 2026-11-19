@@ -84,6 +84,11 @@ export default function App() {
   const [borderMode] = useState<boolean>(true)
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => persistedValue("sidebarCollapsed", false))
   const [mobileFilters, setMobileFilters] = useState<boolean>(false)
+  const filtersCollapsed = sidebarCollapsed || selectedId !== null
+
+  useEffect(() => {
+    if (selectedId !== null) setMobileFilters(false)
+  }, [selectedId])
   const [searchQuery, setSearchQuery] = useState<string>(() => persistedValue("searchQuery", ""))
   const [matchmakerOpen, setMatchmakerOpen] = useState<boolean>(false)
   const [insightsOpen, setInsightsOpen] = useState<boolean>(false)
@@ -109,7 +114,7 @@ export default function App() {
       window.dispatchEvent(new Event("resize"))
     }, 260)
     return () => clearTimeout(timer)
-  }, [sidebarCollapsed])
+  }, [filtersCollapsed])
   const routePath = location.pathname.replace(/\/$/, "") || "/"
   const isDedicatedTab = routePath !== "/"
 
@@ -253,7 +258,8 @@ export default function App() {
         const matchesPincode = m.pincode?.includes(q)
         const matchesAddress = m.address?.toLowerCase().includes(q)
         const matchesBrand = m.brandName ? m.brandName.toLowerCase().includes(q) : false
-        if (!matchesName && !matchesDistrict && !matchesBlock && !matchesCrop && !matchesOfficer && !matchesPincode && !matchesAddress && !matchesBrand) {
+        const matchesIdentity = [m.registrationNumber, m.externalFpoId, ...(m.mergedFpoIds || [])].some(value => value?.toLowerCase().includes(q))
+        if (!matchesName && !matchesDistrict && !matchesBlock && !matchesCrop && !matchesOfficer && !matchesPincode && !matchesAddress && !matchesBrand && !matchesIdentity) {
           return false
         }
       }
@@ -307,6 +313,7 @@ export default function App() {
 
       // Data Source filter (Official Records vs Sample/Demo Data)
       if (filters.dataSource && filters.dataSource !== "all") {
+        if (filters.dataSource === "master" && m.type === "fpo" && !m.externalFpoId) return false
         if (filters.dataSource === "official" && m.isSample) return false
         if (filters.dataSource === "sample" && !m.isSample) return false
       }
@@ -711,10 +718,10 @@ export default function App() {
       </div>
 
       {/* ── Main Workspace: Sidebar + Map + Drawer ─────────────────── */}
-      <div className={`workspace ${sidebarCollapsed ? "workspace--sidebar-collapsed" : ""}`}>
+      <div className={`workspace ${filtersCollapsed ? "workspace--sidebar-collapsed" : ""}`}>
         {/* Desktop Filter Sidebar */}
         <FilterSidebar
-          className={sidebarCollapsed ? "filter-sidebar--collapsed" : ""}
+          className={filtersCollapsed ? "filter-sidebar--collapsed" : ""}
           filters={filters}
           setFilters={setFilters}
           searchQuery={searchQuery}
@@ -735,12 +742,19 @@ export default function App() {
           {/* Docked Edge Tab Toggle on the border between Sidebar and Map */}
           <button
             type="button"
-            className={`sidebar-edge-tab ${sidebarCollapsed ? "sidebar-edge-tab--collapsed" : ""}`}
-            onClick={() => setSidebarCollapsed((v) => !v)}
-            title={sidebarCollapsed ? "Open Filters and Details" : "Collapse Filters and Details"}
-            aria-label={sidebarCollapsed ? "Open Filters and Details" : "Collapse Filters and Details"}
+            className={`sidebar-edge-tab ${filtersCollapsed ? "sidebar-edge-tab--collapsed" : ""}`}
+            onClick={() => {
+              if (selectedId !== null) {
+                setSelectedId(null)
+                setPartnerId(null)
+                setSidebarCollapsed(false)
+              } else setSidebarCollapsed((v) => !v)
+            }}
+            title={filtersCollapsed ? "Back to filters" : "Collapse filters"}
+            aria-label={filtersCollapsed ? "Back to filters" : "Collapse filters"}
+            aria-expanded={!filtersCollapsed}
           >
-            <Icon name={sidebarCollapsed ? "chevronRight" : "chevronLeft"} size={13} />
+            <Icon name={filtersCollapsed ? "chevronRight" : "chevronLeft"} size={13} />
           </button>
 
           {/* Interactive OpenStreetMap Leaflet Canvas */}
@@ -756,17 +770,8 @@ export default function App() {
             osmScope={osmScope}
             layers={layers}
             onSelect={(id) => {
-              if (selectedId && selectedId !== id) {
-                const first = activeMarkers.find((m) => m.id === selectedId)
-                const second = activeMarkers.find((m) => m.id === id)
-                if (first && second && first.type !== second.type) {
-                  setSelectedId(id)
-                  setPartnerId(first.id)
-                  setShowRoute(true)
-                  return
-                }
-              }
               setSelectedId(id)
+              setPartnerId(null)
             }}
             onSelectDistrict={(featureName) => {
               if (featureName === "all") {

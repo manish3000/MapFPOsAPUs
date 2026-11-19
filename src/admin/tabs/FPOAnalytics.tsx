@@ -9,13 +9,15 @@ import CropIcon from "../../components/common/CropIcon"
 
 export default function FPOAnalytics() {
   const { fpos } = useAdminStore()
-  const [datasetMode, setDatasetMode] = useState<"official" | "sample" | "all">("official")
+  const [datasetMode, setDatasetMode] = useState<"master" | "official" | "sample" | "all">("master")
   const [selectedDistrict, setSelectedDistrict] = useState<string>("all")
 
   // Filter records according to dataset mode (Exclude sample by default)
   const activeFPOs = useMemo(() => {
     let list = fpos
-    if (datasetMode === "official") {
+    if (datasetMode === "master") {
+      list = fpos.filter((f) => Boolean(f.externalFpoId))
+    } else if (datasetMode === "official") {
       list = fpos.filter((f) => !f.isSample)
     } else if (datasetMode === "sample") {
       list = fpos.filter((f) => Boolean(f.isSample))
@@ -191,6 +193,7 @@ export default function FPOAnalytics() {
               onChange={(e) => setDatasetMode(e.target.value as any)}
               className="admin-filter-select"
             >
+              <option value="master">Cleaned master</option>
               <option value="official">Official records</option>
               <option value="sample">Sample records</option>
               <option value="all">All records</option>

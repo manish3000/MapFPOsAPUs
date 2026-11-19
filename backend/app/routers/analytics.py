@@ -8,11 +8,18 @@ import re
 
 from app.core.database import get_db
 from app.models.fpo import FPO
+from app.models.crop_detail import FPOIdentityAlias
 from app.models.apu import APU
 from app.models.user import User
 from app.core.deps import get_optional_user
 
 router = APIRouter()
+
+
+def crop_names(record):
+    if isinstance(record, FPO) and (record.crop_details or record.external_fpo_id):
+        return [row.crop for row in record.crop_details if row.is_active and row.crop]
+    return [item.strip() for item in (record.major_crops or "").replace(",", ";").split(";") if item.strip()]
 
 
 
@@ -30,19 +37,19 @@ async def get_kpi(current_user: User | None = Depends(get_optional_user), db: As
     """Dashboard KPI summary."""
     if current_user and current_user.role in ("fpo_user", "apu_user"):
         if current_user.role == "fpo_user":
-            org = (await db.execute(select(FPO).where(FPO.id == current_user.organization_id, FPO.is_active == True))).scalar_one_or_none()
+            org = (await db.execute(select(FPO).where(FPO.id == current_user.organization_id, FPO.is_active == True, ~FPO.id.in_(select(FPOIdentityAlias.existing_id))))).scalar_one_or_none()
             return {"fpo_total": int(org is not None), "apu_total": 0, "fpo_verified": int(bool(org and org.verified)), "apu_verified": 0, "total_entities": int(org is not None), "organization_name": org.fpo_name if org else None}
         org = (await db.execute(select(APU).where(APU.id == current_user.organization_id, APU.is_active == True))).scalar_one_or_none()
         return {"fpo_total": 0, "apu_total": int(org is not None), "fpo_verified": 0, "apu_verified": int(bool(org and org.verified)), "total_entities": int(org is not None), "organization_name": org.apu_name if org else None}
-    fpo_total = (await db.execute(select(func.count(FPO.id)).where(FPO.is_active == True))).scalar_one()
+    fpo_total = (await db.execute(select(func.count(FPO.id)).where(FPO.is_active == True, ~FPO.id.in_(select(FPOIdentityAlias.existing_id))))).scalar_one()
     apu_total = (await db.execute(select(func.count(APU.id)).where(APU.is_active == True))).scalar_one()
-    fpo_verified = (await db.execute(select(func.count(FPO.id)).where(FPO.is_active == True, FPO.verified == True))).scalar_one()
+    fpo_verified = (await db.execute(select(func.count(FPO.id)).where(FPO.is_active == True, ~FPO.id.in_(select(FPOIdentityAlias.existing_id)), FPO.verified == True))).scalar_one()
     apu_verified = (await db.execute(select(func.count(APU.id)).where(APU.is_active == True, APU.verified == True))).scalar_one()
 
     # District breakdown
     fpo_by_district = (await db.execute(
         select(FPO.district, func.count(FPO.id).label("count"))
-        .where(FPO.is_active == True)
+        .where(FPO.is_active == True, ~FPO.id.in_(select(FPOIdentityAlias.existing_id)))
         .group_by(FPO.district)
         .order_by(func.count(FPO.id).desc())
     )).all()
@@ -75,7 +82,7 @@ async def get_district_stats(current_user: User | None = Depends(get_optional_us
         return {"districts": [{"district": org.district, "fpo_count": 1 if current_user.role == "fpo_user" else 0, "apu_count": 1 if current_user.role == "apu_user" else 0}]}
     fpos = (await db.execute(
         select(FPO.district, func.count(FPO.id).label("fpo_count"))
-        .where(FPO.is_active == True).group_by(FPO.district)
+        .where(FPO.is_active == True, ~FPO.id.in_(select(FPOIdentityAlias.existing_id))).group_by(FPO.district)
     )).all()
     apus = (await db.execute(
         select(APU.district, func.count(APU.id).label("apu_count"))
@@ -142,16 +149,18 @@ async def get_matching(
         return {"error": "Source organization not found", "matches": []}
     source_is_fpo = fpo_id is not None
     target = APU if source_is_fpo else FPO
-    source_crops = set((source.major_crops or "").replace(",", ";").split(";"))
-    source_crops = {value.strip().casefold(): value.strip() for value in source_crops if value.strip()}
+    source_crops = {value.casefold(): value for value in crop_names(source)}
     query = select(target).where(target.is_active == True)
+    if target is FPO:
+        query = query.where(~FPO.id.in_(select(FPOIdentityAlias.existing_id)))
     if district:
         query = query.where(target.district.ilike(f"%{district}%"))
     if verified is not None:
         query = query.where(target.verified == verified)
     if db.bind.dialect.name == "postgresql":
-        distance_expr = func.ST_DistanceSphere(target.location, source.location)
-        query = query.where(func.ST_DWithin(cast(target.location, Geography(srid=4326)), cast(source.location, Geography(srid=4326)), max_distance_km * 1000)).order_by(distance_expr)
+        source_point = func.ST_SetSRID(func.ST_MakePoint(source.longitude, source.latitude), 4326)
+        distance_expr = func.ST_DistanceSphere(target.location, source_point)
+        query = query.where(func.ST_DWithin(cast(target.location, Geography(srid=4326)), cast(source_point, Geography(srid=4326)), max_distance_km * 1000)).order_by(distance_expr)
         rows = (await db.execute(query.add_columns(distance_expr.label("distance_m")).limit(limit))).all()
         candidates = [(row[0], row[1] / 1000) for row in rows]
     else:
@@ -165,15 +174,17 @@ async def get_matching(
     for candidate, dist in candidates:
         if dist > max_distance_km:
             continue
-        candidate_crops = {item.strip().casefold(): item.strip() for item in (candidate.major_crops or "").replace(",", ";").split(";") if item.strip()}
+        candidate_crops = {item.casefold(): item for item in crop_names(candidate)}
         common = [source_crops[key] for key in source_crops.keys() & candidate_crops.keys()]
         crop_score = (len(common) / max(len(source_crops), len(candidate_crops)) * 100) if common else 0
         distance_score = max(0, 100 - dist / 300 * 100)
-        supply = numeric(source.produce_quantity) if source_is_fpo else numeric(candidate.produce_quantity)
+        from app.services.crop_details import detail_totals
+        supplier = source if source_is_fpo else candidate
+        supply = detail_totals(supplier)["available"] if supplier.crop_details or supplier.external_fpo_id else numeric(supplier.available_quantity_for_sale)
         demand = numeric(candidate.processing_capacity) if source_is_fpo else numeric(source.processing_capacity)
         capacity_score = min(100, min(supply, demand) / max(supply, demand) * 100) if supply > 0 and demand > 0 else 50
         score = round(crop_score * .45 + distance_score * .35 + capacity_score * .2)
-        matches.append({"id": candidate.id, "name": candidate.apu_name if not source_is_fpo else candidate.fpo_name, "type": "apu" if source_is_fpo else "fpo", "district": candidate.district, "distance_km": round(dist, 2), "latitude": candidate.latitude, "longitude": candidate.longitude, "shared_crops": common, "score": score, "verified": candidate.verified})
+        matches.append({"id": candidate.id, "name": candidate.apu_name if source_is_fpo else candidate.fpo_name, "type": "apu" if source_is_fpo else "fpo", "district": candidate.district, "distance_km": round(dist, 2), "latitude": candidate.latitude, "longitude": candidate.longitude, "shared_crops": common, "score": score, "verified": candidate.verified})
     if crop:
         matches = [match for match in matches if any(value.casefold() == crop.casefold() for value in match["shared_crops"])]
     matches.sort(key=lambda item: item["distance_km"])

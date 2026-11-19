@@ -1,4 +1,5 @@
 import { weightKg } from "../utils/weight"
+import { projectFpoDetails } from "../utils/cropDetails"
 // ── Admin Data Store ─────────────────────────────────────────────────
 // Client state is hydrated from the FastAPI database APIs.
 
@@ -331,12 +332,13 @@ let state: AdminState = {
   currentUser: "CG Agriculture Admin",
 }
 
-const fromApi = (row: Record<string, unknown>) => Object.fromEntries(
-  Object.entries(row).map(([key, value]) => [key.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase()), value]),
+export const fromApi = (row: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(
+  Object.entries(row).map(([key, value]) => [key.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase()).replace(/Fy([123])/g, "FY$1"), key === "crop_details" && Array.isArray(value) ? value.map(item => fromApi(item)) : value]),
 )
-const toApi = (record: Record<string, unknown>) => Object.fromEntries(
-  Object.entries(record).filter(([key]) => !["id", "createdAt", "updatedAt", "createdBy"].includes(key))
-    .map(([key, value]) => [key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`), Array.isArray(value) ? value.join(";") : value]),
+export const toApi = (record: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(
+  Object.entries(record).filter(([key]) => !["id", "fpoId", "mergedFpoIds", "createdAt", "updatedAt", "createdBy"].includes(key))
+    .filter(([key]) => !(Array.isArray(record.cropDetails) && record.cropDetails.length && ["produceQuantity", "availableQuantityForSale", "produceQuantityKg", "availableQuantityForSaleKg", "cropName", "majorCrops", "workingProductName", "brandName"].includes(key)))
+    .map(([key, value]) => [key.replace(/FY([123])/g, "Fy$1").replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`), key === "cropDetails" && Array.isArray(value) ? value.map(item => toApi(item)) : Array.isArray(value) ? value.join(";") : value]),
 )
 
 let hydration: Promise<void> | null = null
@@ -345,6 +347,7 @@ let registryHydrated = false
 // records another user created after this browser's last refresh.
 const knownFpoIds = new Set<string>()
 const knownApuIds = new Set<string>()
+const registrySnapshots = new Map<string, Record<string, unknown>>()
 async function listAll<T>(list: (params: { page: number; page_size: number }) => Promise<{ items: T[]; pages: number }>): Promise<T[]> {
   const first = await list({ page: 1, page_size: 500 })
   const rest = await Promise.all(Array.from({ length: Math.max(0, first.pages - 1) }, (_, index) => list({ page: index + 2, page_size: 500 })))
@@ -367,7 +370,7 @@ export function refreshAdminRecords(force = false): Promise<void> {
         row.commodities = sourceCropValues.length > 0
           ? sourceCropValues
           : typeof raw.commodities === "string" ? raw.commodities.split(/[;,/|]/).map((crop) => crop.trim()).filter(Boolean) : []
-        return row
+        return projectFpoDetails(row)
       })
       const apus = apuItems.map((item) => {
         const raw = fromApi(item as Record<string, unknown>)
@@ -381,6 +384,7 @@ export function refreshAdminRecords(force = false): Promise<void> {
       knownApuIds.clear()
       fpos.forEach((row) => knownFpoIds.add(row.id))
       apus.forEach((row) => knownApuIds.add(row.id))
+      for (const row of [...fpos, ...apus]) registrySnapshots.set(row.id, toApi(row as unknown as Record<string, unknown>))
       registryHydrated = true
       emit()
     }).catch((error) => {
@@ -394,6 +398,7 @@ export async function refreshOrganizationRecord(type: "FPO" | "APU", id: string)
   const item = type === "FPO" ? await fpoApi.get(id) : await apuApi.get(id)
   const raw = fromApi(item)
   const row = raw as unknown as FPORecord | APURecord
+  if (type === "FPO") Object.assign(row, projectFpoDetails(row as FPORecord))
   const cropSource = typeof raw.cropName === "string" ? raw.cropName : typeof raw.majorCrops === "string" ? raw.majorCrops : ""
   const cropValues = cropSource.split(/[;,/|]/).map((crop) => crop.trim()).filter(Boolean)
   row.majorCrops = cropValues
@@ -415,6 +420,7 @@ export async function refreshOrganizationRecord(type: "FPO" | "APU", id: string)
     state = { ...state, apus }
     knownApuIds.add(id)
   }
+  registrySnapshots.set(id, toApi(row as unknown as Record<string, unknown>))
   emit()
 }
 
@@ -470,7 +476,10 @@ async function syncRegistry() {
       for (const record of records) {
         const payload = toApi(record as unknown as Record<string, unknown>)
         if (existing.has(record.id)) {
-          await api.update(record.id, payload)
+          const previous = registrySnapshots.get(record.id)
+          const changes = previous ? Object.fromEntries(Object.entries(payload).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(previous[key]))) : payload
+          if (Object.keys(changes).length) await api.update(record.id, changes)
+          registrySnapshots.set(record.id, payload)
           existing.delete(record.id)
         } else {
           const created = await api.create(payload) as Record<string, unknown>
@@ -478,6 +487,7 @@ async function syncRegistry() {
           const updated = local.map((item) => item === record ? { ...item, id: String(created.id) } : item)
           state = kind === "FPO" ? { ...state, fpos: updated as FPORecord[] } : { ...state, apus: updated as APURecord[] }
           knownIds.add(String(created.id))
+          registrySnapshots.set(String(created.id), payload)
           emit()
         }
       }
@@ -528,6 +538,16 @@ function addAuditLog(
 }
 
 // ── FPO CRUD ────────────────────────────────────────────────────────
+export async function saveFPOToServer(data: Partial<FPORecord>, id?: string): Promise<void> {
+  requireAdminAuth("saveFPO")
+  const previous = id ? state.fpos.find(record => record.id === id) : undefined
+  const changed = previous ? Object.fromEntries(Object.entries(data).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(previous[key as keyof FPORecord]))) : data
+  const payload = toApi(changed as Record<string, unknown>)
+  if (id) await fpoApi.update(id, payload)
+  else await fpoApi.create(payload)
+  await refreshAdminRecords(true)
+}
+
 export function createFPO(data: Omit<FPORecord, "id" | "createdAt" | "updatedAt" | "createdBy">): FPORecord {
   requireAdminAuth("createFPO")
 
@@ -619,24 +639,20 @@ export function updateFPO(id: string, updates: Partial<FPORecord>): FPORecord | 
   return updated
 }
 
-export function deleteFPO(id: string): boolean {
+export async function deleteFPO(id: string): Promise<boolean> {
   requireAdminAuth("deleteFPO")
   const record = state.fpos.find((f) => f.id === id)
   if (!record) return false
-  state = { ...state, fpos: state.fpos.filter((f) => f.id !== id) }
-  addAuditLog("DELETE", "FPO", id, record.fpoName, `Deleted FPO: ${record.fpoName}`)
-  persist()
-  emit()
+  await fpoApi.delete(id)
+  await refreshAdminRecords(true)
   return true
 }
 
-export function verifyFPO(id: string, verified: boolean): FPORecord | null {
+export async function verifyFPO(id: string, verified: boolean): Promise<void> {
   requireAdminAuth("verifyFPO")
-  const result = updateFPO(id, { verified })
-  if (result) {
-    addAuditLog("VERIFY", "FPO", id, result.fpoName, `${verified ? "Verified" : "Unverified"} FPO: ${result.fpoName}`)
-  }
-  return result
+  const current = await fpoApi.get(id)
+  if (Boolean(current.verified) !== verified) await fpoApi.verify(id)
+  await refreshAdminRecords(true)
 }
 
 export function bulkDeleteFPOs(ids: string[]): number {
@@ -1088,6 +1104,9 @@ export function getIntegratedMarkers(): MarkerItem[] {
     return {
       id: 10000 + i,
       apiId: f.id,
+      cropDetails: f.cropDetails,
+      externalFpoId: f.externalFpoId,
+      mergedFpoIds: f.mergedFpoIds,
       name: f.fpoName.trim(),
       type: "fpo" as const,
       x: coords.lng,

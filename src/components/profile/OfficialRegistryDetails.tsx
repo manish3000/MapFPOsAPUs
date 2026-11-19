@@ -2,6 +2,7 @@ import { formatWeight } from "../../utils/weight"
 import { useState } from "react"
 import type { MarkerItem } from "../../types"
 import CropIcon from "../common/CropIcon"
+import { detailText } from "../../utils/detailDisplay"
 
 interface OfficialRegistryDetailsProps {
   marker: MarkerItem
@@ -12,8 +13,7 @@ interface OfficialRegistryDetailsProps {
 function hasValue(val: unknown): boolean {
   if (val === undefined || val === null) return false
   if (typeof val === "string") {
-    const trimmed = val.trim()
-    return trimmed.length > 0
+    return Boolean(detailText(val, ""))
   }
   if (typeof val === "number") return Number.isFinite(val)
   if (Array.isArray(val)) return val.some((v) => hasValue(v))
@@ -162,13 +162,13 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
   const ceoName = marker.ceoName || marker.officer
 
   // 14. CEO Phone Number
-  const ceoPhone = marker.ceoPhone || (isFpo ? marker.phone : undefined)
+  const ceoPhone = marker.ceoPhone || marker.ceoContact || marker.phone
 
   // 15. District Name
   const districtName = marker.districtName || marker.district
 
   // 16. FPO Contact Number
-  const fpoContactNumber = marker.contactNumber || marker.phone
+  const fpoContactNumber = marker.contactNumber || marker.ceoContact || marker.ceoPhone || marker.phone
 
   // 17. FPO Office Address
   const fpoOfficeAddress = marker.fpoOfficeAddress || marker.officeAddress

@@ -71,7 +71,7 @@ async def get_test_credentials():
 # ── Register (FPO/APU self-registration) ─────────────────────────────
 @router.post("/register", status_code=201)
 async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
-    """FPO/APU user self-registration. Account is immediately active; organization verification is separate."""
+    """FPO/APU registration requires administrator approval before sign in."""
     # Validate org type
     if req.organization_type not in ("FPO", "APU"):
         raise HTTPException(status_code=400, detail="organization_type must be 'FPO' or 'APU'")
@@ -90,9 +90,8 @@ async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
     # Reuse a matching organization record where possible; otherwise create a
     # minimal unverified record so the new user can immediately complete it.
     if req.organization_type == "FPO":
-        org = (await db.execute(
-            select(FPO).where(FPO.fpo_name.ilike(req.organization_name.strip()), FPO.is_active == True).limit(1)
-        )).scalar_one_or_none()
+        from app.services.fpo_identity import find_registered_fpo
+        org = await find_registered_fpo(db, req.organization_name, req.registration_number, active_only=True)
     else:
         org = (await db.execute(
             select(APU).where(APU.apu_name.ilike(req.organization_name.strip()), APU.is_active == True).limit(1)
@@ -114,15 +113,15 @@ async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
 
     role = "fpo_user" if req.organization_type == "FPO" else "apu_user"
 
-    # Create user — account is immediately active; verification is separate
+    # New accounts require administrator approval; existing accounts are untouched.
     user = User(
         username=username,
         full_name=(req.full_name or req.organization_name).strip(),
         email=email,
         hashed_password=hash_password(req.password),
         role=role,
-        account_status="approved",
-        verification_status="verified" if org.verified else "pending",
+        account_status="pending",
+        verification_status="pending",
         organization_id=org.id,
         organization_type=req.organization_type,
         is_active=True,
@@ -148,7 +147,7 @@ async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
 
     # Audit log
     db.add(AuditLog(
-        user=req.username,
+        user=username,
         action="REGISTER",
         entity_type="User",
         entity_id=user.id,
@@ -158,9 +157,9 @@ async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
     await db.commit()
 
     return {
-        "message": "Registration successful! You can now log in. Your organization verification is pending admin review.",
+        "message": "Registration submitted. Administrator approval is required before sign in.",
         "user_id": user.id,
-        "status": "active",
+        "status": "pending",
         "verification_status": user.verification_status,
     }
 
@@ -182,6 +181,8 @@ async def login(req: LoginRequest, request: Request, db: AsyncSession = Depends(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Your account has been deactivated. Contact the administrator.")
     if user.account_status == "suspended":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Your account has been suspended. Contact the administrator.")
+    if user.account_status in ("pending", "rejected"):
+        raise HTTPException(status_code=403, detail="Your account requires administrator approval before sign in.")
 
     # Check lockout
     if user.locked_until and user.locked_until > datetime.now(timezone.utc):
@@ -234,6 +235,8 @@ async def refresh(req: RefreshRequest, db: AsyncSession = Depends(get_db)):
     user = (await db.execute(select(User).where(User.id == payload["sub"]))).scalar_one_or_none()
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    if user.account_status in ("pending", "rejected", "suspended", "deactivated"):
+        raise HTTPException(status_code=403, detail="Account is not approved for access")
 
     token_data = {
         "sub": user.id,

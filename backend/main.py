@@ -11,7 +11,8 @@ from app.core.config import settings
 from app.core.database import engine, Base, enable_postgis
 from sqlalchemy import text
 from app.core.seed import seed_super_admin
-from app.routers import fpos, apus, auth, users, analytics, bulk, audit, settings as settings_router, rbac
+from app.routers import fpos, apus, auth, users, analytics, bulk, audit, settings as settings_router, rbac, master
+from app.routers import supply
 
 
 @asynccontextmanager
@@ -19,6 +20,11 @@ async def lifespan(app: FastAPI):
     """Create tables and seed default admin on startup."""
     await enable_postgis()
     async with engine.begin() as conn:
+        # Additive migration is also safe for installations upgraded at startup.
+        from sqlalchemy import inspect
+        if engine.dialect.name == "postgresql" and await conn.run_sync(lambda sync: inspect(sync).has_table("fpos")):
+            from app.core.master_migration import migrate
+            await migrate(conn)
         await conn.run_sync(Base.metadata.create_all)
         if engine.dialect.name == "postgresql":
             await conn.execute(text("ALTER TABLE fpos ADD COLUMN IF NOT EXISTS import_source_data JSON"))
@@ -102,6 +108,8 @@ app.include_router(bulk.router,      prefix="/api/bulk",      tags=["Bulk Import
 app.include_router(audit.router,     prefix="/api/audit",     tags=["Audit Logs"])
 app.include_router(settings_router.router, prefix="/api/settings", tags=["Settings"])
 app.include_router(rbac.router, prefix="/api", tags=["RBAC"])
+app.include_router(master.router, prefix="/api/master", tags=["Cleaned Master"])
+app.include_router(supply.router, prefix="/api/analytics", tags=["Analytics"])
 
 
 @app.get("/api/health", tags=["Health"])
@@ -126,12 +134,14 @@ async def get_map_markers(
     markers = []
     async with AsyncSessionLocal() as db:
         from sqlalchemy import or_
-        fq = select(FPO).where(FPO.is_active == True)
+        from app.models.crop_detail import FPOIdentityAlias
+        fq = select(FPO).where(FPO.is_active == True, ~FPO.id.in_(select(FPOIdentityAlias.existing_id)))
         aq = select(APU).where(APU.is_active == True)
         if district:
             fq = fq.where(FPO.district.ilike(f"%{district}%")); aq = aq.where(APU.district.ilike(f"%{district}%"))
         if crop:
-            fq = fq.where(FPO.major_crops.ilike(f"%{crop}%")); aq = aq.where(APU.major_crops.ilike(f"%{crop}%"))
+            from app.models.crop_detail import CropProductDetail
+            fq = fq.where(or_(FPO.crop_details.any(CropProductDetail.crop.ilike(f"%{crop}%")), FPO.major_crops.ilike(f"%{crop}%"))); aq = aq.where(APU.major_crops.ilike(f"%{crop}%"))
         if search:
             fq = fq.where(or_(FPO.fpo_name.ilike(f"%{search}%"), FPO.district.ilike(f"%{search}%")))
             aq = aq.where(or_(APU.apu_name.ilike(f"%{search}%"), APU.district.ilike(f"%{search}%")))
@@ -141,9 +151,19 @@ async def get_map_markers(
         else: fpo_rows = []
         if type != "FPO": apu_rows = (await db.execute(aq)).scalars().all()
         else: apu_rows = []
+        from app.services.fpo_identity import attach_merged_ids
+        await attach_merged_ids(db, fpo_rows)
 
     for f in fpo_rows:
+        from app.services.crop_details import detail_totals
+        from app.schemas.crop_detail import CropDetailOut
+        totals = detail_totals(f)
         markers.append({
+            "externalFpoId": f.external_fpo_id,
+            "mergedFpoIds": f.merged_fpo_ids,
+            "cropDetails": [CropDetailOut.model_validate(row).model_dump() for row in f.crop_details],
+            "production": totals["produce"] if f.crop_details else None,
+            "availableSupplyKg": totals["available"] if f.crop_details else None,
             "id": f.id,
             "type": "FPO",
             "name": f.fpo_name,
@@ -155,7 +175,7 @@ async def get_map_markers(
             "address": f.fpo_address or "",
             "pincode": f.pincode or "",
             "contactDetails": f.contact_details or "",
-            "majorCrops": (f.major_crops or "").split(";") if f.major_crops else [],
+            "majorCrops": list(dict.fromkeys(d.crop for d in f.crop_details if d.is_active and d.crop)) if f.crop_details else ((f.major_crops or "").split(";") if f.major_crops else []),
             "verified": f.verified,
             "apiId": f.id,
         })

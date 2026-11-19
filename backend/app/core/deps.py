@@ -28,12 +28,17 @@ async def get_current_user(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive")
 
     # Block suspended/deactivated users
-    if user.account_status in ("suspended", "deactivated"):
+    if user.account_status in ("pending", "rejected", "suspended", "deactivated"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Your account has been {user.account_status}. Contact the administrator.",
         )
 
+    if user.role == "fpo_user" and user.organization_id:
+        from app.services.fpo_identity import canonical_fpo_id, FPOUserScope
+        organization_id = await canonical_fpo_id(db, user.organization_id)
+        if organization_id != user.organization_id:
+            return FPOUserScope(user, organization_id)
     return user
 
 

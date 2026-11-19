@@ -6,7 +6,7 @@ import { useState, useMemo, useCallback, useEffect } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import type { AdminTab } from "./adminTypes"
 import { useAdminStore } from "./adminStore"
-import { analyticsApi, rbacApi } from "../lib/apiClient"
+import { analyticsApi, rbacApi, masterApi } from "../lib/apiClient"
 import { useAuthStore, logout, hasPermission } from "./authStore"
 import { ROLE_LABELS } from "./authTypes"
 import FPOManagement from "./tabs/FPOManagement"
@@ -34,7 +34,7 @@ interface TabConfig {
 const ALL_TABS: TabConfig[] = [
   { key: "reports", label: "Reports", icon: "↗", permissionKey: "canExport" },
   { key: "analytics", label: "Analytics & KPIs", icon: "📊" },
-  { key: "fpos", label: "FPOs (38-Col)", icon: "🌿" },
+  { key: "fpos", label: "FPOs & Products", icon: "🌿" },
   { key: "apus", label: "APUs", icon: "🏭" },
   { key: "users", label: "Users", icon: "👥", permissionKey: "canManageUsers" },
   { key: "bulk-upload", label: "Bulk Upload", icon: "📤", permissionKey: "canBulkUpload" },
@@ -61,8 +61,8 @@ export default function AdminDashboard({ onClose }: AdminDashboardProps) {
 
   useEffect(() => {
     let active = true
-    Promise.all([rbacApi.registrations(), rbacApi.alerts()]).then(([registrations, alerts]) => {
-      if (active) setReviewCounts({ registrations: registrations.items.length, alerts: alerts.items.filter((row) => ["pending_review", "flagged"].includes(String(row.status))).length })
+    Promise.all([rbacApi.registrations(), rbacApi.alerts(), masterApi.quality()]).then(([registrations, alerts, quality]) => {
+      if (active) setReviewCounts({ registrations: registrations.items.length, alerts: alerts.items.filter((row) => ["pending_review", "flagged"].includes(String(row.status))).length + quality.items.filter(row => row.status === "pending").length })
     }).catch((error) => console.error("Admin review counts request failed", error))
     return () => { active = false }
   }, [])
