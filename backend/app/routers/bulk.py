@@ -86,56 +86,25 @@ async def weight_conversion_report(
     return {"items": items, "summary": dict(Counter(item["status"] for item in items)), "unit": "KG"}
 
 
-# Local fallback centroids used when imported rows have no usable GPS point.
-# They keep records on the map without pretending to have street-level accuracy.
-_DISTRICT_CENTROIDS = {
-    "raipur": (21.2514, 81.6296), "durg": (21.1904, 81.2849),
-    "bilaspur": (22.0796, 82.1391), "bastar": (19.0744, 82.0076),
-    "korba": (22.3595, 82.7501), "rajnandgaon": (21.0974, 81.0366),
-    "surguja": (23.1197, 83.1989), "raigarh": (21.8974, 83.395),
-    "kondagaon": (19.5986, 81.6667), "dhamtari": (20.7071, 81.5497),
-    "mahasamund": (21.1097, 82.0964), "balod": (20.7301, 81.2057),
-    "bemetara": (21.7001, 81.5497), "janjirchampa": (22.0125, 82.5714),
-    "kanker": (20.2719, 81.4932), "dantewada": (18.8932, 81.3524),
-    "sukma": (18.2917, 81.6657), "bijapur": (18.7953, 80.8174),
-    "narayanpur": (19.72, 81.25), "kabirdham": (22.0167, 81.25),
-    "kawardha": (22.0167, 81.25), "mungeli": (22.0667, 81.6833),
-    "gariaband": (20.95, 82.0833), "balodabazarbhatapara": (21.66, 81.95),
-    "surajpur": (23.2167, 82.8667), "balrampurramanujganj": (23.61, 83.61),
-    "balrampur": (23.61, 83.61), "koriya": (23.25, 82.55),
-    "jashpur": (22.88, 84.14), "gaurellapendramarwahi": (22.75, 81.9167),
-    "sakti": (22.0289, 82.9592), "sarangarhbilaigarh": (21.5833, 83.0833),
-    "khairagarhchhuikhadangandai": (21.4167, 80.9833),
-    "mohlamanpurambagarhchowki": (20.65, 80.75),
-    "manendragarhchirmiribharatpur": (23.1833, 82.3333),
-    "jagdalpur": (19.0744, 82.0076), "ambikapur": (23.1197, 83.1989),
-    "champa": (22.0125, 82.5714), "pendra": (22.75, 81.9167),
-    "manendragarh": (23.1833, 82.3333), "chirmiri": (23.1833, 82.3333),
-}
-
-
-def _resolve_import_coordinates(latitude, longitude, *place_names) -> tuple[float, float]:
-    """Use supplied GPS coordinates, then a known district/locality centroid."""
+def _resolve_import_coordinates(latitude, longitude, location_source=None, location_verified=False) -> tuple[float | None, float | None, str, bool]:
+    """Keep only valid supplied coordinates; never invent persisted GPS points."""
     try:
         lat, lng = float(latitude), float(longitude)
         is_default_placeholder = abs(lat - 21.25) < 1e-6 and abs(lng - 81.63) < 1e-6
         if not is_default_placeholder and math.isfinite(lat) and math.isfinite(lng) and -90 <= lat <= 90 and -180 <= lng <= 180:
-            return lat, lng
+            if 5 <= lat <= 38 and 68 <= lng <= 98:
+                allowed_sources = {"verified_coordinates", "coordinates", "village_pin_district", "village_district", "pincode", "block", "district", "state"}
+                source = str(location_source or "coordinates").strip().lower()
+                verified = str(location_verified).strip().lower() in {"true", "1", "yes"}
+                if source not in allowed_sources:
+                    source = "coordinates"
+                if verified:
+                    source = "verified_coordinates"
+                return lat, lng, source, verified
     except (TypeError, ValueError):
         pass
 
-    for place in place_names:
-        normalized = "".join(char for char in str(place or "").casefold() if char.isalnum())
-        if not normalized:
-            continue
-        exact = _DISTRICT_CENTROIDS.get(normalized)
-        if exact:
-            return exact
-        for known_name, coords in _DISTRICT_CENTROIDS.items():
-            if known_name in normalized or normalized in known_name:
-                return coords
-
-    return 21.2514, 81.6296
+    return None, None, "unavailable", False
 
 
 class InitialSeed(BaseModel):
@@ -392,17 +361,34 @@ FPO_COLUMN_MAP = {
 
 APU_COLUMN_MAP = {
     "apu name": "apu_name", "name": "apu_name",
+    "agro processing unit name": "apu_name",
     "district": "district", "state": "state",
+    "ownership type": "legal_form", "legal form": "legal_form",
+    "registration no": "registration_number", "registration number": "registration_number",
+    "cin no": "registration_number", "cin": "cin",
     "address": "address", "pincode": "pincode",
+    "pin code": "pincode", "address of apu (add pin-code)": "address",
+    "contact person's name": "ceo_name", "contact person name": "ceo_name",
+    "position (ceo/member/others)": "officer", "position": "officer",
+    "contact no": "contact_number", "contact number": "contact_number",
+    "email id": "email_address", "email": "email_address",
     "contact": "contact_details", "contact details": "contact_details",
-    "industry type": "industry_type", "type": "industry_type",
-    "major crops": "major_crops", "crops": "major_crops",
+    "industry type": "industry_type", "industry type (new/existing)": "company_status", "type": "industry_type",
+    "product category": "industry_type", "industry classification": "other_business_activities",
+    "major crops": "major_crops", "crops": "major_crops", "products being produced": "major_crops",
     "raw material requirements": "raw_material_requirements",
-    "processing capacity": "processing_capacity",
+    "yearly need of raw material for production": "raw_material_requirements",
+    "annual production quantity": "produce_quantity", "produce quantity": "produce_quantity",
+    "production capacity": "processing_capacity", "production capacity as given": "processing_capacity",
+    "apu category": "activity_or_product_focus",
+    "raw material procurred from c.g": "procurement_quantity",
+    "raw material procured from c.g": "procurement_quantity",
     "procurement quantity": "procurement_quantity",
+    "products": "commodities",
     "latitude": "latitude", "lat": "latitude",
     "longitude": "longitude", "lng": "longitude",
     "turnover": "turnover", "remarks": "remarks",
+    "source file": "remarks", "source row no": "remarks",
 }
 
 # Accept API-style snake_case headers as well as the human-readable workbook labels.
@@ -436,8 +422,9 @@ def _normalise_columns(df: pd.DataFrame, col_map: dict) -> pd.DataFrame:
     for original in df.columns:
         match = re.search(r"\(([^()]+)\)\s*$", str(original))
         target = col_map.get(_clean_col(original))
-        if match and target in WEIGHT_FIELDS and match[1].strip().casefold() in ALIASES:
-            unit_columns[target + "_unit"] = match[1].strip()
+        source_unit = re.sub(r"^in\s+", "", match[1].strip(), flags=re.I) if match else ""
+        if match and target in WEIGHT_FIELDS and source_unit.casefold() in ALIASES:
+            unit_columns[target + "_unit"] = source_unit
     cleaned = [_clean_col(c) for c in df.columns]
     df.columns = cleaned
     rename = {}
@@ -677,8 +664,8 @@ async def bulk_import_fpos(
             for column in FPO.__table__.columns
             if not column.computed and column.name in df.columns
         }
-        latitude, longitude = _resolve_import_coordinates(
-            row.get("latitude"), row.get("longitude"), row.get("block"), row.get("village"), row.get("district")
+        latitude, longitude, location_source, location_verified = _resolve_import_coordinates(
+            row.get("latitude"), row.get("longitude"), row.get("location_source"), row.get("location_verified")
         )
         import json
         source_data = row.get("import_source_data")
@@ -704,6 +691,8 @@ async def bulk_import_fpos(
             "state_name": _cell_text(row.get("state_name")) or "Chhattisgarh",
             "latitude": latitude,
             "longitude": longitude,
+            "location_source": location_source,
+            "location_verified": location_verified,
             "members": row.get("members"),
             "women_members": row.get("women_members"),
             "major_crops": str(row.get("major_crops") or row.get("crop_name") or ""),
@@ -736,7 +725,7 @@ async def bulk_import_fpos(
                     fields_changed = {}
                     protected = {"id", "external_fpo_id", "master_data", "is_sample", "verified", "record_source", "created_by", "crop_name", "major_crops", "working_product_name", "brand_name", "available_quantity_for_sale", "produce_quantity"}
                     for k, v in fpo_data.items():
-                        if k in ("latitude", "longitude", "members", "women_members", "state_name") and missing(row.get(k)):
+                        if k in ("latitude", "longitude", "location_source", "location_verified", "members", "women_members", "state_name") and missing(row.get(k)):
                             continue
                         if k not in protected and not missing(v):
                             if getattr(existing, k) != v:
@@ -836,10 +825,10 @@ async def bulk_import_apus(
         existing = matches[0] if matches else None
 
         apu_data = {column.name: row.get(column.name) for column in APU.__table__.columns if not column.computed and column.name in df.columns and pd.notna(row.get(column.name))}
-        latitude, longitude = _resolve_import_coordinates(
-            row.get("latitude"), row.get("longitude"), row.get("district"), row.get("address")
+        latitude, longitude, location_source, location_verified = _resolve_import_coordinates(
+            row.get("latitude"), row.get("longitude"), row.get("location_source"), row.get("location_verified")
         )
-        apu_data.update({"apu_name": apu_name, "district": district, "state": _cell_text(row.get("state")) or "Chhattisgarh", "latitude": latitude, "longitude": longitude, "members": row.get("members"), "women_members": row.get("women_members"), "record_source": "imported", "created_by": current_user.username})
+        apu_data.update({"apu_name": apu_name, "district": district, "state": _cell_text(row.get("state")) or "Chhattisgarh", "latitude": latitude, "longitude": longitude, "location_source": location_source, "location_verified": location_verified, "members": row.get("members"), "women_members": row.get("women_members"), "record_source": "imported", "created_by": current_user.username})
         try:
             apu_data = _coerce_model_values(APU, apu_data, idx + 2)
         except HTTPException as exc:
@@ -864,7 +853,7 @@ async def bulk_import_apus(
                 async with db.begin_nested():
                     fields_changed = {}
                     for k, v in apu_data.items():
-                        if k in ("latitude", "longitude", "members", "women_members", "state") and missing(row.get(k)):
+                        if k in ("latitude", "longitude", "location_source", "location_verified", "members", "women_members", "state") and missing(row.get(k)):
                             continue
                         if k not in {"id", "created_by", "verified", "is_sample"} and not missing(v):
                             if getattr(existing, k) != v:

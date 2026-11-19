@@ -1,6 +1,7 @@
 import CropProductTable from "../../admin/components/CropProductTable"
 import { confirmedDetailKg } from "../../utils/cropDetails"
 import { formatWeight } from "../../utils/weight"
+import { weightKg } from "../../utils/weight"
 import { useState, useMemo, useEffect, useRef, type ReactNode } from "react"
 import Icon from "../common/Icon"
 import Tag from "../common/Tag"
@@ -12,6 +13,7 @@ import { formatKm } from "../../utils/distance"
 import OfficialRegistryDetails from "./OfficialRegistryDetails"
 import CropIcon from "../common/CropIcon"
 import { formatOrganizationLocation } from "../../utils/organizationLocation"
+import { findMatches } from "../../utils/matching"
 import { contactPhones, detailText, detailFlag, recordSourceLabel } from "../../utils/detailDisplay"
 import "./profileDetails.css"
 
@@ -20,8 +22,13 @@ interface ProfileDrawerProps {
   allMarkers: MarkerItem[]
   onClose: () => void
   onSelectPartner?: (partner: MarkerItem) => void
+  onFindNearestRoadPartner?: () => void
+  routeSearchLoading?: boolean
+  routeSearchMessage?: string
   currentPartnerId?: number | null
   activeDistrict?: string | null
+  highlightedCommodity?: string | null
+  onHighlightCommodity?: (commodity: string) => void
   onBackToDistrict?: () => void
   routeSummary?: ReactNode
 }
@@ -54,20 +61,41 @@ export default function ProfileDrawer({
   allMarkers,
   onClose,
   onSelectPartner,
+  onFindNearestRoadPartner,
+  routeSearchLoading = false,
+  routeSearchMessage = "",
   currentPartnerId,
   activeDistrict,
+  highlightedCommodity = null,
+  onHighlightCommodity,
   onBackToDistrict,
   routeSummary,
 }: ProfileDrawerProps) {
   const [tab, setTab] = useState("Overview")
   const [sectionMenuOpen, setSectionMenuOpen] = useState(false)
   const [sortBy, setSortBy] = useState<"distance" | "name">("distance")
+  const [matchDistrictFilter, setMatchDistrictFilter] = useState("all")
+  const [matchCropFilter, setMatchCropFilter] = useState("all")
+  const [matchMaxDistance, setMatchMaxDistance] = useState(300)
+  const [matchMinSupply, setMatchMinSupply] = useState(0)
+  const [matchMinDemand, setMatchMinDemand] = useState(0)
   const [matches, setMatches] = useState<MatchResult[]>([])
   const [matchesLoading, setMatchesLoading] = useState(false)
   const [matchesError, setMatchesError] = useState(false)
   const [matchAttempt, setMatchAttempt] = useState(0)
   const bodyRef = useRef<HTMLDivElement>(null)
-  const sortedMatches = useMemo(() => [...matches].sort((a, b) => sortBy === "name" ? a.marker.name.localeCompare(b.marker.name) : a.distanceKm - b.distanceKm), [matches, sortBy])
+  const compatibleMatches = useMemo(() => matches.filter((match) => {
+    if (matchDistrictFilter !== "all" && match.marker.district !== matchDistrictFilter) return false
+    if (matchCropFilter !== "all" && !match.sharedCrops.some((crop) => crop.toLowerCase() === matchCropFilter.toLowerCase())) return false
+    if (match.distanceKm > matchMaxDistance) return false
+    const fpo = marker.type === "fpo" ? marker : match.marker
+    const apu = marker.type === "apu" ? marker : match.marker
+    const confirmedSupply = (fpo.cropDetails || []).map((row) => confirmedDetailKg(row, "available")).filter((value): value is number => value !== null)
+    const supply = confirmedSupply.length ? confirmedSupply.reduce((sum, value) => sum + value, 0) : weightKg(fpo.availableQuantityForSale) ?? weightKg(fpo.produceQuantity) ?? 0
+    const demand = weightKg(apu.rawMaterialRequirements) ?? weightKg(apu.procurementQuantity) ?? weightKg(apu.processingCapacity) ?? 0
+    return supply >= matchMinSupply && demand >= matchMinDemand
+  }), [matches, matchDistrictFilter, matchCropFilter, matchMaxDistance, matchMinSupply, matchMinDemand, marker])
+  const sortedMatches = useMemo(() => [...compatibleMatches].sort((a, b) => sortBy === "name" ? a.marker.name.localeCompare(b.marker.name) : a.distanceKm - b.distanceKm), [compatibleMatches, sortBy])
   const nearestMatch = useMemo(() => [...matches].sort((a, b) => a.distanceKm - b.distanceKm)[0], [matches])
 
   useEffect(() => { setTab("Overview"); setSectionMenuOpen(false); bodyRef.current?.scrollTo?.(0, 0) }, [marker.id, marker.type])
@@ -79,14 +107,18 @@ export default function ProfileDrawer({
 
   useEffect(() => {
     setMatches([]); setMatchesError(false)
-    if (!marker.apiId) { setMatchesLoading(false); return }
+    if (!marker.apiId) {
+      setMatches(findMatches(marker, allMarkers, "distance"))
+      setMatchesLoading(false)
+      return
+    }
     setMatchesLoading(true)
     let active = true
     analyticsApi.matching({ [marker.type === "fpo" ? "fpo_id" : "apu_id"]: marker.apiId, max_distance_km: 20000, limit: 100 })
       .then(({ matches: records }) => {
         if (!active) return
         const results = records.flatMap((record) => {
-          const candidate = allMarkers.find((item) => item.apiId === record.id)
+          const candidate = allMarkers.find((item) => item.apiId === record.id || String(item.id) === record.id)
           return candidate ? [{ marker: candidate, score: record.score, distanceKm: record.distance_km, sharedCrops: record.shared_crops }] : []
         })
         setMatches(results)
@@ -224,27 +256,31 @@ export default function ProfileDrawer({
         </button>
         <button
           className="paction-btn paction-btn--secondary"
-          disabled={matchesLoading || !nearestMatch || !onSelectPartner}
-          onClick={() => {
-            if (nearestMatch && onSelectPartner) {
-              onSelectPartner(nearestMatch.marker)
-            }
-          }}
-          title={matchesLoading ? "Finding nearby partners" : !nearestMatch ? "No matching partners available for a route" : "Connect with closest matching partner"}
+          disabled={routeSearchLoading || !onFindNearestRoadPartner}
+          onClick={onFindNearestRoadPartner}
+          title={routeSearchLoading ? "Searching reachable road routes" : `Find the nearest reachable ${isFpo ? "APU" : "FPO"} by road`}
         >
           <Icon name="route" size={14} />
-          Nearest Route
+          {routeSearchLoading ? "Searching roads…" : isFpo ? "FPO → APU" : "APU → FPO"}
         </button>
       </div>
+      {routeSearchMessage && <p className="profile-route-search-message" role="status">{routeSearchMessage}</p>}
 
       <section className="profile-commodities" aria-label="Organization commodities">
         <strong>{isFpo ? "Commodities produced" : "Commodities used"}</strong>
         <div className="profile-commodities__list">
           {originalCommodities.length > 0 ? originalCommodities.map((crop) => (
-            <span className="profile-commodity-chip" key={crop}>
+            <button
+              className={`profile-commodity-chip${highlightedCommodity?.toLocaleLowerCase() === crop.toLocaleLowerCase() ? " is-highlighted" : ""}`}
+              key={crop}
+              type="button"
+              aria-pressed={highlightedCommodity?.toLocaleLowerCase() === crop.toLocaleLowerCase()}
+              title={`Highlight ${crop} suppliers and buyers on the map`}
+              onClick={() => onHighlightCommodity?.(crop)}
+            >
               <CropIcon crop={crop} size={14} />
               {crop}
-            </span>
+            </button>
           )) : <span className="profile-commodities__empty">No commodities recorded</span>}
         </div>
       </section>
@@ -407,8 +443,8 @@ export default function ProfileDrawer({
           <div className="partner-matches-container">
             <div className="matches-toolbar">
               <div className="matches-info">
-                <strong>{matches.length} Compatible {isFpo ? "APU Buyers" : "FPO Suppliers"}</strong>
-                <small>Sorted by nearest distance or partner name</small>
+                <strong>{compatibleMatches.length} Compatible {isFpo ? "APU Buyers" : "FPO Suppliers"}</strong>
+                <small>Choose a compatible organization to draw its shortest road route.</small>
               </div>
               <div className="matches-sort">
                 <span>Sort:</span>
@@ -423,10 +459,19 @@ export default function ProfileDrawer({
               </div>
             </div>
 
+            <div className="route-match-filters" aria-label="Filter compatible organizations">
+              <label>District<select value={matchDistrictFilter} onChange={(event) => setMatchDistrictFilter(event.target.value)}><option value="all">All districts</option>{Array.from(new Set(matches.map((match) => match.marker.district).filter(Boolean))).sort().map((district) => <option key={district} value={district}>{district}</option>)}</select></label>
+              <label>Crop<select value={matchCropFilter} onChange={(event) => setMatchCropFilter(event.target.value)}><option value="all">All crops</option>{Array.from(new Set(matches.flatMap((match) => match.sharedCrops))).sort().map((crop) => <option key={crop} value={crop}>{crop}</option>)}</select></label>
+              <label>Max distance (KM)<input type="number" min="0" value={matchMaxDistance} onChange={(event) => setMatchMaxDistance(Number(event.target.value) || 0)} /></label>
+              <label>Min available supply (KG)<input type="number" min="0" value={matchMinSupply} onChange={(event) => setMatchMinSupply(Number(event.target.value) || 0)} /></label>
+              <label>Min APU demand (KG)<input type="number" min="0" value={matchMinDemand} onChange={(event) => setMatchMinDemand(Number(event.target.value) || 0)} /></label>
+            </div>
+
             <div className="matches-list">
               {matchesLoading && <p role="status" className="profile-empty">Finding compatible partners…</p>}
               {!matchesLoading && matchesError && <div className="profile-empty" role="alert"><p>Partner matches could not be loaded.</p><button type="button" className="profile-text-button" onClick={() => setMatchAttempt(value => value + 1)}>Try again</button></div>}
               {!matchesLoading && !matchesError && matches.length === 0 && <div className="profile-empty"><Icon name="users" size={24} /><strong>No partner matches yet</strong><p>No compatible {isFpo ? "APU buyers" : "FPO suppliers"} are available for this record.</p></div>}
+              {!matchesLoading && !matchesError && matches.length > 0 && compatibleMatches.length === 0 && <div className="profile-empty"><strong>No organizations match these filters</strong><p>Adjust the district, crop, distance, or quantity thresholds.</p></div>}
               {sortedMatches.map((m) => {
                 const isSelectedPartner = currentPartnerId === m.marker.id
                 const partnerHasOfficialData = m.marker.isSample !== true &&

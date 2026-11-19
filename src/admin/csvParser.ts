@@ -284,25 +284,46 @@ const FPO_FIELD_PATTERNS: { field: string; pattern: RegExp }[] = [
 ]
 
 const APU_FIELD_PATTERNS: { field: string; pattern: RegExp }[] = [
+  { field: "produceQuantityUnit", pattern: /annual[\s_]*production[\s_]*quantity[\s_]*unit/i },
   { field: "processingCapacityUnit", pattern: /processing[\s_]*capacity[\s_]*unit/i },
   { field: "procurementQuantityUnit", pattern: /procurement[\s_]*quantity[\s_]*unit/i },
   { field: "rawMaterialRequirementsUnit", pattern: /raw[\s_]*material[\s_]*requirements?[\s_]*unit/i },
-  { field: "apuName", pattern: /apu\s*name|unit\s*name|organization/i },
+  { field: "apuName", pattern: /agro\s*processing\s*unit\s*name|apu\s*name|unit\s*name|organization/i },
   { field: "state", pattern: /^state/i },
   { field: "district", pattern: /district|ज़िला|जिला/i },
+  { field: "legalForm", pattern: /ownership\s*type|legal\s*form/i },
+  { field: "registrationNumber", pattern: /registration\s*(?:no|number)|cin\s*no/i },
   { field: "address", pattern: /address|location/i },
-  { field: "phone", pattern: /phone|mobile/i },
+  { field: "pincode", pattern: /pin\s*code|pincode|postal\s*code/i },
+  { field: "ceoName", pattern: /contact\s*person(?:'s)?\s*name|ceo\s*name/i },
+  { field: "officer", pattern: /^position\b|^officer\b/i },
+  { field: "contactNumber", pattern: /^(?!.*alternative).*contact\s*no\.?$|^contact\s*number$/i },
+  { field: "emailAddress", pattern: /^email(?:\s*id|\s*address)?$/i },
+  { field: "members", pattern: /no\.?\s*of\s*members|number\s*of\s*members/i },
+  { field: "womenMembers", pattern: /women\s*members|female\s*members/i },
+  { field: "majorCrops", pattern: /products?\s*being\s*produced|products?\s*produced/i },
+  { field: "companyStatus", pattern: /^industry\s*type\s*\(new\s*\/\s*existing\)$|^mou\s*\/\s*project\s*status$/i },
+  { field: "industryType", pattern: /^product\s*category$|^industry\s*classification$/i },
+  { field: "majorCrops", pattern: /^major\s*crops?$|^crops?$/i },
+  { field: "produceQuantity", pattern: /annual\s*production\s*quantity|produce\s*quantity/i },
+  { field: "rawMaterialRequirements", pattern: /yearly\s*need.*raw\s*material|raw\s*material\s*requirements?/i },
+  { field: "cgProcurementQuantity", pattern: /raw\s*material\s*procur+ed\s*from\s*c\.?g\.?/i },
+  { field: "outsideProcurementQuantity", pattern: /raw\s*material\s*procur+ed\s*from\s*outside(?!.*name)/i },
+  { field: "processingCapacity", pattern: /production\s*capacity|processing\s*capacity/i },
+  { field: "activityOrProductFocus", pattern: /^apu\s*category$|activity\s*or\s*product\s*focus/i },
+  { field: "otherBusinessActivities", pattern: /raw\s*material\s*procur+ed\s*from\s*outside.*state\s*\(?name/i },
+  { field: "turnover", pattern: /^turnover$/i },
+  { field: "authorizedCapital", pattern: /^authorized\s*capital$/i },
+  { field: "paidUpCapital", pattern: /^paid.?up\s*capital$/i },
+  { field: "totalLandCoverage", pattern: /^total\s*land\s*coverage$/i },
+  { field: "contactDetails", pattern: /^contact\s*details$/i },
   { field: "lifecycle", pattern: /^(status|lifecycle|company[\s_]*status)$/i },
-  { field: "contactDetails", pattern: /contact|email/i },
-  { field: "industryType", pattern: /industry/i },
-  { field: "majorCrops", pattern: /crops?|commodity/i },
-  { field: "rawMaterialRequirements", pattern: /raw\s*material/i },
-  { field: "processingCapacity", pattern: /capacity/i },
-  { field: "procurementQuantity", pattern: /procurement/i },
+  { field: "procurementQuantity", pattern: /^procurement\s*quantity$/i },
   { field: "latitude", pattern: /latitude|अक्षांश/i },
   { field: "longitude", pattern: /longitude|देशांतर/i },
   { field: "officer", pattern: /officer/i },
   { field: "phone", pattern: /phone|mobile/i },
+  { field: "remarks", pattern: /^remarks$/i },
 ]
 
 export function autoMapColumns(headers: string[], type: "fpo" | "apu"): ColumnMapping[] {
@@ -566,17 +587,94 @@ export function processUploadData(
   existingAPUs: APURecord[]
 ): BulkUploadRow[] {
   const mappingIssues = type === "fpo" ? validateFPOColumnMappings(columnMappings) : []
-  const mappedRows: Record<string, string>[] = rawRows.map((row) => {
+  const apuWarnings: ValidationError[][] = rawRows.map(() => [])
+  const massUnitFromHeader = (header: string) => {
+    const match = header.match(/\((?:in\s+)?(kg|kgs|g|gm|gms|grams?|tonnes?|tons?|mt|quintals?|qtls?|qntls?)\)\s*$/i)
+    if (!match) return ""
+    const unit = match[1].toLowerCase()
+    return /^qntls?$/.test(unit) || /^qtl?s?$/.test(unit) ? "quintal" : unit
+  }
+  const simpleMass = (value: string, unit = "") => {
+    const match = value.trim().match(/^((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)\s*([a-z]+)?$/i)
+    if (!match) return null
+    const embeddedUnit = (match[2] || "").toLowerCase()
+    const resolvedUnit = embeddedUnit || unit.toLowerCase()
+    const factors: Record<string, number> = { kg: 1, kgs: 1, g: 0.001, gm: 0.001, gms: 0.001, gram: 0.001, grams: 0.001, quintal: 100, quintals: 100, qtl: 100, qtls: 100, qntl: 100, qnt: 100, tonne: 1000, tonnes: 1000, ton: 1000, tons: 1000, mt: 1000 }
+    if (embeddedUnit && unit && factors[embeddedUnit] !== factors[unit.toLowerCase()]) return null
+    if (resolvedUnit && factors[resolvedUnit] === undefined) return null
+    return { value: Number(match[1].replace(/,/g, "")), unit: resolvedUnit, kg: resolvedUnit ? Number(match[1].replace(/,/g, "")) * factors[resolvedUnit] : null }
+  }
+  const isWorkbookMissing = (value: string) => /^(?:n\/?a|na|not available|none|null|[-—–_]*)$/i.test(value.trim())
+  const mappedRows: Record<string, string>[] = rawRows.map((row, rowIndex) => {
     const mapped: Record<string, string> = {}
     columnMappings.forEach((cm, colIdx) => {
       if (cm.targetField && row[colIdx] !== undefined) {
         mapped[cm.targetField] = row[colIdx]
-        if (["processingCapacity", "procurementQuantity", "rawMaterialRequirements"].includes(cm.targetField)) {
-          const unit = cm.sourceColumn.match(/\((kg|kgs|g|tonnes?|tons?|mt|quintals?|qtls?)\)\s*$/i)?.[1]
+        if (["processingCapacity", "procurementQuantity", "rawMaterialRequirements", "produceQuantity", "cgProcurementQuantity", "outsideProcurementQuantity"].includes(cm.targetField)) {
+          const unit = massUnitFromHeader(cm.sourceColumn)
           if (unit) mapped[`${cm.targetField}Unit`] = unit
         }
       }
     })
+    Object.keys(mapped).forEach((field) => {
+      if (isWorkbookMissing(mapped[field])) mapped[field] = ""
+    })
+    if (type === "apu") {
+      const preserved: string[] = []
+      const preserve = (label: string, value: string) => {
+        if (value && !isWorkbookMissing(value)) preserved.push(`${label}: ${JSON.stringify(value)}`)
+      }
+      columnMappings.forEach((mapping, columnIndex) => {
+        const value = String(row[columnIndex] ?? "").trim()
+        if (!mapping.targetField) preserve(mapping.sourceColumn, value)
+      })
+
+      const cg = simpleMass(mapped.cgProcurementQuantity || "", mapped.cgProcurementQuantityUnit || "")
+      const outside = simpleMass(mapped.outsideProcurementQuantity || "", mapped.outsideProcurementQuantityUnit || "")
+      if (cg || outside) {
+        if (cg && outside) {
+          const totalKg = cg.kg !== null && outside.kg !== null ? cg.kg + outside.kg : null
+          if (totalKg !== null) mapped.procurementQuantity = `${Number(totalKg.toFixed(6))} KG`
+          else if (cg.unit === outside.unit) mapped.procurementQuantity = `${cg.value + outside.value} ${cg.unit}`
+          else {
+            apuWarnings[rowIndex].push({ field: "procurementQuantity", message: "Domestic and outside procurement quantities use incompatible or missing units; both original values were retained in Remarks.", severity: "warning" })
+          }
+        } else {
+          const only = cg || outside!
+          mapped.procurementQuantity = only.unit ? `${only.value} ${only.unit}` : String(only.value)
+        }
+      }
+      if (mapped.cgProcurementQuantity || mapped.outsideProcurementQuantity) {
+        preserve("Raw Material Procured from C.G.", mapped.cgProcurementQuantity || "")
+        preserve("Raw Material Procured from outside C.G.", mapped.outsideProcurementQuantity || "")
+      }
+
+      for (const field of ["produceQuantity", "processingCapacity", "procurementQuantity", "rawMaterialRequirements"]) {
+        const value = mapped[field]
+        if (!value?.trim()) continue
+        const unit = mapped[`${field}Unit`] || ""
+        if (simpleMass(value, unit)) continue
+        const sourceLabels = columnMappings.filter((mapping) => mapping.targetField === field).map((mapping) => mapping.sourceColumn)
+        sourceLabels.forEach((label) => preserve(label, value))
+        delete mapped[field]
+        delete mapped[`${field}Unit`]
+        apuWarnings[rowIndex].push({ field, message: "This source value is descriptive, compound, or uses a non-mass unit. It was retained in Remarks and not imported as a KG quantity.", severity: "warning" })
+      }
+
+      const currentRemarks = mapped.remarks?.trim()
+      if (preserved.length > 0) {
+        apuWarnings[rowIndex].push({ field: "remarks", message: `${preserved.length} source detail(s) that do not have a dedicated APU database field were retained in Remarks.`, severity: "warning" })
+      }
+      mapped.remarks = [...(currentRemarks ? [currentRemarks] : []), ...preserved].filter(Boolean).join("\n")
+      // These are workbook-only helper fields; the originals are kept in Remarks.
+      delete mapped.cgProcurementQuantity
+      delete mapped.cgProcurementQuantityUnit
+      delete mapped.outsideProcurementQuantity
+      delete mapped.outsideProcurementQuantityUnit
+      if (!mapped.latitude || !mapped.longitude) {
+        apuWarnings[rowIndex].push({ field: "latitude/longitude", message: "No GPS coordinates were supplied. The best available locality or administrative reference may be shown; road routing requires verified organization GPS.", severity: "warning" })
+      }
+    }
     return mapped
   })
 
@@ -589,8 +687,15 @@ export function processUploadData(
     const errors = [
       ...(type === "fpo" ? validateFPORow(data) : validateAPURow(data)),
       ...mappingIssues,
+      ...(type === "apu" ? apuWarnings[i] : []),
     ]
     const dup = duplicates[i]
+    if (type === "apu" && dup.matchedId && data.remarks) {
+      const existing = existingAPUs.find((record) => record.id === dup.matchedId)
+      if (existing?.remarks?.trim()) {
+        data.remarks = [...new Set([...existing.remarks.split(/\r?\n/).map((item) => item.trim()), ...data.remarks.split(/\r?\n/).map((item) => item.trim())].filter(Boolean))].join("\n")
+      }
+    }
     if (type === "fpo" && dup.matchedId) {
       const existing = existingFPOs.find((record) => record.id === dup.matchedId)
       if (existing) {
@@ -775,8 +880,10 @@ export function rowsToFPORecords(
       : (d.cropName || "").split(/[;,/|]/).map((crop) => crop.trim()).filter(Boolean)
 
     const extractedPin = extractPincode(d.pincode) || extractPincode(d.fpoAddress) || undefined
-    let lat = Number(d.latitude) || 0
-    let lng = Number(d.longitude) || 0
+    let lat: number | null = Number(d.latitude) || null
+    let lng: number | null = Number(d.longitude) || null
+    let locationSource = "coordinates"
+    let locationVerified = false
 
     // Auto-resolve GPS coordinates via address/PIN/district if missing or 0
     if (!lat || !lng || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
@@ -792,6 +899,8 @@ export function rowsToFPORecords(
       })
       lat = resolved.lat
       lng = resolved.lng
+      locationSource = resolved.source
+      locationVerified = resolved.verified
     }
 
     return {
@@ -826,6 +935,8 @@ export function rowsToFPORecords(
       produceQuantity: d.produceQuantity || undefined,
       latitude: lat,
       longitude: lng,
+      locationSource,
+      locationVerified,
       hasProcessingFacility: normalizeYesNo(d.hasProcessingFacility),
       willingForContractFarming: normalizeYesNo(d.willingForContractFarming),
       mainMarkets: d.mainMarkets || undefined,
@@ -863,8 +974,10 @@ export function rowsToAPURecords(
     .filter((r) => r.selected && !r.errors.some((error) => error.severity === "error"))
     .map((r) => {
       const extractedPin = extractPincode(r.data.pincode) || extractPincode(r.data.address) || undefined
-      let lat = parseFloat(r.data.latitude) || 0
-      let lng = parseFloat(r.data.longitude) || 0
+      let lat: number | null = parseFloat(r.data.latitude) || null
+      let lng: number | null = parseFloat(r.data.longitude) || null
+      let locationSource = "coordinates"
+      let locationVerified = false
 
       if (!lat || !lng || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
         const resolved = resolveMarkerCoordinates({
@@ -878,6 +991,8 @@ export function rowsToAPURecords(
         })
         lat = resolved.lat
         lng = resolved.lng
+        locationSource = resolved.source
+        locationVerified = resolved.verified
       }
 
       return {
@@ -893,6 +1008,8 @@ export function rowsToAPURecords(
         procurementQuantity: r.data.procurementQuantity || "",
         latitude: lat,
         longitude: lng,
+        locationSource,
+        locationVerified,
         pincode: extractedPin,
         verified: false,
         turnover: r.data.turnover || undefined,

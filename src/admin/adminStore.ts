@@ -562,27 +562,17 @@ export function createFPO(data: Omit<FPORecord, "id" | "createdAt" | "updatedAt"
   requireAdminAuth("createFPO")
 
   const pin = data.pincode || extractPincode(data.fpoAddress) || undefined
-  let lat = data.latitude
-  let lng = data.longitude
-  if (!lat || !lng || isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) {
-    const resolved = resolveMarkerCoordinates({
-      x: lng,
-      y: lat,
-      pincode: pin,
-      address: data.fpoAddress,
-      village: data.village,
-      block: data.block,
-      district: data.district,
-      state: data.stateName || "Chhattisgarh",
-    })
-    lat = resolved.lat
-    lng = resolved.lng
-  }
+  const resolved = resolveMarkerCoordinates({
+    x: data.longitude, y: data.latitude, locationVerified: data.locationVerified, locationSource: data.locationSource,
+    pincode: pin, address: data.fpoAddress, village: data.village, block: data.block, district: data.district, state: data.stateName || "Chhattisgarh",
+  })
 
   const record: FPORecord = {
     ...data,
-    latitude: lat,
-    longitude: lng,
+    latitude: resolved.lat,
+    longitude: resolved.lng,
+    locationSource: resolved.source,
+    locationVerified: resolved.verified,
     pincode: pin || data.pincode,
     id: generateId(),
     createdAt: now(),
@@ -603,25 +593,17 @@ export function updateFPO(id: string, updates: Partial<FPORecord>): FPORecord | 
 
   const old = state.fpos[idx]
 
-  let lat = updates.latitude !== undefined ? updates.latitude : old.latitude
-  let lng = updates.longitude !== undefined ? updates.longitude : old.longitude
+  const lat = updates.latitude !== undefined ? updates.latitude : old.latitude
+  const lng = updates.longitude !== undefined ? updates.longitude : old.longitude
   const addr = updates.fpoAddress !== undefined ? updates.fpoAddress : old.fpoAddress
   const pin = updates.pincode || extractPincode(addr) || old.pincode
 
-  if ((!lat || !lng || isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) && (pin || addr || updates.district)) {
-    const resolved = resolveMarkerCoordinates({
-      x: lng,
-      y: lat,
-      pincode: pin,
-      address: addr,
-      village: updates.village || old.village,
-      block: updates.block || old.block,
-      district: updates.district || old.district,
-      state: updates.stateName || old.stateName || "Chhattisgarh",
-    })
-    lat = resolved.lat
-    lng = resolved.lng
-  }
+  const resolved = resolveMarkerCoordinates({
+    x: lng, y: lat, locationVerified: updates.locationVerified ?? old.locationVerified,
+    locationSource: updates.locationSource ?? old.locationSource, pincode: pin, address: addr,
+    village: updates.village || old.village, block: updates.block || old.block,
+    district: updates.district || old.district, state: updates.stateName || old.stateName || "Chhattisgarh",
+  })
 
   const changes: Record<string, { before: string; after: string }> = {}
   for (const key of Object.keys(updates) as (keyof FPORecord)[]) {
@@ -635,8 +617,10 @@ export function updateFPO(id: string, updates: Partial<FPORecord>): FPORecord | 
   const updated: FPORecord = {
     ...old,
     ...updates,
-    latitude: lat,
-    longitude: lng,
+    latitude: resolved.lat,
+    longitude: resolved.lng,
+    locationSource: resolved.source,
+    locationVerified: resolved.verified,
     pincode: pin,
     updatedAt: now(),
   }
@@ -712,27 +696,18 @@ export function bulkVerifyFPOs(ids: string[], verified: boolean): number {
 export function createAPU(data: Omit<APURecord, "id" | "createdAt" | "updatedAt" | "createdBy">): APURecord {
   requireAdminAuth("createAPU")
   const pin = data.pincode || extractPincode(data.address) || undefined
-  let lat = data.latitude
-  let lng = data.longitude
-  if (!lat || !lng || isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) {
-    const resolved = resolveMarkerCoordinates({
-      x: lng,
-      y: lat,
-      pincode: pin,
-      address: data.address,
-      locality: data.address?.split(",")[0]?.trim(),
-      district: data.district,
-      state: data.state || "Chhattisgarh",
-    })
-    lat = resolved.lat
-    lng = resolved.lng
-  }
+  const resolved = resolveMarkerCoordinates({
+    x: data.longitude, y: data.latitude, locationVerified: data.locationVerified, locationSource: data.locationSource,
+    pincode: pin, address: data.address, locality: data.address?.split(",")[0]?.trim(), district: data.district, state: data.state || "Chhattisgarh",
+  })
   const record: APURecord = {
     ...data,
     isSample: data.isSample ?? false,
     recordSource: data.recordSource || (data.isSample ? "sample" : "manual"),
-    latitude: lat,
-    longitude: lng,
+    latitude: resolved.lat,
+    longitude: resolved.lng,
+    locationSource: resolved.source,
+    locationVerified: resolved.verified,
     pincode: pin || data.pincode,
     id: generateId(),
     createdAt: now(),
@@ -752,24 +727,16 @@ export function updateAPU(id: string, updates: Partial<APURecord>): APURecord | 
   if (idx === -1) return null
 
   const old = state.apus[idx]
-  let lat = updates.latitude !== undefined ? updates.latitude : old.latitude
-  let lng = updates.longitude !== undefined ? updates.longitude : old.longitude
+  const lat = updates.latitude !== undefined ? updates.latitude : old.latitude
+  const lng = updates.longitude !== undefined ? updates.longitude : old.longitude
   const addr = updates.address !== undefined ? updates.address : old.address
   const pin = updates.pincode || extractPincode(addr) || old.pincode
 
-  if ((!lat || !lng || isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) && (pin || addr || updates.district)) {
-    const resolved = resolveMarkerCoordinates({
-      x: lng,
-      y: lat,
-      pincode: pin,
-      address: addr,
-      locality: addr?.split(",")[0]?.trim(),
-      district: updates.district || old.district,
-      state: updates.state || old.state || "Chhattisgarh",
-    })
-    lat = resolved.lat
-    lng = resolved.lng
-  }
+  const resolved = resolveMarkerCoordinates({
+    x: lng, y: lat, locationVerified: updates.locationVerified ?? old.locationVerified,
+    locationSource: updates.locationSource ?? old.locationSource, pincode: pin, address: addr,
+    locality: addr?.split(",")[0]?.trim(), district: updates.district || old.district, state: updates.state || old.state || "Chhattisgarh",
+  })
 
   const changes: Record<string, { before: string; after: string }> = {}
   for (const key of Object.keys(updates) as (keyof APURecord)[]) {
@@ -783,8 +750,10 @@ export function updateAPU(id: string, updates: Partial<APURecord>): APURecord | 
   const updated = {
     ...old,
     ...updates,
-    latitude: lat,
-    longitude: lng,
+    latitude: resolved.lat,
+    longitude: resolved.lng,
+    locationSource: resolved.source,
+    locationVerified: resolved.verified,
     pincode: pin || old.pincode,
     updatedAt: now(),
   }
@@ -1109,6 +1078,8 @@ export function getIntegratedMarkers(): MarkerItem[] {
       block: f.block,
       district: f.district,
       state: f.stateName,
+      locationVerified: f.locationVerified,
+      locationSource: f.locationSource,
     })
 
     return {
@@ -1121,6 +1092,8 @@ export function getIntegratedMarkers(): MarkerItem[] {
       type: "fpo" as const,
       x: coords.lng,
       y: coords.lat,
+      locationVerified: coords.verified,
+      locationSource: coords.source,
       crops: cropValues,
       score: f.healthScore,
       division: f.programmeName,
@@ -1213,6 +1186,8 @@ export function getIntegratedMarkers(): MarkerItem[] {
       locality: a.address?.split(",")[0]?.trim(),
       district: a.district,
       state: a.state,
+      locationVerified: a.locationVerified,
+      locationSource: a.locationSource,
     })
 
     return {
@@ -1222,6 +1197,8 @@ export function getIntegratedMarkers(): MarkerItem[] {
       type: "apu" as const,
       x: coords.lng,
       y: coords.lat,
+      locationVerified: coords.verified,
+      locationSource: coords.source,
       crops: a.majorCrops || [],
       score: a.healthScore,
       district: a.district,

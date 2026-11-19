@@ -2,7 +2,7 @@ import type { MarkerItem } from "../types"
 
 /** Build the standard location sequence used for FPO and APU records. */
 export function getOrganizationLocationParts(marker: MarkerItem): string[] {
-  const coordinates = Number.isFinite(marker.y) && Number.isFinite(marker.x)
+  const coordinates = typeof marker.y === "number" && Number.isFinite(marker.y) && typeof marker.x === "number" && Number.isFinite(marker.x)
     ? `Lat: ${marker.y.toFixed(4)}°, Long: ${marker.x.toFixed(4)}°`
     : undefined
   const parts = [

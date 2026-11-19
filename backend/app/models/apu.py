@@ -76,8 +76,10 @@ class APU(Base):
     women_members: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     # Geography
-    latitude: Mapped[float] = mapped_column(Float, default=21.25)
-    longitude: Mapped[float] = mapped_column(Float, default=81.63)
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    location_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    location_source: Mapped[str | None] = mapped_column(String(40), nullable=True)
     location = mapped_column(Geometry(geometry_type="POINT", srid=4326), Computed("ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)", persisted=True), nullable=True)
 
     # Metadata

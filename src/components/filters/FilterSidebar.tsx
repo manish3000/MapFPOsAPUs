@@ -29,6 +29,8 @@ interface FilterSidebarProps {
   className?: string
   searchQuery?: string
   setSearchQuery?: (query: string) => void
+  highlightedCommodity?: string | null
+  onHighlightCommodity?: (commodity: string | null) => void
 }
 
 export default function FilterSidebar({
@@ -44,17 +46,19 @@ export default function FilterSidebar({
   className,
   searchQuery,
   setSearchQuery,
+  highlightedCommodity = null,
+  onHighlightCommodity,
 }: FilterSidebarProps) {
   const [showMoreFilters, setShowMoreFilters] = useState(false)
 
   const cropOptions = useMemo(() => {
     const crops = new Map<string, string>()
-    for (const crop of [...ALL_CROPS, ...(allMarkers || []).flatMap((marker) => marker.crops || [])]) {
+    for (const crop of [...ALL_CROPS, ...(allMarkers || []).flatMap((marker) => marker.crops || []), ...(highlightedCommodity ? [highlightedCommodity] : [])]) {
       const value = crop.trim()
       if (value && !crops.has(value.toLocaleLowerCase())) crops.set(value.toLocaleLowerCase(), value)
     }
     return Array.from(crops.values())
-  }, [allMarkers])
+  }, [allMarkers, highlightedCommodity])
 
   const availableBlocks = useMemo(() => {
     if (!filters.district || filters.district === "all") return []
@@ -83,6 +87,7 @@ export default function FilterSidebar({
 
   const clearCrops = () => {
     setFilters((prev) => ({ ...prev, crops: [] }))
+    onHighlightCommodity?.(null)
   }
 
   const selectAllCrops = () => {
@@ -126,7 +131,9 @@ export default function FilterSidebar({
         searchQuery={searchQuery || ""}
         setSearchQuery={setSearchQuery}
         setFilters={setFilters}
-        onReset={onReset}
+        onReset={() => { onReset(); onHighlightCommodity?.(null) }}
+        highlightedCommodity={highlightedCommodity}
+        onHighlightCommodity={onHighlightCommodity}
       />
 
       {/* Grid Filters */}
@@ -393,14 +400,15 @@ export default function FilterSidebar({
           </div>
           <div className="crops-chips-container">
             {cropOptions.map((crop) => {
-              const active = filters.crops.includes(crop)
+              const cropHighlighted = highlightedCommodity?.toLocaleLowerCase() === crop.toLocaleLowerCase()
+              const active = filters.crops.includes(crop) || cropHighlighted
               return (
                 <button
                   key={crop}
                   type="button"
-                  onClick={() => toggleCrop(crop)}
-                  className={`crop-chip ${active ? "crop-chip--active" : ""}`}
-                  title={crop}
+                  onClick={() => cropHighlighted ? onHighlightCommodity?.(null) : toggleCrop(crop)}
+                  className={`crop-chip ${filters.crops.includes(crop) ? "crop-chip--active" : ""} ${cropHighlighted ? "crop-chip--highlighted" : ""}`}
+                  title={cropHighlighted ? `${crop} highlighted on map` : crop}
                   aria-label={`${crop}${active ? ", selected" : ""}`}
                   aria-pressed={active}
                 >
@@ -414,7 +422,7 @@ export default function FilterSidebar({
         </div>
 
         {/* Health Score Slider */}
-        <div className="filter-group filter-group--disabled">
+        <div className="filter-group">
           <div className="filter-label-row">
             <label className="filter-label">Min Health Score</label>
             <strong className="filter-val-badge">{filters.healthMin} – 100</strong>
@@ -425,8 +433,8 @@ export default function FilterSidebar({
             max={95}
             step={5}
             value={filters.healthMin}
-            disabled
-            aria-label="Minimum health score filter is disabled"
+            onChange={(event) => setFilters((previous) => ({ ...previous, healthMin: Number(event.target.value) }))}
+            aria-label="Minimum health score"
             className="interactive-slider"
           />
           <div className="slider-ticks">
@@ -438,7 +446,7 @@ export default function FilterSidebar({
         </div>
 
         {/* Border Distance Slider */}
-        <div className="filter-group filter-group--disabled">
+        <div className="filter-group">
           <div className="filter-label-row">
             <label className="filter-label">Border Proximity Radius</label>
             <strong className="filter-val-badge">{filters.maxDistance} km</strong>
@@ -449,8 +457,8 @@ export default function FilterSidebar({
             max={200}
             step={10}
             value={filters.maxDistance}
-            disabled
-            aria-label="Border proximity radius filter is disabled"
+            onChange={(event) => setFilters((previous) => ({ ...previous, maxDistance: Number(event.target.value) }))}
+            aria-label="Maximum distance from the Chhattisgarh border for neighboring-state organizations"
             className="interactive-slider"
           />
         </div>
@@ -640,6 +648,8 @@ interface AppliedFiltersProps {
   setSearchQuery?: (query: string) => void
   setFilters: React.Dispatch<React.SetStateAction<AppFilters>>
   onReset: () => void
+  highlightedCommodity?: string | null
+  onHighlightCommodity?: (commodity: string | null) => void
 }
 
 function AppliedFilters({
@@ -648,6 +658,8 @@ function AppliedFilters({
   setSearchQuery,
   setFilters,
   onReset,
+  highlightedCommodity,
+  onHighlightCommodity,
 }: AppliedFiltersProps) {
   const items: { key: string; label: string; remove: () => void; crop?: string }[] = []
   const add = (key: string, label: string, remove: () => void) => items.push({ key, label, remove })
@@ -683,6 +695,14 @@ function AppliedFilters({
       remove: () => setFilters((f) => ({ ...f, crops: f.crops.filter((item) => item !== crop) })),
     })
   })
+  if (highlightedCommodity && !filters.crops.some((crop) => crop.toLocaleLowerCase() === highlightedCommodity.toLocaleLowerCase())) {
+    items.push({
+      key: `highlight-crop-${highlightedCommodity}`,
+      label: `Highlighted: ${highlightedCommodity}`,
+      crop: highlightedCommodity,
+      remove: () => onHighlightCommodity?.(null),
+    })
+  }
   if (filters.verifiedOnly) add("verified", "Verified only", () => setFilters((f) => ({ ...f, verifiedOnly: false })))
   if (searchQuery.trim()) add("search", `Search: “${searchQuery}”`, () => setSearchQuery?.(""))
 

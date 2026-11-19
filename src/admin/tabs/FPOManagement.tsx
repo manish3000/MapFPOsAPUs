@@ -374,7 +374,7 @@ export default function FPOManagement() {
       setPincodeStatus({
         loading: false,
         isFound: true,
-        message: `📍 Pinned to PIN ${record.pincode} (${record.latitude?.toFixed(4)}°N, ${record.longitude?.toFixed(4)}°E)`,
+        message: `📍 PIN ${record.pincode} · ${record.locationSource || "location not verified"}`,
       })
     } else {
       setPincodeStatus({ loading: false, isFound: false, message: null })
@@ -392,7 +392,7 @@ export default function FPOManagement() {
   // ── Postal PIN Code Geocoding & Auto-Pin Handler ────────────────────
   const handlePincodeChange = async (raw: string) => {
     const cleaned = raw.replace(/\D/g, "").slice(0, 6)
-    setFormData((d) => ({ ...d, pincode: cleaned, latitude: 0, longitude: 0 }))
+    setFormData((d) => ({ ...d, pincode: cleaned, latitude: undefined, longitude: undefined, locationVerified: false, locationSource: "unavailable" }))
 
     if (cleaned.length === 6) {
       setPincodeStatus({ loading: true, isFound: false, message: "Looking up postal coordinates..." })
@@ -400,7 +400,7 @@ export default function FPOManagement() {
       if (info) {
         const blocks = getBlocksForDistrict(info.district)
         setFormData((d) => {
-          const block = blocks.length > 0 ? blocks[0] : d.block
+          const block = d.block && blocks.includes(d.block) ? d.block : ""
           const address = d.fpoAddress || `${info.area}, ${info.district}`
           const resolved = resolveMarkerCoordinates({
             pincode: cleaned,
@@ -416,8 +416,10 @@ export default function FPOManagement() {
             stateName: info.state,
             district: info.district,
             block,
-            latitude: resolved.lat,
-            longitude: resolved.lng,
+            latitude: resolved.lat ?? undefined,
+            longitude: resolved.lng ?? undefined,
+            locationSource: resolved.source,
+            locationVerified: resolved.verified,
             fpoAddress: address,
           }
         })
@@ -427,7 +429,7 @@ export default function FPOManagement() {
         setPincodeStatus({
           loading: false,
           isFound: true,
-          message: `📍 Pinned to ${info.area}, ${info.district} (${info.lat.toFixed(4)}°N, ${info.lng.toFixed(4)}°E)`,
+          message: `📍 ${info.area}, ${info.district} · coordinates are approximate or unavailable until the village is matched`,
         })
       } else {
         setPincodeStatus({
@@ -445,7 +447,7 @@ export default function FPOManagement() {
   const handleDistrictChange = (dist: string) => {
     const blocks = getBlocksForDistrict(dist)
     setFormData((d) => {
-      const block = blocks.length > 0 ? blocks[0] : ""
+      const block = d.block && blocks.includes(d.block) ? d.block : ""
       const resolved = resolveMarkerCoordinates({
         pincode: d.pincode,
         village: d.village,
@@ -454,7 +456,7 @@ export default function FPOManagement() {
         district: dist,
         state: d.stateName || "Chhattisgarh",
       })
-      return { ...d, district: dist, block, latitude: resolved.lat, longitude: resolved.lng }
+      return { ...d, district: dist, block, latitude: resolved.lat ?? undefined, longitude: resolved.lng ?? undefined, locationSource: resolved.source, locationVerified: resolved.verified }
     })
     if (formErrors.district) {
       setFormErrors((prev) => ({ ...prev, district: "" }))
@@ -483,42 +485,13 @@ export default function FPOManagement() {
       errors.womenMembers = `Women members (${womMem}) cannot exceed total members (${totMem}).`
     }
 
-    // Auto-resolve Latitude & Longitude if missing, zero, or unpopulated
     let currentLat = typeof formData.latitude === "number" ? formData.latitude : parseFloat(formData.latitude as any)
     let currentLng = typeof formData.longitude === "number" ? formData.longitude : parseFloat(formData.longitude as any)
-    const currentPin = formData.pincode?.trim() || extractPincode(formData.fpoAddress) || extractPincode(formData.village)
-
-    if (!currentLat || !currentLng || isNaN(currentLat) || isNaN(currentLng) || currentLat === 0 || currentLng === 0) {
-      const resolved = resolveMarkerCoordinates({
-        pincode: currentPin || undefined,
-        address: formData.fpoAddress,
-        village: formData.village,
-        block: formData.block,
-        district: formData.district,
-        state: formData.stateName || "Chhattisgarh",
-      })
-      currentLat = resolved.lat
-      currentLng = resolved.lng
-      setFormData((prev) => ({
-        ...prev,
-        latitude: currentLat,
-        longitude: currentLng,
-        pincode: currentPin || prev.pincode,
-      }))
-    }
-
-    // Latitude & Longitude validation
-    if (currentLat === undefined || isNaN(currentLat)) {
-      errors.latitude = "Valid GPS latitude is required."
-    } else if (currentLat < -90 || currentLat > 90) {
-      errors.latitude = "Latitude must be between -90 and 90."
-    }
-
-    if (currentLng === undefined || isNaN(currentLng)) {
-      errors.longitude = "Valid GPS longitude is required."
-    } else if (currentLng < -180 || currentLng > 180) {
-      errors.longitude = "Longitude must be between -180 and 180."
-    }
+    const hasLat = Number.isFinite(currentLat)
+    const hasLng = Number.isFinite(currentLng)
+    if (hasLat !== hasLng) errors.latitude = "Enter both latitude and longitude, or leave both blank."
+    if (hasLat && (currentLat < 5 || currentLat > 38)) errors.latitude = "Latitude must be within India (5 to 38)."
+    if (hasLng && (currentLng < 68 || currentLng > 98)) errors.longitude = "Longitude must be within India (68 to 98)."
 
     // Email format
     if (formData.emailId && formData.emailId.trim() && (!original || original.emailId !== formData.emailId)) {
@@ -545,7 +518,7 @@ export default function FPOManagement() {
       return
     }
 
-    // Ensure accurate Latitude, Longitude and Pincode are strictly resolved and persisted
+    // Persist only coordinates that were supplied or resolved from a locality match.
     const extractedPin = (formData.pincode && formData.pincode.trim().length === 6)
       ? formData.pincode.trim()
       : extractPincode(formData.fpoAddress) || extractPincode(formData.village) || undefined
@@ -553,18 +526,7 @@ export default function FPOManagement() {
     let lat = typeof formData.latitude === "number" ? formData.latitude : parseFloat(formData.latitude as any)
     let lng = typeof formData.longitude === "number" ? formData.longitude : parseFloat(formData.longitude as any)
 
-    if (!lat || !lng || isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) {
-      const resolved = resolveMarkerCoordinates({
-        pincode: extractedPin,
-        address: formData.fpoAddress,
-        village: formData.village,
-        block: formData.block,
-        district: formData.district,
-        state: formData.stateName || "Chhattisgarh",
-      })
-      lat = resolved.lat
-      lng = resolved.lng
-    }
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) { lat = undefined as any; lng = undefined as any }
 
     // Auto-calculate growth if not present
     const growth = formData.turnoverGrowthPercent || calculateGrowth(formData.turnoverFY2, formData.turnoverFY3)
@@ -578,6 +540,8 @@ export default function FPOManagement() {
       pincode: extractedPin,
       latitude: lat,
       longitude: lng,
+      locationSource: formData.locationSource || "unavailable",
+      locationVerified: Boolean(formData.locationVerified),
       majorCrops:
         formData.majorCrops && formData.majorCrops.length > 0
           ? formData.majorCrops

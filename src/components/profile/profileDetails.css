@@ -73,6 +73,18 @@
 .organization-profile .capacity-summary-row { padding: 7px 0; gap: 12px; }
 .organization-profile .capacity-summary-row span { font-size: 12px; }
 .organization-profile .capacity-summary-row strong { font-size: 14px; }
+.route-match-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 12px; margin: 10px 0; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; }
+.route-match-filters label { display: flex; flex-direction: column; gap: 4px; color: #475569; font-size: 11px; font-weight: 700; }
+.route-match-filters label:first-child, .route-match-filters label:nth-child(2) { grid-column: span 1; }
+.route-match-filters input, .route-match-filters select { width: 100%; min-width: 0; padding: 7px 8px; border: 1px solid #cbd5e1; border-radius: 7px; background: #fff; color: #0f172a; font: inherit; font-weight: 500; }
+.profile-route-search-message { margin: 0 16px 10px; padding: 8px 10px; border-radius: 8px; background: #fff7ed; color: #9a3412; font-size: 12px; line-height: 1.4; }
+.road-destination-alternatives { display: flex; flex-direction: column; gap: 5px; max-height: 160px; overflow: auto; padding: 8px 0; }
+.road-destination-alternatives > strong { color: #475569; font-size: 11px; }
+.road-destination-alternatives > button { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 9px; border: 1px solid #e2e8f0; border-radius: 7px; background: #fff; color: #334155; text-align: left; cursor: pointer; }
+.road-destination-alternatives > button.is-active { border-color: #16a34a; background: #f0fdf4; }
+.road-destination-alternatives > button span { overflow: hidden; font-size: 11px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.road-destination-alternatives > button small { flex: none; color: #64748b; font-size: 10px; }
+@media (max-width: 560px) { .route-match-filters { grid-template-columns: 1fr; } }
 .organization-profile :is(button, a, summary):focus-visible { outline: 2px solid var(--profile-accent); outline-offset: 3px; }
 
 /* Keep every section within reach without a horizontal tab scrollbar. */
@@ -113,4 +125,147 @@
   .profile-drawer.organization-profile:not(.profile-drawer--route-only) .drawer-section-nav { display: none; }
   .profile-drawer.organization-profile:not(.profile-drawer--route-only) .drawer-body { overflow: visible; padding: 14px 16px calc(24px + env(safe-area-inset-bottom)); }
   .profile-drawer.organization-profile:not(.profile-drawer--route-only) .profile-title h2 { font-size: 19px; }
+}
+
+/* Compact desktop organization detail panel: keep the map visible and reduce
+   the amount of space spent on chrome while leaving every detail reachable. */
+.profile-drawer.organization-profile:not(.profile-drawer--route-only) {
+  flex: 0 0 clamp(340px, 29vw, 440px);
+  width: clamp(340px, 29vw, 440px);
+  box-shadow: 4px 0 18px rgb(20 45 34 / 9%);
+}
+.profile-drawer.organization-profile:not(.profile-drawer--route-only) .drawer-top {
+  height: 44px;
+  padding: 6px 14px 2px;
+}
+.profile-drawer.organization-profile .profile-panel-symbol {
+  width: 27px;
+  height: 27px;
+  border-radius: 8px;
+}
+.profile-drawer.organization-profile:not(.profile-drawer--route-only) .profile-title {
+  padding: 3px 14px 8px;
+}
+.profile-drawer.organization-profile:not(.profile-drawer--route-only) .profile-title h2 {
+  margin: 6px 0 5px;
+  font-size: 19px;
+  line-height: 1.2;
+}
+.profile-drawer.organization-profile:not(.profile-drawer--route-only) .profile-title .profile-title__location,
+.profile-drawer.organization-profile:not(.profile-drawer--route-only) .profile-title .profile-title__address {
+  font-size: 11px;
+  line-height: 1.35;
+}
+.profile-drawer.organization-profile:not(.profile-drawer--route-only) .profile-actions {
+  padding: 8px 14px;
+  gap: 7px;
+}
+.profile-drawer.organization-profile:not(.profile-drawer--route-only) .profile-actions .paction-btn {
+  min-height: 36px;
+  padding: 7px 9px;
+  font-size: 11px;
+}
+.profile-drawer.organization-profile .profile-commodities {
+  padding: 0 14px 9px;
+  flex: 0 0 auto;
+  max-height: none;
+  overflow: visible;
+}
+.profile-drawer.organization-profile .profile-commodities__list {
+  width: 100%;
+  align-items: center;
+}
+.profile-drawer.organization-profile button.profile-commodity-chip {
+  appearance: none;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background-color .15s ease, border-color .15s ease, box-shadow .15s ease;
+}
+.profile-drawer.organization-profile button.profile-commodity-chip:hover,
+.profile-drawer.organization-profile button.profile-commodity-chip.is-highlighted {
+  border-color: var(--profile-accent);
+  background: var(--profile-tint);
+  color: var(--profile-accent);
+}
+.profile-drawer.organization-profile button.profile-commodity-chip.is-highlighted {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--profile-accent) 16%, transparent);
+}
+.profile-drawer.organization-profile:not(.profile-drawer--route-only) .drawer-section-nav {
+  display: flex;
+  flex-direction: row;
+  gap: 3px;
+  padding: 6px 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+.profile-drawer.organization-profile:not(.profile-drawer--route-only) .drawer-section-nav button {
+  flex: 1 0 48px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 48px;
+  min-height: 46px;
+  padding: 4px 3px;
+  font-size: 9px;
+  line-height: 1.1;
+}
+.profile-drawer.organization-profile:not(.profile-drawer--route-only) .drawer-section-nav button svg {
+  width: 15px;
+  height: 15px;
+}
+.profile-drawer.organization-profile:not(.profile-drawer--route-only) .drawer-section-nav button span:nth-of-type(1) {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.profile-drawer.organization-profile:not(.profile-drawer--route-only) .drawer-body {
+  padding: 12px 14px 18px;
+  gap: 10px;
+}
+.profile-drawer.organization-profile:not(.profile-drawer--route-only) .callout {
+  padding: 9px 10px;
+  border-radius: 9px;
+}
+.profile-drawer.organization-profile:not(.profile-drawer--route-only) .fact-cell {
+  padding: 10px;
+  gap: 4px;
+}
+.profile-drawer.organization-profile:not(.profile-drawer--route-only) .fact-cell strong {
+  font-size: 17px;
+}
+.profile-drawer.organization-profile .drawer-detail-section__heading h3 {
+  font-size: 14px;
+}
+.profile-drawer.organization-profile .drawer-info-card {
+  min-height: 0;
+  padding: 9px 10px;
+  gap: 3px;
+}
+.profile-drawer.organization-profile .drawer-info-grid {
+  gap: 7px;
+}
+.profile-drawer.organization-profile .profile-product-list {
+  gap: 8px;
+}
+.profile-drawer.organization-profile .profile-product-card {
+  padding: 10px;
+  border-radius: 10px;
+}
+@media (max-width: 768px) {
+  .profile-drawer.organization-profile:not(.profile-drawer--route-only) {
+    width: 100%;
+    flex-basis: 100%;
+  }
+  .profile-drawer.organization-profile:not(.profile-drawer--route-only) .profile-title {
+    padding-inline: 16px;
+  }
+  .profile-drawer.organization-profile:not(.profile-drawer--route-only) .profile-actions {
+    padding-inline: 16px;
+  }
+  .profile-drawer.organization-profile .profile-commodities {
+    padding: 0 16px 12px;
+  }
 }

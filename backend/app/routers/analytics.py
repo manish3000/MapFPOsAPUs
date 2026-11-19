@@ -114,6 +114,9 @@ async def get_distance(
     if not fpo or not apu:
         return {"error": "FPO or APU not found"}
 
+    if any(value is None for value in (fpo.latitude, fpo.longitude, apu.latitude, apu.longitude)):
+        return {"error": "Location coordinates are unavailable", "distance_km": None}
+
     if db.bind.dialect.name == "postgresql":
         dist = (await db.execute(text("SELECT ST_DistanceSphere(ST_SetSRID(ST_MakePoint(:flon,:flat),4326), ST_SetSRID(ST_MakePoint(:alon,:alat),4326))/1000"), {"flon": fpo.longitude, "flat": fpo.latitude, "alon": apu.longitude, "alat": apu.latitude})).scalar_one()
     else:
@@ -147,6 +150,10 @@ async def get_matching(
     source = (await db.execute(select(FPO if fpo_id else APU).where((FPO.id == fpo_id) if fpo_id else (APU.id == apu_id), (FPO.is_active if fpo_id else APU.is_active) == True))).scalar_one_or_none()
     if not source:
         return {"error": "Source organization not found", "matches": []}
+    if source.latitude is None or source.longitude is None:
+        return {"source_id": source.id, "matches": [], "message": "No Road Route Available: source coordinates are missing."}
+    if not source.location_verified:
+        return {"source_id": source.id, "matches": [], "message": "Location must be verified before calculating road routes."}
     source_is_fpo = fpo_id is not None
     target = APU if source_is_fpo else FPO
     source_crops = {value.casefold(): value for value in crop_names(source)}
@@ -157,6 +164,7 @@ async def get_matching(
         query = query.where(target.district.ilike(f"%{district}%"))
     if verified is not None:
         query = query.where(target.verified == verified)
+    query = query.where(target.latitude.is_not(None), target.longitude.is_not(None), target.location_verified == True)
     if db.bind.dialect.name == "postgresql":
         source_point = func.ST_SetSRID(func.ST_MakePoint(source.longitude, source.latitude), 4326)
         distance_expr = func.ST_DistanceSphere(target.location, source_point)

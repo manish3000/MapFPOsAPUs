@@ -375,8 +375,9 @@ export interface PincodeInfo {
   district: string
   state: string
   area: string
-  lat: number
-  lng: number
+  lat: number | null
+  lng: number | null
+  locationSource?: "pincode" | "district" | "unavailable"
 }
 
 export const PINCODE_DIRECTORY: Record<string, PincodeInfo> = {
@@ -594,32 +595,6 @@ export function lookupPincode(pincode: string): PincodeInfo | null {
   if (!clean || clean.length !== 6) return null
   if (PINCODE_DIRECTORY[clean]) return PINCODE_DIRECTORY[clean]
 
-  // Chhattisgarh postal circle prefix fallback (49xxxx)
-  if (clean.startsWith("49")) {
-    const prefix = clean.slice(0, 3)
-    const lastDigits = parseInt(clean.slice(3), 10) || 100
-    const offsetLat = ((lastDigits % 30) - 15) * 0.003
-    const offsetLng = (((lastDigits * 7) % 30) - 15) * 0.003
-
-    let base = { district: "Raipur", state: "Chhattisgarh", area: `Postal Circle (${clean})`, lat: 21.2514, lng: 81.6296 }
-    if (prefix === "492") base = { district: "Raipur", state: "Chhattisgarh", area: `Raipur Circle (${clean})`, lat: 21.2514, lng: 81.6296 }
-    else if (prefix === "491") base = { district: "Durg", state: "Chhattisgarh", area: `Durg-Rajnandgaon Circle (${clean})`, lat: 21.1904, lng: 81.2849 }
-    else if (prefix === "493") base = { district: "Baloda Bazar", state: "Chhattisgarh", area: `Baloda Bazar-Mahasamund Circle (${clean})`, lat: 21.4500, lng: 81.8500 }
-    else if (prefix === "494") base = { district: "Bastar", state: "Chhattisgarh", area: `Bastar-Jagdalpur Circle (${clean})`, lat: 19.0744, lng: 82.0076 }
-    else if (prefix === "495") base = { district: "Bilaspur", state: "Chhattisgarh", area: `Bilaspur-Korba Circle (${clean})`, lat: 22.0796, lng: 82.1391 }
-    else if (prefix === "496") base = { district: "Raigarh", state: "Chhattisgarh", area: `Raigarh-Jashpur Circle (${clean})`, lat: 21.8974, lng: 83.3950 }
-    else if (prefix === "497") base = { district: "Surguja", state: "Chhattisgarh", area: `Surguja-Ambikapur Circle (${clean})`, lat: 23.1197, lng: 83.1989 }
-
-    return {
-      pincode: clean,
-      district: base.district,
-      state: base.state,
-      area: base.area,
-      lat: Number((base.lat + offsetLat).toFixed(4)),
-      lng: Number((base.lng + offsetLng).toFixed(4)),
-    }
-  }
-
   return null
 }
 
@@ -660,14 +635,14 @@ export async function lookupPincodeAsync(pincode: string): Promise<PincodeInfo |
       const po = data[0].PostOffice[0]
       const district = po.District || ""
       const state = po.State || "Chhattisgarh"
-      const coords = DISTRICT_COORDINATES[district] || { lat: 21.25, lng: 81.63 }
       return {
         pincode: clean,
         district,
         state,
         area: `${po.Name}, ${district}`,
-        lat: coords.lat,
-        lng: coords.lng,
+        lat: null,
+        lng: null,
+        locationSource: "unavailable",
       }
     }
   } catch (err) {

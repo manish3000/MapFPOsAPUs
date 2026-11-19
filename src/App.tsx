@@ -27,12 +27,17 @@ import "./admin/admin.css"
 import { ALL_DISTRICTS } from "./data/markers"
 import { findCanonicalDistrict, matchDistrictName } from "./data/districtNames"
 import type { AppFilters, MarkerItem } from "./types"
-import { formatKm, haversineKm } from "./utils/distance"
+import { formatKm } from "./utils/distance"
 import { sharedCrops } from "./utils/matching"
-import { resolveMarkerCoordinates } from "./utils/geolocation"
-import { fetchRoadRoute } from "./utils/roadRouting"
+import { resolveMarkerCoordinates, resolveRoutableCoordinates } from "./utils/geolocation"
+import { fetchRoadDistanceTable, fetchRoadRoute } from "./utils/roadRouting"
+import { weightKg } from "./utils/weight"
+import { confirmedDetailKg } from "./utils/cropDetails"
 import type { RoadRoute } from "./utils/roadRouting"
 import { dashboardPathForRole } from "./utils/appRoutes"
+import { pointToLineDistance, polygonToLine } from "@turf/turf"
+import { point } from "@turf/helpers"
+import { loadAdminBoundaries } from "./data/adminBoundaries"
 
 const MAP_PREFERENCES_KEY = "cg-fpo-apu-map-preferences-v1"
 
@@ -79,8 +84,6 @@ export default function App() {
     persistedValue<0 | 1 | 2>("districtClickStage", 0) > 0 ? 1 : 0,
   )
   const [partnerId, setPartnerId] = useState<number | null>(() => persistedValue("partnerId", null))
-  const [routeOriginSearch, setRouteOriginSearch] = useState("")
-  const [routeDestinationSearch, setRouteDestinationSearch] = useState("")
   const [showRoute, setShowRoute] = useState<boolean>(() => persistedValue("showRoute", true))
   const [borderMode] = useState<boolean>(true)
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => persistedValue("sidebarCollapsed", false))
@@ -153,6 +156,16 @@ export default function App() {
   const [lang, setLang] = useState<"en" | "hi">(() => persistedValue("lang", "en"))
   const [layersOpen, setLayersOpen] = useState<boolean>(false)
   const [osmScope] = useState<"cg" | "india">("cg")
+  const [chhattisgarhBorderLine, setChhattisgarhBorderLine] = useState<GeoJSON.Feature<GeoJSON.LineString | GeoJSON.MultiLineString> | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    void loadAdminBoundaries().then((bundle) => {
+      if (cancelled || !bundle.state.features[0]) return
+      setChhattisgarhBorderLine(polygonToLine(bundle.state.features[0] as never) as GeoJSON.Feature<GeoJSON.LineString | GeoJSON.MultiLineString>)
+    }).catch((error) => console.warn("Border proximity filter is unavailable:", error))
+    return () => { cancelled = true }
+  }, [])
 
   // Merge defaults into stored preferences so newly added boundary layers
   // appear for users who already have an older saved layer list.
@@ -177,6 +190,8 @@ export default function App() {
 
   // Filters state
   const [filters, setFilters] = useState<AppFilters>(() => ({ ...defaultFilters, ...(persistedValue<Partial<AppFilters> | null>("filters", null) ?? {}) }))
+  const [highlightedCommodity, setHighlightedCommodity] = useState<string | null>(null)
+  const [geocodedLocationRevision, setGeocodedLocationRevision] = useState(0)
 
   useEffect(() => {
     try {
@@ -247,6 +262,20 @@ export default function App() {
 
       // Entity type filter
       if (filters.type !== "all" && m.type !== filters.type) return false
+
+      // Keep records without a health score visible; apply this threshold only
+      // when a record has a usable score.
+      if (Number.isFinite(m.score) && (m.score as number) < filters.healthMin) return false
+
+      // Keep Chhattisgarh organizations in view and limit neighboring border
+      // organizations by their actual distance to the state boundary.
+      if (m.border && filters.maxDistance < 200 && chhattisgarhBorderLine) {
+        const location = resolveMarkerCoordinates(m)
+        if (location.lat !== null && location.lng !== null) {
+          const distanceToBorderKm = pointToLineDistance(point([location.lng, location.lat]), chhattisgarhBorderLine as never, { units: "kilometers" })
+          if (distanceToBorderKm > filters.maxDistance) return false
+        }
+      }
 
       // Search query (name, district, crop, officer, brand, legal form)
       if (searchQuery.trim()) {
@@ -330,79 +359,125 @@ export default function App() {
 
       return true
     })
-  }, [borderMode, searchQuery, filters, activeMarkers])
+  }, [borderMode, searchQuery, filters, activeMarkers, chhattisgarhBorderLine])
 
-  // Keep an explicitly selected entity on the map even if another filter changes
-  // while its detail panel is open.
+  // Filters control map pins. A commodity selected from a profile is a visual
+  // highlight, so also include matching organizations without hiding other pins.
   const mapMarkers = useMemo(() => {
     const markers = new Map(visibleMarkers.map((marker) => [marker.id, marker]))
+    if (highlightedCommodity) {
+      const normalizedCommodity = highlightedCommodity.trim().toLocaleLowerCase()
+      for (const marker of activeMarkers) {
+        const commodityValues = [
+          ...(marker.crops || []),
+          ...(marker.commodities || []),
+          marker.cropName || "",
+          ...(marker.cropDetails || []).map((row) => row.crop || ""),
+        ]
+        const matchesCommodity = commodityValues.some((value) =>
+          value.split(/[;,/|]/).some((item) => item.trim().toLocaleLowerCase() === normalizedCommodity),
+        )
+        if (matchesCommodity) markers.set(marker.id, marker)
+      }
+    }
     for (const id of [selectedId, partnerId]) {
       if (id === null || markers.has(id)) continue
-      const marker = activeMarkers.find((item) => item.id === id)
-      if (marker) markers.set(id, marker)
+      const selectedMarker = activeMarkers.find((marker) => marker.id === id)
+      if (selectedMarker) markers.set(id, selectedMarker)
     }
-    return [...markers.values()]
-  }, [visibleMarkers, selectedId, partnerId, activeMarkers])
+    return Array.from(markers.values())
+  }, [visibleMarkers, activeMarkers, selectedId, partnerId, highlightedCommodity, geocodedLocationRevision])
 
   const selected = useMemo(() => activeMarkers.find((m) => m.id === selectedId) || null, [selectedId, activeMarkers])
   const partner = useMemo<MarkerItem | null>(() => activeMarkers.find((m) => m.id === partnerId) || null, [partnerId, activeMarkers])
   const [roadRoute, setRoadRoute] = useState<(RoadRoute & { key: string }) | null>(null)
   const [routeLoading, setRouteLoading] = useState(false)
-  const [routeFailed, setRouteFailed] = useState(false)
+  const [routeSearchLoading, setRouteSearchLoading] = useState(false)
+  const [routeSearchMessage, setRouteSearchMessage] = useState("")
+  const [roadDestinationOptions, setRoadDestinationOptions] = useState<Array<{ marker: MarkerItem; distanceKm: number; durationHours: number }>>([])
   const routeKey = selected && partner ? `${selected.id}:${partner.id}` : ""
 
   useEffect(() => {
     if (!selected || !partner || !routeKey) {
       setRoadRoute(null)
       setRouteLoading(false)
-      setRouteFailed(false)
       return
     }
 
     const controller = new AbortController()
-    const origin = resolveMarkerCoordinates(selected)
-    const destination = resolveMarkerCoordinates(partner)
-    setRoadRoute(null)
-    setRouteLoading(true)
-    setRouteFailed(false)
-
-    fetchRoadRoute(origin, destination, controller.signal)
-      .then((route) => setRoadRoute({ ...route, key: routeKey }))
-      .catch((error: unknown) => {
+    const calculateRoute = async () => {
+      try {
+        const [origin, destination] = await Promise.all([
+          resolveRoutableCoordinates(selected, { signal: controller.signal }),
+          resolveRoutableCoordinates(partner, { signal: controller.signal }),
+        ])
+        if (controller.signal.aborted) return
+        setGeocodedLocationRevision((revision) => revision + 1)
+        if (!origin.routeable || origin.lat === null || origin.lng === null || !destination.routeable || destination.lat === null || destination.lng === null) {
+          setRouteSearchMessage("Location Could Not Be Resolved - add a village, PIN code, block, tehsil, or district that can be matched to a map location.")
+          return
+        }
+        const route = await fetchRoadRoute(
+          { lat: origin.lat, lng: origin.lng },
+          { lat: destination.lat, lng: destination.lng },
+          controller.signal,
+        )
+        if (controller.signal.aborted) return
+        setRoadRoute({
+          ...route,
+          key: routeKey,
+          estimated: !origin.verified || !destination.verified,
+          locationAccuracy: origin.label + " / " + destination.label,
+        })
+      } catch (error) {
         if (!controller.signal.aborted) {
           console.warn("Unable to calculate road route:", error)
-          setRouteFailed(true)
+          const detail = error instanceof Error ? error.message : "The routing service returned no drivable route."
+          setRouteSearchMessage(error instanceof Error && error.name === "AbortError"
+            ? "Location Could Not Be Resolved"
+            : "No Road Route Available - " + detail)
         }
-      })
-      .finally(() => {
+      } finally {
         if (!controller.signal.aborted) setRouteLoading(false)
-      })
-
+      }
+    }
+    void calculateRoute()
     return () => controller.abort()
+
   }, [selected, partner, routeKey])
 
   // Route calculation between selected and partner
   const routeStats = useMemo(() => {
     if (!selected || !partner) return null
-    const directDist = haversineKm(selected.y, selected.x, partner.y, partner.x)
     const road = roadRoute?.key === routeKey ? roadRoute : null
     const common = sharedCrops(selected, partner)
-    const hours = road ? road.durationHours.toFixed(1) : (directDist / 42).toFixed(1)
-    return { dist: road?.distanceKm ?? directDist, common, hours, isRoadRoute: Boolean(road) }
+    return { dist: road?.distanceKm ?? null, common, hours: road ? road.durationHours.toFixed(1) : null, isRoadRoute: Boolean(road), estimated: road?.estimated ?? false, locationAccuracy: road?.locationAccuracy || "", alternatives: road?.alternatives || [] }
   }, [selected, partner, roadRoute, routeKey])
+
+  const fpoQuantityKg = (fpo: MarkerItem) => {
+    const detailValues = (fpo.cropDetails || []).map((row) => confirmedDetailKg(row, "available")).filter((value): value is number => value !== null)
+    if (detailValues.length) return detailValues.reduce((sum, value) => sum + value, 0)
+    return weightKg(fpo.availableQuantityForSale) ?? weightKg(fpo.produceQuantity)
+  }
+  const routeSupplyKg = selected?.type === "fpo"
+    ? fpoQuantityKg(selected)
+    : partner?.type === "fpo" ? fpoQuantityKg(partner) : null
+  const routeDemandKg = selected?.type === "apu"
+    ? weightKg(selected.rawMaterialRequirements) ?? weightKg(selected.procurementQuantity) ?? weightKg(selected.processingCapacity)
+    : partner?.type === "apu" ? weightKg(partner.rawMaterialRequirements) ?? weightKg(partner.procurementQuantity) ?? weightKg(partner.processingCapacity) : null
 
   // ── OpenStreetMap India Dynamic Camera Target ─────────────────────
   const mapUrl = useMemo(() => {
     if (selected) {
-      return `https://www.openstreetmap.in/?geolocate=false#11/${selected.y}/${selected.x}`
+      const location = resolveMarkerCoordinates(selected)
+      if (location.lat !== null && location.lng !== null) return `https://www.openstreetmap.in/?geolocate=false#11/${location.lat}/${location.lng}`
     }
     if (filters.district !== "all") {
-      const distMarkers = activeMarkers.filter(
-        (m) => matchDistrictName(filters.district, m.district)
-      )
+      const distMarkers = activeMarkers.filter((m) => matchDistrictName(filters.district, m.district) && typeof m.y === "number" && typeof m.x === "number" && Number.isFinite(m.y) && Number.isFinite(m.x))
       if (distMarkers.length > 0) {
-        const avgY = (distMarkers.reduce((sum, m) => sum + m.y, 0) / distMarkers.length).toFixed(4)
-        const avgX = (distMarkers.reduce((sum, m) => sum + m.x, 0) / distMarkers.length).toFixed(4)
+        const located = distMarkers.flatMap((marker) => typeof marker.y === "number" && typeof marker.x === "number" ? [{ y: marker.y, x: marker.x }] : [])
+        const avgY = (located.reduce((sum, marker) => sum + marker.y, 0) / located.length).toFixed(4)
+        const avgX = (located.reduce((sum, marker) => sum + marker.x, 0) / located.length).toFixed(4)
         return `https://www.openstreetmap.in/?geolocate=false#10/${avgY}/${avgX}`
       }
     }
@@ -414,9 +489,97 @@ export default function App() {
 
   // ── Connect partner from matching modal or profile ────────────────
   const handleConnect = (source: MarkerItem, target: MarkerItem) => {
+    if (source.type === target.type) return
     setSelectedId(target.id)
     setPartnerId(source.id)
+    setRoadDestinationOptions([])
+    setRouteSearchMessage("")
     setShowRoute(true)
+  }
+
+  const handleFindNearestRoadPartner = async () => {
+    if (!selected) return
+    setRouteSearchLoading(true)
+    setRouteSearchMessage("")
+    setRoadDestinationOptions([])
+    setPartnerId(null)
+    setShowRoute(false)
+    const controller = new AbortController()
+    const origin = await resolveRoutableCoordinates(selected, { signal: controller.signal })
+    setGeocodedLocationRevision((revision) => revision + 1)
+    if (!origin.routeable || origin.lat === null || origin.lng === null) {
+      setRouteSearchLoading(false)
+      setRouteSearchMessage("Location Could Not Be Resolved - this organization has no matchable address or coordinates.")
+      return
+    }
+    const routeOrigin = { lat: origin.lat, lng: origin.lng }
+
+    const possible = activeMarkers
+      .filter((candidate) => candidate.type !== selected.type && candidate.id !== selected.id)
+      .map((marker) => ({ marker, location: resolveMarkerCoordinates(marker), crops: sharedCrops(selected, marker) }))
+      .filter((candidate) => candidate.location.source !== "state" && candidate.location.source !== "unavailable" && candidate.location.lat !== null && candidate.location.lng !== null)
+      .map((candidate) => ({ ...candidate, location: { lat: candidate.location.lat as number, lng: candidate.location.lng as number } }))
+    const cropCompatible = possible.filter((candidate) => candidate.crops.length > 0)
+    const hasRelevantQuantity = (candidate: typeof possible[number]) => {
+      const fpo = selected.type === "fpo" ? selected : candidate.marker
+      const apu = selected.type === "apu" ? selected : candidate.marker
+      const confirmedSupply = (fpo.cropDetails || []).map((row) => confirmedDetailKg(row, "available")).filter((value): value is number => value !== null)
+      const supply = confirmedSupply.length ? confirmedSupply.reduce((sum, value) => sum + value, 0) : weightKg(fpo.availableQuantityForSale) ?? weightKg(fpo.produceQuantity) ?? 0
+      const demand = weightKg(apu.rawMaterialRequirements) ?? weightKg(apu.procurementQuantity) ?? weightKg(apu.processingCapacity) ?? 0
+      return supply > 0 && demand > 0
+    }
+    const cropAndQuantity = cropCompatible.filter(hasRelevantQuantity)
+    const groups = [
+      cropAndQuantity,
+      cropCompatible.filter((candidate) => !hasRelevantQuantity(candidate)),
+      possible.filter((candidate) => candidate.crops.length === 0),
+    ].filter((group) => group.length > 0)
+    try {
+      let reachable: Array<{ marker: MarkerItem; distanceKm: number; durationHours: number }> = []
+      for (const group of groups) {
+        for (let offset = 0; offset < group.length; offset += 50) {
+          const batch = group.slice(offset, offset + 50)
+          const results = await fetchRoadDistanceTable(routeOrigin, batch.map((candidate) => candidate.location), controller.signal)
+          reachable.push(...batch.flatMap((candidate, index) => {
+            const result = results[index]
+            return result ? [{ marker: candidate.marker, ...result }] : []
+          }))
+        }
+        if (reachable.length) break
+      }
+      reachable.sort((first, second) => first.distanceKm - second.distanceKm)
+      const shortlist = reachable.slice(0, 8)
+      let unresolvedCandidateLocations = 0
+      const roadRanked = (await Promise.all(shortlist.map(async (candidate) => {
+        try {
+          const destination = await resolveRoutableCoordinates(candidate.marker, { signal: controller.signal })
+          if (!destination.routeable || destination.lat === null || destination.lng === null) {
+            unresolvedCandidateLocations += 1
+            return null
+          }
+          const route = await fetchRoadRoute(routeOrigin, { lat: destination.lat, lng: destination.lng }, controller.signal)
+          return { marker: candidate.marker, distanceKm: route.distanceKm, durationHours: route.durationHours }
+        } catch {
+          return null
+        }
+      }))).filter((candidate): candidate is { marker: MarkerItem; distanceKm: number; durationHours: number } => candidate !== null)
+      setGeocodedLocationRevision((revision) => revision + 1)
+      roadRanked.sort((first, second) => first.distanceKm - second.distanceKm)
+      setRoadDestinationOptions(roadRanked)
+      if (!roadRanked.length) {
+        setRouteSearchMessage(unresolvedCandidateLocations > 0 && unresolvedCandidateLocations === shortlist.length
+          ? "Location Could Not Be Resolved - partner locations could not be matched to map points."
+          : "No Road Route Available - no reachable FPO/APU destination was found.")
+      } else {
+        setPartnerId(roadRanked[0].marker.id)
+        setShowRoute(true)
+      }
+    } catch (error) {
+      console.warn("Unable to search road-reachable partners:", error)
+      setRouteSearchMessage("No Road Route Available — the road routing service could not find a reachable destination.")
+    } finally {
+      setRouteSearchLoading(false)
+    }
   }
 
   // ── Swap route directions ─────────────────────────────────────────
@@ -425,27 +588,9 @@ export default function App() {
       const prevSource = selectedId
       setSelectedId(partnerId)
       setPartnerId(prevSource)
+      setRoadDestinationOptions([])
+      setRouteSearchMessage("")
     }
-  }
-
-  const routeMarkerLabel = (marker: MarkerItem) => `${marker.type.toUpperCase()} · ${marker.name} — ${marker.district}`
-  const handleRouteEndpointSearch = (value: string, endpoint: "origin" | "destination") => {
-    if (endpoint === "origin") setRouteOriginSearch(value)
-    else setRouteDestinationSearch(value)
-
-    const match = activeMarkers.find((marker) => routeMarkerLabel(marker) === value)
-    if (!match) return
-
-    if (endpoint === "origin") {
-      if (match.id === partnerId && selectedId !== null) setPartnerId(selectedId)
-      setSelectedId(match.id)
-      setRouteOriginSearch("")
-    } else {
-      if (match.id === selectedId && partnerId !== null) setSelectedId(partnerId)
-      setPartnerId(match.id)
-      setRouteDestinationSearch("")
-    }
-    setShowRoute(true)
   }
 
   // Keyboard shortcut (⌘K or Ctrl+K)
@@ -727,6 +872,8 @@ export default function App() {
           setFilters={setFilters}
           searchQuery={searchQuery}
           setSearchQuery={setSearchQuery}
+          highlightedCommodity={highlightedCommodity}
+          onHighlightCommodity={setHighlightedCommodity}
           onReset={handleResetFilters}
           onOpenMatchmaker={() => setMatchmakerOpen(true)}
           visibleMarkers={visibleMarkers}
@@ -768,11 +915,23 @@ export default function App() {
             roadRoute={roadRoute?.key === routeKey ? roadRoute : null}
             highlightDistrict={activeDistrict || (filters.district !== "all" ? filters.district : "")}
             highlightState={filters.state}
+            highlightCommodity={highlightedCommodity}
             osmScope={osmScope}
             layers={layers}
             onSelect={(id) => {
+              const clicked = activeMarkers.find((marker) => marker.id === id)
+              if (!clicked) return
+              if (selectedId === id) return
+              const origin = activeMarkers.find((marker) => marker.id === selectedId)
+              if (origin && origin.id !== id && origin.type !== clicked.type) {
+                setPartnerId(id)
+                setRouteSearchMessage("")
+                setShowRoute(true)
+                return
+              }
               setSelectedId(id)
               setPartnerId(null)
+              setShowRoute(false)
             }}
             onSelectDistrict={(featureName) => {
               if (featureName === "all") {
@@ -915,16 +1074,23 @@ export default function App() {
           <ProfileDrawer
             marker={selected}
             allMarkers={activeMarkers}
+            onFindNearestRoadPartner={() => void handleFindNearestRoadPartner()}
+            routeSearchLoading={routeSearchLoading}
+            routeSearchMessage={routeSearchMessage}
             onClose={() => {
               setSelectedId(null)
               setPartnerId(null)
             }}
             onSelectPartner={(target) => {
+              if (target.type === selected.type) return
               setPartnerId(target.id)
+              setRouteSearchMessage("")
               setShowRoute(true)
             }}
             currentPartnerId={partnerId}
             activeDistrict={activeDistrict}
+            highlightedCommodity={highlightedCommodity}
+            onHighlightCommodity={(commodity) => setHighlightedCommodity((current) => current?.toLocaleLowerCase() === commodity.toLocaleLowerCase() ? null : commodity)}
             onBackToDistrict={() => setSelectedId(null)}
             routeSummary={selected && partner && routeStats ? (
               <section className="route-corridor-panel" aria-live="polite">
@@ -940,60 +1106,37 @@ export default function App() {
                     <Icon name="x" size={13} />
                   </button>
                 </div>
-                <div className="route-corridor-panel__searches">
-                  <label>
-                    <span>Change start</span>
-                    <input
-                      type="search"
-                      list="route-origin-options"
-                      value={routeOriginSearch}
-                      onChange={(event) => handleRouteEndpointSearch(event.target.value, "origin")}
-                      placeholder="Search FPO or APU…"
-                      aria-label="Search for a route starting FPO or APU"
-                    />
-                    <datalist id="route-origin-options">
-                      {activeMarkers.filter((marker) => marker.id !== partnerId).map((marker) => (
-                        <option key={marker.id} value={routeMarkerLabel(marker)} />
-                      ))}
-                    </datalist>
-                  </label>
-                  <label>
-                    <span>Change destination</span>
-                    <input
-                      type="search"
-                      list="route-destination-options"
-                      value={routeDestinationSearch}
-                      onChange={(event) => handleRouteEndpointSearch(event.target.value, "destination")}
-                      placeholder="Search FPO or APU…"
-                      aria-label="Search for a route destination FPO or APU"
-                    />
-                    <datalist id="route-destination-options">
-                      {activeMarkers.filter((marker) => marker.id !== selectedId).map((marker) => (
-                        <option key={marker.id} value={routeMarkerLabel(marker)} />
-                      ))}
-                    </datalist>
-                  </label>
-                </div>
                 <div className="route-corridor-panel__nodes">
                   <div className={`node-badge node-badge--${selected.type}`}>
                     <span>{selected.type.toUpperCase()}</span><strong>{selected.name}</strong><small>📍 {selected.district}</small>
                   </div>
                   <div className="route-corridor-panel__connector">
-                    <span className="corridor-dist"><Icon name="ruler" size={12} /> {formatKm(routeStats.dist)} <small>{routeStats.isRoadRoute ? "road" : "direct"}</small></span>
-                    <span className="corridor-time">
+                    <span className="corridor-dist"><Icon name="ruler" size={12} /> {routeLoading ? "Resolving locations and calculating…" : routeStats.isRoadRoute ? `${routeStats.estimated ? "Estimated Route · " : "Verified Route · "}${formatKm(routeStats.dist!)} road` : routeSearchMessage || "No Road Route Available"}</span>
+                  <span className="corridor-time">
                       {routeLoading
-                        ? "Calculating road route..."
+                        ? "Resolving locations and calculating road route..."
                         : routeStats.isRoadRoute
-                          ? `~${routeStats.hours} hrs by road | ${routeStats.common.join(", ") || "General Freight"}`
-                          : routeFailed
-                            ? `~${routeStats.hours} hrs direct estimate | road route unavailable`
-                            : `~${routeStats.hours} hrs direct estimate | ${routeStats.common.join(", ") || "General Freight"}`}
+                          ? `~${routeStats.hours} hrs by road`
+                          : routeSearchMessage || "Location Could Not Be Resolved"}
                     </span>
+                    {routeStats.isRoadRoute && routeStats.locationAccuracy && <small className="route-location-accuracy">{routeStats.locationAccuracy}</small>}
                   </div>
                   <div className={`node-badge node-badge--${partner.type}`}>
                     <span>{partner.type.toUpperCase()}</span><strong>{partner.name}</strong><small>📍 {partner.district}</small>
                   </div>
                 </div>
+                <div className="route-corridor-panel__nodes">
+                  <div className="capacity-summary-row"><span>Matched crops</span><strong>{routeStats.common.join(", ") || "No shared crop recorded"}</strong></div>
+                  <div className="capacity-summary-row"><span>Available FPO supply</span><strong>{routeSupplyKg === null ? "N/A" : `${routeSupplyKg.toLocaleString("en-IN")} KG`}</strong></div>
+                  <div className="capacity-summary-row"><span>APU raw-material demand</span><strong>{routeDemandKg === null ? "N/A" : `${routeDemandKg.toLocaleString("en-IN")} KG`}</strong></div>
+                  {routeStats.alternatives.length > 0 && <div className="capacity-summary-row"><span>Other road alternatives</span><strong>{routeStats.alternatives.map((alternative) => `${formatKm(alternative.distanceKm)} · ${alternative.durationHours.toFixed(1)} hrs`).join("; ")}</strong></div>}
+                </div>
+                {roadDestinationOptions.length > 1 && <div className="road-destination-alternatives" aria-label="Reachable destination alternatives">
+                  <strong>Reachable {selected.type === "fpo" ? "APUs" : "FPOs"} by road</strong>
+                  {roadDestinationOptions.map((option, index) => <button type="button" key={option.marker.id} className={option.marker.id === partner.id ? "is-active" : ""} onClick={() => { setPartnerId(option.marker.id); setShowRoute(true) }}>
+                    <span>{index + 1}. {option.marker.name}</span><small>{formatKm(option.distanceKm)} · {option.durationHours.toFixed(1)} hrs</small>
+                  </button>)}
+                </div>}
                 <div className="route-corridor-panel__actions">
                   <button type="button" className="corridor-btn" onClick={handleSwapRoute} title="Reverse direction"><Icon name="compare" size={13} /> Swap</button>
                   <button type="button" className={`corridor-btn ${showRoute ? "corridor-btn--active" : ""}`} onClick={() => setShowRoute((v) => !v)} title="Toggle road route on map"><Icon name="route" size={13} /> {showRoute ? "Hide Line" : "Show Line"}</button>

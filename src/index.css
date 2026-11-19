@@ -2648,6 +2648,14 @@ svg {
   background: #eff6ff;
   font-size: 11px;
   font-weight: 800;
+  white-space: normal;
+  line-height: 1.25;
+}
+.route-corridor-panel .route-location-accuracy {
+  color: #64748b;
+  font-size: 8px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .route-corridor-panel__actions {
@@ -2687,7 +2695,7 @@ svg {
 
 .road-distance-label {
   display: flex;
-  width: 100px;
+  width: 148px;
   height: 34px;
   align-items: center;
   justify-content: center;
@@ -2697,7 +2705,7 @@ svg {
   box-shadow: 0 3px 12px rgba(15, 23, 42, 0.26);
   color: #1d4ed8;
   font-family: Inter, sans-serif;
-  font-size: 14px;
+  font-size: 11px;
   font-weight: 850;
   line-height: 1;
   white-space: nowrap;
@@ -3043,6 +3051,13 @@ svg {
   border-color: #86efac;
   color: #15803d;
   box-shadow: 0 1px 2px rgba(22, 163, 74, 0.12);
+}
+
+.crop-chip--highlighted {
+  background: #eff6ff;
+  border-color: #60a5fa;
+  color: #1d4ed8;
+  box-shadow: 0 0 0 2px rgb(59 130 246 / 14%);
 }
 
 .interactive-slider {
@@ -4972,6 +4987,51 @@ path.leaflet-interactive {
 .cg-marker-pin--apu {
   background: #ea580c;
   border-radius: 50%;
+}
+
+.cg-marker-dot {
+  display: grid;
+  place-items: center;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid #ffffff;
+  border-radius: 50%;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.24);
+  transition: width 0.16s ease, height 0.16s ease, box-shadow 0.16s ease;
+}
+
+.cg-marker-dot--fpo { --marker-ring-color: #16a34a; }
+.cg-marker-dot--apu { --marker-ring-color: #ea580c; }
+
+.cg-marker-target {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  cursor: pointer;
+}
+
+.cg-marker-dot--highlighted {
+  width: 22px;
+  height: 22px;
+  border-width: 1.5px;
+  box-shadow: 0 0 0 3px #ffffff, 0 0 0 5px var(--marker-ring-color), 0 3px 9px rgba(15, 23, 42, 0.32);
+  color: #ffffff;
+}
+
+.cg-marker-dot--highlighted svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cg-marker-dot--crop-highlighted svg {
+  width: 15px;
+  height: 15px;
 }
 
 .cg-marker-pin--selected {

@@ -21,6 +21,7 @@ import {
   exportErrorReport,
 } from "../csvParser"
 import type { BulkUploadRow, ColumnMapping, ExtractionAudit } from "../adminTypes"
+import { resolveMarkerCoordinates } from "../../utils/geolocation"
 
 type UploadStep = "upload" | "mapping" | "preview" | "confirm" | "done" | "workbook"
 
@@ -71,18 +72,44 @@ const FPO_FIELDS = [
 const APU_FIELDS = [
   { key: "", label: "— Skip Column —" },
   { key: "apuName", label: "APU Name *" },
-  { key: "state", label: "State *" },
+  { key: "state", label: "State" },
   { key: "district", label: "District *" },
+  { key: "legalForm", label: "Ownership / Legal Form" },
+  { key: "registrationNumber", label: "Registration / CIN Number" },
   { key: "address", label: "Address" },
+  { key: "pincode", label: "PIN Code" },
   { key: "contactDetails", label: "Contact Details" },
+  { key: "ceoName", label: "Contact Person" },
+  { key: "officer", label: "Position / Officer" },
+  { key: "contactNumber", label: "Contact Number" },
+  { key: "emailAddress", label: "Email Address" },
+  { key: "members", label: "Members / Employees" },
+  { key: "womenMembers", label: "Women Members" },
   { key: "industryType", label: "Industry Type" },
   { key: "majorCrops", label: "Major Crops" },
+  { key: "commodities", label: "Products / Commodities" },
+  { key: "activityOrProductFocus", label: "APU Category / Activity" },
   { key: "rawMaterialRequirements", label: "Raw Material Requirements" },
+  { key: "rawMaterialRequirementsUnit", label: "Raw Material Unit" },
+  { key: "produceQuantity", label: "Annual Production Quantity" },
+  { key: "produceQuantityUnit", label: "Production Quantity Unit" },
   { key: "processingCapacity", label: "Processing Capacity" },
   { key: "processingCapacityUnit", label: "Processing Capacity Unit" },
   { key: "procurementQuantity", label: "Procurement Quantity" },
   { key: "procurementQuantityUnit", label: "Procurement Quantity Unit" },
-  { key: "rawMaterialRequirementsUnit", label: "Raw Material Requirements Unit" },
+  { key: "cgProcurementQuantity", label: "Source quantity: procured in Chhattisgarh" },
+  { key: "outsideProcurementQuantity", label: "Source quantity: procured outside Chhattisgarh" },
+  { key: "otherBusinessActivities", label: "Other Business Activities / Source State" },
+  { key: "supportingAgencies", label: "Supporting Agencies" },
+  { key: "totalLandCoverage", label: "Total Land Coverage" },
+  { key: "turnover", label: "Turnover" },
+  { key: "lastYearTurnoverLakhs", label: "Last Year Turnover (Lakhs)" },
+  { key: "authorizedCapital", label: "Authorized Capital" },
+  { key: "paidUpCapital", label: "Paid-up Capital" },
+  { key: "cin", label: "CIN" },
+  { key: "companyStatus", label: "Company Status" },
+  { key: "roc", label: "Registrar of Companies" },
+  { key: "remarks", label: "Remarks / Unmapped Source Details" },
   { key: "lifecycle", label: "Status (Active / Inactive)" },
   { key: "latitude", label: "Latitude" },
   { key: "longitude", label: "Longitude" },
@@ -168,10 +195,12 @@ export default function BulkUpload() {
       if (!h.length || !rows.length) {
         throw new Error("No records were found. Include a header row and at least one data row.")
       }
+      const detectedType = h.some((header) => /agro\s*processing\s*unit\s*name|^apu\s*name$/i.test(header.trim())) ? "apu" : uploadType
+      if (detectedType !== uploadType) setUploadType(detectedType)
       const headerKeys = h.map(header => header.toLowerCase().replace(/[\W_]+/g, ""))
       const hasDetailIds = (headerKeys.includes("fpoid") || headerKeys.includes("externalfpoid")) && headerKeys.includes("detailrowid")
       const hasRelatedSheets = sheetNames?.includes("FPO Master") && sheetNames.includes("Crop Product Details")
-      if (uploadType === "fpo" && /\.xlsx$/i.test(file.name) && (hasDetailIds || hasRelatedSheets)) {
+      if (detectedType === "fpo" && /\.xlsx$/i.test(file.name) && (hasDetailIds || hasRelatedSheets)) {
         setCropWorkbook(file)
         setStep("workbook")
         return
@@ -179,7 +208,7 @@ export default function BulkUpload() {
       setCropWorkbook(null)
       setHeaders(h)
       setRawRows(rows)
-      const mappings = autoMapColumns(h, uploadType)
+      const mappings = autoMapColumns(h, detectedType)
       setColumnMappings(mappings)
       setStep("mapping")
     } catch (err) {
@@ -287,7 +316,11 @@ export default function BulkUpload() {
 
   // ── Step 4: Execute Confirmed Import ──────────────────────────────
   const buildImportFile = () => {
-    const records = uploadType === "fpo" ? rowsToFPORecords(previewRows) : previewRows.filter(row => row.selected && !row.errors.some(error => error.severity === "error")).map(row => row.data)
+    const records = (uploadType === "fpo" ? rowsToFPORecords(previewRows) : previewRows.filter(row => row.selected && !row.errors.some(error => error.severity === "error")).map(row => {
+      const data = row.data
+      const resolved = resolveMarkerCoordinates({ x: Number(data.longitude) || null, y: Number(data.latitude) || null, pincode: data.pincode, address: data.address, village: data.village, block: data.block, district: data.district, state: data.state })
+      return { ...data, latitude: resolved.lat, longitude: resolved.lng, locationSource: resolved.source, locationVerified: resolved.verified }
+    }))
     if (records.length === 0) throw new Error("Select at least one valid record before importing.")
     const apiRecords = records.map(record => toApi(record as unknown as Record<string, unknown>))
     const headers = Array.from(new Set(apiRecords.flatMap(record => Object.keys(record))))
@@ -514,7 +547,7 @@ export default function BulkUpload() {
           <div className="mapping-header">
             <h3>📋 Map Columns — {fileName}</h3>
             <p>
-              {rawRows.length} data rows detected · {mappedCount} of {headers.length} columns auto-mapped to 38-field schema
+              {rawRows.length} data rows detected · {mappedCount} of {headers.length} columns auto-mapped to the {uploadType === "fpo" ? "FPO" : "APU"} import schema
             </p>
           </div>
 

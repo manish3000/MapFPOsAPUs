@@ -55,9 +55,11 @@ export interface MarkerItem {
   name: string
   type: "fpo" | "apu"
   /** longitude */
-  x: number
+  x: number | null
   /** latitude */
-  y: number
+  y: number | null
+  locationVerified?: boolean
+  locationSource?: string
   crops: string[]
   score?: number
   division?: CgDivision | string

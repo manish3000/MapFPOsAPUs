@@ -55,8 +55,10 @@ export interface FPORecord {
   brandName?: string
   workingProductName?: string
   produceQuantity?: string
-  latitude: number
-  longitude: number
+  latitude?: number | null
+  longitude?: number | null
+  locationVerified?: boolean
+  locationSource?: string
   hasProcessingFacility?: string | boolean
   willingForContractFarming?: string | boolean
   mainMarkets?: string
@@ -118,18 +120,28 @@ export interface APURecord {
   apuName: string
   state: string
   district: string
+  legalForm?: string
+  registrationNumber?: string
   address: string
   pincode?: string
   contactDetails: string
   industryType: string
   majorCrops: string[]
   rawMaterialRequirements: string
+  rawMaterialRequirementsUnit?: string
+  produceQuantity?: string
+  produceQuantityUnit?: string
   processingCapacity: string
+  processingCapacityUnit?: string
   procurementQuantity: string
-  latitude: number
-  longitude: number
+  procurementQuantityUnit?: string
+  latitude?: number | null
+  longitude?: number | null
+  locationVerified?: boolean
+  locationSource?: string
   verified: boolean
   turnover?: string
+  remarks?: string
   healthScore?: number
   lifecycle?: string
   availability?: string

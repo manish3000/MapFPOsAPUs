@@ -39,7 +39,7 @@ function RecordDetailsContent({ record, type, onClose, onEdit }: Omit<Props, "re
   const phones = contactPhones(record.contactNumber, fpo?.ceoContact, record.ceoPhone, record.phone, record.contactDetails)
   const email = detailText(fpo?.emailId || record.emailAddress, "")
   const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-  const validCoordinates = Number.isFinite(record.latitude) && Number.isFinite(record.longitude) && Math.abs(record.latitude) <= 90 && Math.abs(record.longitude) <= 180
+  const validCoordinates = typeof record.latitude === "number" && Number.isFinite(record.latitude) && typeof record.longitude === "number" && Number.isFinite(record.longitude) && Math.abs(record.latitude) <= 90 && Math.abs(record.longitude) <= 180
   const updated = new Date(record.updatedAt)
   const quantity = (kind: "available" | "produce") => {
     if (!fpo) return "Not provided"
@@ -100,7 +100,9 @@ function RecordDetailsContent({ record, type, onClose, onEdit }: Omit<Props, "re
             <Field label="Office address" value={record.officeAddress || fpo?.fpoOfficeAddress} />
             <Field label="Block / village" value={[fpo?.block, fpo?.village].filter(Boolean).join(", ")} />
             <Field label="PIN code" value={record.pincode} />
-            <Field label="Coordinates" value={validCoordinates ? `${record.latitude.toFixed(5)}, ${record.longitude.toFixed(5)}` : undefined} />
+            <Field label="Coordinates" value={validCoordinates ? `${(record.latitude as number).toFixed(5)}, ${(record.longitude as number).toFixed(5)}` : undefined} />
+            <Field label="Location accuracy" value={record.locationSource || "unavailable"} />
+            <Field label="GPS verification" value={record.locationVerified ? "Verified" : "Unverified / approximate"} />
           </DetailCard>
           {fpo && <DetailCard title="Agencies & support"><Field label="Promoting agency" value={fpo.promotingAgency} /><Field label="Other agency" value={fpo.otherPromotingAgency} /><Field label="Fund / programme" value={fpo.fundName || fpo.programmeName} /><Field label="Resource institution" value={fpo.resourceInstitution} /><Field label="CBBO / POPI" value={fpo.cbboName} /><Field label="CBBO contact" value={fpo.cbboContact} /></DetailCard>}
           <DetailCard title="Operations & facilities">

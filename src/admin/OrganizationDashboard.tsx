@@ -5,14 +5,8 @@ import { NavLink, useLocation } from "react-router-dom"
 import { useAuthStore, logout } from "./authStore"
 import { rbacApi } from "../lib/apiClient"
 import SearchableSelect from "./components/SearchableSelect"
-import { BLOCK_COORDINATES, DISTRICT_COORDINATES, getBlocksForDistrict, getDistrictsForState, lookupPincodeAsync } from "./components/geoData"
+import { getBlocksForDistrict, getDistrictsForState, lookupPincodeAsync } from "./components/geoData"
 import { refreshOrganizationRecord } from "./adminStore"
-
-function coordinatesForLocation(options: Record<string, { lat: number; lng: number }>, value: string) {
-  const normalize = (text: string) => text.trim().toLowerCase().replace(/[^a-z0-9]/g, "")
-  const target = normalize(value)
-  return Object.entries(options).find(([name]) => normalize(name) === target)?.[1]
-}
 
 export default function OrganizationDashboard({ onLogout }: { onLogout: () => void }) {
   const user = useAuthStore().currentUser
@@ -48,7 +42,7 @@ export default function OrganizationDashboard({ onLogout }: { onLogout: () => vo
     try {
       const result = await lookupPincodeAsync(pincode)
       if (!result) { setPinLookupMessage("Location not found. You can enter the district and map coordinates manually."); return }
-      setProfile((old) => ({ ...old, pincode, [stateKey]: result.state, district: result.district, block: "", latitude: String(result.lat), longitude: String(result.lng) }))
+      setProfile((old) => ({ ...old, pincode, [stateKey]: result.state, district: result.district, block: "", latitude: "", longitude: "", location_verified: "false", location_source: "unavailable" }))
       setPinLookupMessage(`Location found: ${result.area}, ${result.district}. Confirm the district and block before saving.`)
     } catch {
       setPinLookupMessage("Location lookup unavailable. Enter the district and map coordinates manually.")
@@ -58,7 +52,7 @@ export default function OrganizationDashboard({ onLogout }: { onLogout: () => vo
     { title: "Organization Details", description: "Registered identity, legal information and operating location.", fields: [
       [nameKey, "Organization name *"], ["legal_form", "Legal form"], ["registration_number", "Registration number / CIN"], ["district", "District *"],
       ...(!isApu ? [["block", "Block *"] as [string, string], ["village", "Village"] as [string, string]] : []),
-      [stateKey, "State"], [isApu ? "address" : "fpo_address", "Office address"], [isApu ? "registered_address" : "fpo_registered_address", "Registered address"], ["pincode", "PIN code"], ["latitude", "Latitude"], ["longitude", "Longitude"],
+      [stateKey, "State"], [isApu ? "address" : "fpo_address", "Office address"], [isApu ? "registered_address" : "fpo_registered_address", "Registered address"], ["pincode", "PIN code"], ["latitude", "Latitude"], ["longitude", "Longitude"], ["location_verified", "GPS coordinates verified"],
       ...(isApu ? [["cin", "CIN"] as [string, string], ["company_status", "Company status"] as [string, string], ["roc", "Registrar of Companies"] as [string, string]] : [["registration_date", "Registration date"] as [string, string], ["date_of_incorporation", "Date of incorporation"] as [string, string], ["cin", "CIN"] as [string, string], ["company_status", "Company status"] as [string, string], ["roc", "Registrar of Companies"] as [string, string], ["fpo_office_address", "Additional office address"] as [string, string], ["programme_name", "Programme / scheme"] as [string, string]]),
     ] },
     { title: "Contact Information", description: "Primary contacts, organization email and leadership details.", fields: [
@@ -143,15 +137,12 @@ export default function OrganizationDashboard({ onLogout }: { onLogout: () => vo
     const longitude = Number(profile.longitude)
     if (profile.latitude && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90)) { setProfileMessage("Latitude must be between -90 and 90."); setProfileBusy(false); return }
     if (profile.longitude && (!Number.isFinite(longitude) || longitude < -180 || longitude > 180)) { setProfileMessage("Longitude must be between -180 and 180."); setProfileBusy(false); return }
+    if (Boolean(profile.latitude) !== Boolean(profile.longitude)) { setProfileMessage("Enter both coordinates, or leave both blank."); setProfileBusy(false); return }
     if (continueToNext && profile.members && profile.women_members && Number(profile.women_members) > Number(profile.members)) { setProfileMessage("Women members cannot exceed the total membership."); setProfileBusy(false); return }
     const invalidEmail = Object.entries(profile).find(([key, value]) => key.includes("email") && value.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()))
     if (invalidEmail) { setProfileMessage(`Enter a valid email address for ${invalidEmail[0].replace(/_/g, " ")}.`); setProfileBusy(false); return }
-    const fallbackCoordinates = coordinatesForLocation(BLOCK_COORDINATES, profile.block) || coordinatesForLocation(DISTRICT_COORDINATES, profile.district)
-    const profileToSave = !profile.latitude.trim() && !profile.longitude.trim() && fallbackCoordinates
-      ? { ...profile, latitude: String(fallbackCoordinates.lat), longitude: String(fallbackCoordinates.lng) }
-      : profile
     const requiredKeys = requiredFields.map(([key]) => key)
-    const values = Object.fromEntries(Object.entries(profileToSave).filter(([key, value]) => value.trim() || (!requiredKeys.includes(key) && !["latitude", "longitude"].includes(key))).map(([key, value]) => [key, numeric.includes(key) && value.trim() ? Number(value) : value.trim() || null]))
+    const values = Object.fromEntries(Object.entries(profile).filter(([key, value]) => key === "location_verified" || value.trim() || (!requiredKeys.includes(key) && !["latitude", "longitude"].includes(key))).map(([key, value]) => [key, key === "location_verified" ? value === "true" : numeric.includes(key) && value.trim() ? Number(value) : value.trim() || null]))
     try {
       const result = await rbacApi.updateMyOrganization(values)
       setOrganization(result)
@@ -234,13 +225,10 @@ export default function OrganizationDashboard({ onLogout }: { onLogout: () => vo
       value={value}
       options={key === "district" ? districtOptions : key === "block" ? blockOptions : []}
       onChange={(next) => setProfile((old) => {
-        const coordinates = key === "district"
-          ? coordinatesForLocation(DISTRICT_COORDINATES, next)
-          : key === "block" ? coordinatesForLocation(BLOCK_COORDINATES, next) || coordinatesForLocation(DISTRICT_COORDINATES, old.district) : undefined
         return {
           ...old,
           [key]: next,
-          ...(coordinates ? { latitude: String(coordinates.lat), longitude: String(coordinates.lng) } : {}),
+          ...(key === "district" || key === "block" || key === "village" ? { location_verified: "false", location_source: "unavailable" } : {}),
           ...(key === "district" ? { block: "", village: "" } : key === "block" ? { village: "" } : {}),
         }
       })}
@@ -253,9 +241,9 @@ export default function OrganizationDashboard({ onLogout }: { onLogout: () => vo
     if (key === "pincode") return <div className="admin-field" key={key}><label className="admin-field__label" htmlFor="org-profile-pincode">PIN code</label><input id="org-profile-pincode" className="admin-input" inputMode="numeric" maxLength={6} value={value} onChange={(event) => void lookupOrganizationPin(event.target.value)} placeholder="Enter 6-digit PIN code" />{pinLookupMessage && <small className="admin-field__hint">{pinLookupMessage}</small>}</div>
     return <div className="admin-field" key={key}>
       <label className="admin-field__label" htmlFor={`org-profile-${key}`}>{inputLabel}{required && <span className="admin-field__required"> *</span>}</label>
-      {key === "legal_form" ? <select id={`org-profile-${key}`} className="admin-input" value={value} onChange={(event) => setProfile((old) => ({ ...old, [key]: event.target.value }))}>
+      {key === "location_verified" ? <label className="admin-field__hint"><input type="checkbox" checked={value === "true"} onChange={(event) => setProfile((old) => ({ ...old, location_verified: String(event.target.checked), location_source: event.target.checked ? "verified_coordinates" : "coordinates" }))} /> I verified these GPS coordinates for the organization</label> : key === "legal_form" ? <select id={`org-profile-${key}`} className="admin-input" value={value} onChange={(event) => setProfile((old) => ({ ...old, [key]: event.target.value }))}>
         <option value="">Select legal form</option>{value && !["Cooperative Society", "Registered Company"].includes(value) && <option value={value}>{value}</option>}<option>Cooperative Society</option><option>Registered Company</option>
-      </select> : ["has_processing_facility", "willing_for_contract_farming", "involved_in_inputs"].includes(key) ? <select id={`org-profile-${key}`} className="admin-input" value={value} onChange={(event) => setProfile((old) => ({ ...old, [key]: event.target.value }))}><option value="">Select an option</option><option>Yes</option><option>No</option></select> : multilineFields.has(key) ? <textarea id={`org-profile-${key}`} className="admin-input admin-textarea" rows={3} value={value} onChange={(event) => setProfile((old) => ({ ...old, [key]: event.target.value }))} placeholder={`For example, ${inputLabel.toLowerCase()}`} /> : <input id={`org-profile-${key}`} className="admin-input" type={numericFields.has(key) ? "number" : key.includes("email") ? "email" : "text"} step={numericFields.has(key) ? "any" : undefined} min={key === "latitude" ? -90 : key === "longitude" ? -180 : numericFields.has(key) ? 0 : undefined} max={key === "latitude" ? 90 : key === "longitude" ? 180 : undefined} required={required} value={value} onChange={(event) => setProfile((old) => ({ ...old, [key]: event.target.value }))} placeholder={key === "latitude" ? "e.g. 21.25" : key === "longitude" ? "e.g. 81.63" : key === "pincode" ? "6-digit PIN code" : `Enter ${inputLabel.toLowerCase()}`} />}
+      </select> : ["has_processing_facility", "willing_for_contract_farming", "involved_in_inputs"].includes(key) ? <select id={`org-profile-${key}`} className="admin-input" value={value} onChange={(event) => setProfile((old) => ({ ...old, [key]: event.target.value }))}><option value="">Select an option</option><option>Yes</option><option>No</option></select> : multilineFields.has(key) ? <textarea id={`org-profile-${key}`} className="admin-input admin-textarea" rows={3} value={value} onChange={(event) => setProfile((old) => ({ ...old, [key]: event.target.value }))} placeholder={`For example, ${inputLabel.toLowerCase()}`} /> : <input id={`org-profile-${key}`} className="admin-input" type={numericFields.has(key) ? "number" : key.includes("email") ? "email" : "text"} step={numericFields.has(key) ? "any" : undefined} min={key === "latitude" ? -90 : key === "longitude" ? -180 : numericFields.has(key) ? 0 : undefined} max={key === "latitude" ? 90 : key === "longitude" ? 180 : undefined} required={required} value={value} onChange={(event) => setProfile((old) => ({ ...old, [key]: event.target.value, ...(key === "latitude" || key === "longitude" ? { location_verified: "false", location_source: "coordinates" } : {}) }))} placeholder={key === "latitude" ? "e.g. 21.25" : key === "longitude" ? "e.g. 81.63" : key === "pincode" ? "6-digit PIN code" : `Enter ${inputLabel.toLowerCase()}`} />}
       {["produce_quantity", "available_quantity_for_sale", "procurement_quantity", "processing_capacity", "raw_material_requirements"].includes(key) && <small className="admin-field__hint">{formatWeight(value)} - Enter a value with a unit, e.g. 500 KG</small>}
       {["produce_quantity", "available_quantity_for_sale", "procurement_quantity", "processing_capacity", "raw_material_requirements"].includes(key) && weightKg(value) !== null && weightKg(organization[key]) !== null && Math.abs(weightKg(value)! - weightKg(organization[key])!) / Math.max(Math.abs(weightKg(organization[key])!), 1) >= .5 && <small className="crop-detail-warning" role="alert">This quantity differs by at least 50% from the previous value and will require admin review.</small>}
       {(key === "latitude" || key === "longitude") && <small className="admin-field__hint">{key === "latitude" ? "Range: -90 to 90" : "Range: -180 to 180"}</small>}

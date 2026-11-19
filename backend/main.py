@@ -28,6 +28,16 @@ async def lifespan(app: FastAPI):
         await conn.run_sync(Base.metadata.create_all)
         if engine.dialect.name == "postgresql":
             await conn.execute(text("ALTER TABLE fpos ADD COLUMN IF NOT EXISTS import_source_data JSON"))
+            for table in ("fpos", "apus"):
+                await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS location_verified BOOLEAN NOT NULL DEFAULT FALSE"))
+                await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS location_source VARCHAR(40)"))
+                await conn.execute(text(f"ALTER TABLE {table} ALTER COLUMN latitude DROP NOT NULL"))
+                await conn.execute(text(f"ALTER TABLE {table} ALTER COLUMN longitude DROP NOT NULL"))
+                await conn.execute(text(f"ALTER TABLE {table} ALTER COLUMN latitude DROP DEFAULT"))
+                await conn.execute(text(f"ALTER TABLE {table} ALTER COLUMN longitude DROP DEFAULT"))
+                # The old app used Raipur as a universal default. It carries no
+                # organization-level location information and must be cleared.
+                await conn.execute(text(f"UPDATE {table} SET latitude=NULL, longitude=NULL, location_source='unavailable' WHERE ABS(latitude - 21.25) < 0.000001 AND ABS(longitude - 81.63) < 0.000001"))
             await conn.execute(text("ALTER TABLE fpos ALTER COLUMN block DROP NOT NULL"))
             # create_all creates missing tables but does not evolve existing
             # tables. Upgrade older installations before ORM-based seeding.
