@@ -77,8 +77,9 @@ async def run():
             assert list((await db.execute(text("SELECT id, organization_id, hashed_password, account_status FROM admin_users ORDER BY id"))).all()) == before_accounts
             checks.append("277 master identities / 642 unique child rows / existing IDs, accounts and APUs preserved")
             repeated = await import_master(db, content, "same-file.xlsx", admin.username)
-            assert repeated["already_imported"] and repeated["details"]["inserted"] == 0
-            checks.append("Repeat import is idempotent")
+            assert not repeated.get("already_imported") and repeated["details"]["inserted"] == 0
+            assert repeated["post_import_verification"]["passed"]
+            checks.append("Repeat import rechecks current records and verifies every crop relationship")
             await db.commit()  # releases only the savepoint, outer transaction remains
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
                 bad_file = await client.post("/api/master/import?dry_run=true", files={"file": ("invalid.xlsx", b"invalid workbook")})
@@ -89,7 +90,8 @@ async def run():
                 evidence = await client.get("/api/master/evidence?sheet=Audit%20Log")
                 assert evidence.status_code == 200 and evidence.json()["items"]
                 applied_again = await client.post("/api/master/import?dry_run=false", files={"file": ("repeat.xlsx", content)})
-                assert applied_again.status_code == 200 and applied_again.json()["already_imported"], applied_again.text[:500]
+                assert applied_again.status_code == 200 and not applied_again.json().get("already_imported"), applied_again.text[:500]
+                assert applied_again.json()["post_import_verification"]["passed"]
                 snapshot = Path(applied_again.json()["backup"])
                 assert snapshot.is_file() and len(json.loads(snapshot.read_text())["tables"]["apus"]) == 113
                 snapshot.unlink()  # Remove only the unique snapshot created by this rollback test.

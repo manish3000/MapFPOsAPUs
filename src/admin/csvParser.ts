@@ -150,7 +150,7 @@ export function parseCSV(text: string): { headers: string[]; rows: string[][] } 
   const firstRowNonEmpties = allRows[0].filter((c) => c.length > 0)
   if (
     allRows.length > 1 &&
-    (firstRowNonEmpties.length <= 2 || allRows[0][0].toLowerCase().startsWith("fpo details - district wise"))
+    (firstRowNonEmpties.length === 1 || allRows[0][0].toLowerCase().startsWith("fpo details - district wise"))
   ) {
     headerIdx = 1
   }
@@ -175,13 +175,15 @@ export function parseCSV(text: string): { headers: string[]; rows: string[][] } 
 }
 
 // ── Parse Excel (.xlsx / .xls) or CSV ──────────────────────────────
-export async function parseFile(file: File): Promise<{ headers: string[]; rows: string[][] }> {
-  const isExcel = file.name.endsWith(".xlsx") || file.name.endsWith(".xls")
+export async function parseFile(file: File): Promise<{ headers: string[]; rows: string[][]; sheetNames?: string[] }> {
+  const isExcel = /\.(xlsx|xls)$/i.test(file.name)
 
   if (isExcel) {
     const arrayBuffer = await file.arrayBuffer()
     const workbook = XLSX.read(arrayBuffer, { type: "array" })
-    const sheetName = workbook.SheetNames[0]
+    const sheetName = workbook.SheetNames.includes("FPO Crop Records") ? "FPO Crop Records"
+      : workbook.SheetNames.includes("FPO Master") ? "FPO Master"
+      : workbook.SheetNames.find(name => Boolean(workbook.Sheets[name]["!ref"])) || workbook.SheetNames[0]
     const sheet = workbook.Sheets[sheetName]
     const rawData: any[][] = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" })
 
@@ -189,7 +191,7 @@ export async function parseFile(file: File): Promise<{ headers: string[]; rows: 
 
     let headerIdx = 0
     const nonEmpties = rawData[0].filter((c: any) => String(c).trim().length > 0)
-    if (rawData.length > 1 && (nonEmpties.length <= 2 || String(rawData[0][0]).toLowerCase().includes("fpo details"))) {
+    if (rawData.length > 1 && (nonEmpties.length === 1 || String(rawData[0][0]).toLowerCase().includes("fpo details"))) {
       headerIdx = 1
     }
 
@@ -223,7 +225,7 @@ export async function parseFile(file: File): Promise<{ headers: string[]; rows: 
       return filled
     }).filter(r => r.some(c => c.length > 0))
 
-    return { headers, rows }
+    return { headers, rows, sheetNames: workbook.SheetNames }
   } else {
     const text = await file.text()
     return parseCSV(text)
@@ -282,11 +284,16 @@ const FPO_FIELD_PATTERNS: { field: string; pattern: RegExp }[] = [
 ]
 
 const APU_FIELD_PATTERNS: { field: string; pattern: RegExp }[] = [
+  { field: "processingCapacityUnit", pattern: /processing[\s_]*capacity[\s_]*unit/i },
+  { field: "procurementQuantityUnit", pattern: /procurement[\s_]*quantity[\s_]*unit/i },
+  { field: "rawMaterialRequirementsUnit", pattern: /raw[\s_]*material[\s_]*requirements?[\s_]*unit/i },
   { field: "apuName", pattern: /apu\s*name|unit\s*name|organization/i },
   { field: "state", pattern: /^state/i },
   { field: "district", pattern: /district|ज़िला|जिला/i },
   { field: "address", pattern: /address|location/i },
-  { field: "contactDetails", pattern: /contact|email|phone/i },
+  { field: "phone", pattern: /phone|mobile/i },
+  { field: "lifecycle", pattern: /^(status|lifecycle|company[\s_]*status)$/i },
+  { field: "contactDetails", pattern: /contact|email/i },
   { field: "industryType", pattern: /industry/i },
   { field: "majorCrops", pattern: /crops?|commodity/i },
   { field: "rawMaterialRequirements", pattern: /raw\s*material/i },
@@ -303,7 +310,7 @@ export function autoMapColumns(headers: string[], type: "fpo" | "apu"): ColumnMa
   const usedFields = new Set<string>()
 
   return headers.map((header, idx) => {
-    const raw = header.trim()
+    const raw = header.trim().replace(/_/g, " ")
     let matchedField = ""
 
     // 1. Try matching with specific regex patterns
@@ -538,7 +545,7 @@ export function detectDuplicatesAPU(
     const name = (row.apuName || "").toLowerCase().trim()
 
     const existingMatch = existing.find((a) => {
-      if (name && a.apuName.toLowerCase().trim() === name) return true
+      if (name && a.apuName.toLowerCase().trim() === name && a.district.toLowerCase().trim() === (row.district || "").toLowerCase().trim()) return true
       return false
     })
 
@@ -564,6 +571,10 @@ export function processUploadData(
     columnMappings.forEach((cm, colIdx) => {
       if (cm.targetField && row[colIdx] !== undefined) {
         mapped[cm.targetField] = row[colIdx]
+        if (["processingCapacity", "procurementQuantity", "rawMaterialRequirements"].includes(cm.targetField)) {
+          const unit = cm.sourceColumn.match(/\((kg|kgs|g|tonnes?|tons?|mt|quintals?|qtls?)\)\s*$/i)?.[1]
+          if (unit) mapped[`${cm.targetField}Unit`] = unit
+        }
       }
     })
     return mapped

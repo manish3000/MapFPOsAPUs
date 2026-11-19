@@ -207,6 +207,7 @@ export default function FilterSidebar({
                     ...f,
                     state: "all",
                     district: "all",
+                    tehsil: "all",
                     block: "all",
                     division: "all",
                   }))
@@ -224,6 +225,8 @@ export default function FilterSidebar({
                 ...f,
                 state: newState,
                 district: "all",
+                tehsil: "all",
+                block: "all",
                 division: "all",
               }))
             }}
@@ -256,7 +259,7 @@ export default function FilterSidebar({
                 type="button"
                 className="clear-link-sm location-reset-btn"
                 title="Reset district and block filters"
-                onClick={() => setFilters((f) => ({ ...f, district: "all", block: "all", division: "all" }))}
+                onClick={() => setFilters((f) => ({ ...f, district: "all", block: "all", tehsil: "all", division: "all" }))}
               >
                 Reset
               </button>
@@ -266,7 +269,7 @@ export default function FilterSidebar({
             value={filters.district}
             onChange={(e) => {
               const newDistrict = e.target.value
-              setFilters((f) => ({ ...f, district: newDistrict, block: "all", division: "all" }))
+              setFilters((f) => ({ ...f, district: newDistrict, block: "all", tehsil: "all", division: "all" }))
             }}
             className="filter-input-select"
           >
@@ -652,11 +655,12 @@ function AppliedFilters({
     add("type", `Type: ${filters.type === "fpo" ? "FPO" : "APU"}`, () => setFilters((f) => ({ ...f, type: "all" })))
   }
   if (filters.state && filters.state !== "all") {
-    add("state", `State: ${filters.state}`, () => setFilters((f) => ({ ...f, state: "all", district: "all", block: "all", division: "all" })))
+    add("state", `State: ${filters.state}`, () => setFilters((f) => ({ ...f, state: "all", district: "all", block: "all", tehsil: "all", division: "all" })))
   }
   if (filters.division && filters.division !== "all") add("division", `Division: ${filters.division}`, () => setFilters((f) => ({ ...f, division: "all" })))
-  if (filters.district !== "all") add("district", `District: ${filters.district}`, () => setFilters((f) => ({ ...f, district: "all", block: "all", division: "all" })))
+  if (filters.district !== "all") add("district", `District: ${filters.district}`, () => setFilters((f) => ({ ...f, district: "all", block: "all", tehsil: "all", division: "all" })))
   if (filters.block && filters.block !== "all") add("block", `Block: ${filters.block}`, () => setFilters((f) => ({ ...f, block: "all" })))
+  if (filters.tehsil && filters.tehsil !== "all") add("tehsil", `Tehsil: ${filters.tehsil}`, () => setFilters((f) => ({ ...f, tehsil: "all" })))
   if (filters.processingFacility && filters.processingFacility !== "all") {
     add("facility", `Facility: ${filters.processingFacility === "yes" ? "With Processing" : "No Facility"}`, () => setFilters((f) => ({ ...f, processingFacility: "all" })))
   }

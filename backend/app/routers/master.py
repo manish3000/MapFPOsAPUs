@@ -8,25 +8,33 @@ from app.core.config import settings
 from app.models.crop_detail import CropProductDetail, DataQualityIssue, MasterImport, WorkbookEvidence
 from app.models.audit import AuditLog
 from app.services.master_import import import_master
+from app.services.bulk_approval import approval_token, verify_approval
 
 router = APIRouter()
 
 
 @router.post("/import")
-async def upload_master(file: UploadFile = File(...), dry_run: bool = True, user=Depends(require_admin), db=Depends(get_db)):
+async def upload_master(file: UploadFile = File(...), dry_run: bool = True, approved: bool = False, preview_token: str = "", user=Depends(require_admin), db=Depends(get_db)):
     content = await file.read(settings.MAX_UPLOAD_BYTES + 1)
     if len(content) > settings.MAX_UPLOAD_BYTES:
         raise HTTPException(413, "Workbook exceeds the upload size limit")
     try:
         backup = None
         if not dry_run:
+            if not approved:
+                raise HTTPException(403, "Explicit admin approval is required before committing bulk changes")
+            verify_approval(preview_token, content, user.username)
             from app.services.backup import backup_database
-            await db.execute(text("SELECT pg_advisory_xact_lock(20261118)"))
+            if db.bind.dialect.name == "postgresql":
+                await db.execute(text("SELECT pg_advisory_xact_lock(20261118)"))
             backup = await backup_database(db)
-        summary = await import_master(db, content, file.filename or "master.xlsx", user.username, dry_run=dry_run)
+        summary = await import_master(db, content, file.filename or "master.xlsx", user.username, dry_run=dry_run, approved_updates=True)
+        if not dry_run:
+            verify_approval(preview_token, content, user.username, summary)
         if backup:
             summary["backup"] = backup
         if dry_run:
+            summary["approval_token"] = approval_token(content, user.username, summary)
             await db.rollback()
         else:
             await db.commit()
@@ -34,6 +42,9 @@ async def upload_master(file: UploadFile = File(...), dry_run: bool = True, user
     except ValueError as error:
         await db.rollback()
         raise HTTPException(422, str(error)) from error
+    except Exception:
+        await db.rollback()
+        raise
 
 
 @router.get("/imports")

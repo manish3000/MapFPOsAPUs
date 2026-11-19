@@ -153,7 +153,12 @@ export const masterApi = {
   quality() { return apiFetch<{ items: Record<string, unknown>[] }>("/api/master/quality") },
   evidence(sheet: string) { return apiFetch<{ items: Record<string, unknown>[] }>(`/api/master/evidence?sheet=${encodeURIComponent(sheet)}`) },
   review(id: string, status: string, note: string) { return apiFetch(`/api/master/quality/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status, note }) }) },
-  import(file: File, dryRun = true) { const form = new FormData(); form.append("file", file); return apiFetch<Record<string, unknown>>(`/api/master/import?dry_run=${dryRun}`, { method: "POST", body: form }) },
+  import(file: File, dryRun = true, approval?: { approved: boolean; previewToken: string }) {
+    const form = new FormData(); form.append("file", file)
+    const query = new URLSearchParams({ dry_run: String(dryRun) })
+    if (approval) { query.set("approved", String(approval.approved)); query.set("preview_token", approval.previewToken) }
+    return apiFetch<Record<string, unknown>>(`/api/master/import?${query}`, { method: "POST", body: form })
+  },
 }
 
 export const fpoApi = {
@@ -258,10 +263,13 @@ export const bulkApi = {
   deleteOriginalData() {
     return apiFetch<{ deleted_fpos: number; deleted_apus: number }>("/api/bulk/original-data", { method: "DELETE" })
   },
-  async importFPOs(file: File, mode: "insert" | "update" | "upsert" = "insert") {
+  async importFPOs(file: File, mode: "insert" | "update" | "upsert" = "insert", approval?: { dryRun: boolean; approved?: boolean; previewToken?: string }) {
     const form = new FormData()
     form.append("file", file)
     form.append("mode", mode)
+    form.append("dry_run", String(approval?.dryRun ?? false))
+    form.append("approved", String(approval?.approved ?? false))
+    form.append("preview_token", approval?.previewToken || "")
     const token = getAccessToken()
     const res = await fetch(`${API_BASE}/api/bulk/fpos`, {
       method: "POST",
@@ -272,10 +280,13 @@ export const bulkApi = {
     return res.json()
   },
 
-  async importAPUs(file: File, mode: "insert" | "update" | "upsert" = "insert") {
+  async importAPUs(file: File, mode: "insert" | "update" | "upsert" = "insert", approval?: { dryRun: boolean; approved?: boolean; previewToken?: string }) {
     const form = new FormData()
     form.append("file", file)
     form.append("mode", mode)
+    form.append("dry_run", String(approval?.dryRun ?? false))
+    form.append("approved", String(approval?.approved ?? false))
+    form.append("preview_token", approval?.previewToken || "")
     const token = getAccessToken()
     const res = await fetch(`${API_BASE}/api/bulk/apus`, {
       method: "POST",

@@ -42,6 +42,7 @@ const defaultFilters: AppFilters = {
   division: "all",
   district: "all",
   block: "all",
+  tehsil: "all",
   crops: [],
   healthMin: 40,
   healthMax: 100,
@@ -97,7 +98,6 @@ export default function App() {
   const navigate = useNavigate()
   const auth = useAuthStore()
   const { fpos, apus } = useAdminStore()
-
   useEffect(() => { void refreshAdminRecords() }, [])
   useEffect(() => {
     if (auth.currentUser?.role === "admin") {
@@ -221,6 +221,7 @@ export default function App() {
       division: "all",
       district: "all",
       block: "all",
+      tehsil: "all",
       crops: [],
       healthMin: 40,
       healthMax: 100,
@@ -777,7 +778,7 @@ export default function App() {
               if (featureName === "all") {
                 setActiveDistrict(null)
                 setDistrictClickStage(0)
-                setFilters((f) => ({ ...f, district: "all", block: "all", division: "all" }))
+                setFilters((f) => ({ ...f, district: "all", block: "all", tehsil: "all", division: "all" }))
                 return
               }
               const canonical = findCanonicalDistrict(featureName, ALL_DISTRICTS) || featureName
@@ -785,7 +786,7 @@ export default function App() {
               setActiveDistrict(canonical)
               setSelectedId(null)
               setPartnerId(null)
-              setFilters((f) => ({ ...f, district: canonical, block: "all", division: "all" }))
+              setFilters((f) => ({ ...f, district: canonical, block: "all", tehsil: "all", division: "all" }))
             }}
             onBoundaryLevelChange={(level) => {
               const layerName = level === "state"
@@ -804,7 +805,7 @@ export default function App() {
                 setDistrictClickStage(0)
                 setSelectedId(null)
                 setPartnerId(null)
-                setFilters((filters) => ({ ...filters, district: "all", block: "all" }))
+                setFilters((filters) => ({ ...filters, district: "all", block: "all", tehsil: "all" }))
               } else if (level === "blocks") {
                 setFilters((filters) => ({ ...filters, block: "all" }))
               }
@@ -817,6 +818,7 @@ export default function App() {
               setPartnerId(null)
               setFilters((filters) => ({ ...filters, district: canonicalDistrict, block: blockName }))
             }}
+            onSelectTehsil={(tehsilName) => setFilters((filters) => ({ ...filters, tehsil: tehsilName }))}
           />
 
           {/* Map Overlay Controls */}

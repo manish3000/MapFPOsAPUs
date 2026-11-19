@@ -5,6 +5,7 @@
 
 import { useState, useRef, useMemo } from "react"
 import MasterDataPanel from "../components/MasterDataPanel"
+import { rejectedRowsCsv } from "../components/BulkWorkbookPreview"
 import { useAdminStore, refreshAdminRecords, toApi } from "../adminStore"
 import { bulkApi } from "../../lib/apiClient"
 import rawFpoCsv from "../../../cleaned_FPO_data.csv?raw"
@@ -14,7 +15,6 @@ import {
   autoMapColumns,
   processUploadData,
   rowsToFPORecords,
-  rowsToAPURecords,
   downloadCSV,
   getBilingualFPOTemplate,
   getAPUTemplate,
@@ -22,7 +22,7 @@ import {
 } from "../csvParser"
 import type { BulkUploadRow, ColumnMapping, ExtractionAudit } from "../adminTypes"
 
-type UploadStep = "upload" | "mapping" | "preview" | "confirm" | "done"
+type UploadStep = "upload" | "mapping" | "preview" | "confirm" | "done" | "workbook"
 
 const FPO_FIELDS = [
   { key: "activityOrProductFocus", label: "Name of Work / Activity Focus" },
@@ -79,7 +79,11 @@ const APU_FIELDS = [
   { key: "majorCrops", label: "Major Crops" },
   { key: "rawMaterialRequirements", label: "Raw Material Requirements" },
   { key: "processingCapacity", label: "Processing Capacity" },
+  { key: "processingCapacityUnit", label: "Processing Capacity Unit" },
   { key: "procurementQuantity", label: "Procurement Quantity" },
+  { key: "procurementQuantityUnit", label: "Procurement Quantity Unit" },
+  { key: "rawMaterialRequirementsUnit", label: "Raw Material Requirements Unit" },
+  { key: "lifecycle", label: "Status (Active / Inactive)" },
   { key: "latitude", label: "Latitude" },
   { key: "longitude", label: "Longitude" },
   { key: "healthScore", label: "Health Score" },
@@ -97,6 +101,9 @@ export default function BulkUpload() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [cropWorkbook, setCropWorkbook] = useState<File | null>(null)
   const [isProcessingFile, setIsProcessingFile] = useState(false)
+  const [uploadError, setUploadError] = useState("")
+  const [importApproved, setImportApproved] = useState(false)
+  const [importDraft, setImportDraft] = useState<{ file: File; records: Record<string, unknown>[]; summary: { inserted: number; updated: number; skipped?: number; approval_token: string; errors?: { row: number; error: string }[]; warnings?: { row: number; field: string; message: string }[]; changes?: { entity: string; id: string; fields: Record<string, { existing: unknown; incoming: unknown }> }[] } } | null>(null)
   const [headers, setHeaders] = useState<string[]>([])
   const [rawRows, setRawRows] = useState<string[][]>([])
   const [columnMappings, setColumnMappings] = useState<ColumnMapping[]>([])
@@ -138,18 +145,35 @@ export default function BulkUpload() {
   }
 
   // ── Step 1: File Upload (CSV & Excel) ─────────────────────────────
-  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-
+  const handleFile = async (file: File) => {
+    if (isProcessingFile) return
+    setUploadError("")
+    if (!/\.(csv|xlsx|xls)$/i.test(file.name)) {
+      setUploadError("Choose a CSV or Excel (.xlsx / .xls) file.")
+      return
+    }
+    if (file.size === 0) {
+      setUploadError("This file is empty. Choose a file containing headers and records.")
+      return
+    }
+    setCropWorkbook(null)
+    setExtractionAudit([])
+    setPreviewRows([])
+    setPreviewFilter("all")
     setFileName(file.name)
     setSelectedFile(file)
     setIsProcessingFile(true)
     try {
-      const { headers: h, rows } = await parseFile(file)
-      if (uploadType === "fpo" && /\.xlsx$/i.test(file.name) && h.includes("FPO ID") && h.includes("Detail Row ID")) {
+      const { headers: h, rows, sheetNames } = await parseFile(file)
+      if (!h.length || !rows.length) {
+        throw new Error("No records were found. Include a header row and at least one data row.")
+      }
+      const headerKeys = h.map(header => header.toLowerCase().replace(/[\W_]+/g, ""))
+      const hasDetailIds = (headerKeys.includes("fpoid") || headerKeys.includes("externalfpoid")) && headerKeys.includes("detailrowid")
+      const hasRelatedSheets = sheetNames?.includes("FPO Master") && sheetNames.includes("Crop Product Details")
+      if (uploadType === "fpo" && /\.xlsx$/i.test(file.name) && (hasDetailIds || hasRelatedSheets)) {
         setCropWorkbook(file)
-        setStep("upload")
+        setStep("workbook")
         return
       }
       setCropWorkbook(null)
@@ -160,10 +184,16 @@ export default function BulkUpload() {
       setStep("mapping")
     } catch (err) {
       console.error("Failed to parse file:", err)
-      alert("Could not parse file. Please verify it is a valid CSV or Excel (.xlsx) file.")
+      setUploadError(err instanceof Error ? err.message : "Could not read this file. Choose a valid CSV or Excel file.")
     } finally {
       setIsProcessingFile(false)
     }
+  }
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.currentTarget.files?.[0]
+    e.currentTarget.value = ""
+    if (file) void handleFile(file)
   }
 
   // ── Step 2: Column Mapping ────────────────────────────────────────
@@ -256,29 +286,54 @@ export default function BulkUpload() {
   }
 
   // ── Step 4: Execute Confirmed Import ──────────────────────────────
-  const handleExecuteImport = async () => {
-    const records = uploadType === "fpo" ? rowsToFPORecords(previewRows) : rowsToAPURecords(previewRows)
-    if (records.length === 0) return
+  const buildImportFile = () => {
+    const records = uploadType === "fpo" ? rowsToFPORecords(previewRows) : previewRows.filter(row => row.selected && !row.errors.some(error => error.severity === "error")).map(row => row.data)
+    if (records.length === 0) throw new Error("Select at least one valid record before importing.")
     const apiRecords = records.map(record => toApi(record as unknown as Record<string, unknown>))
     const headers = Array.from(new Set(apiRecords.flatMap(record => Object.keys(record))))
     const escapeCsv = (value: unknown) => `"${String(Array.isArray(value) ? value.join(";") : value && typeof value === "object" ? JSON.stringify(value) : value ?? "").replace(/"/g, '""')}"`
     const csv = [headers.join(","), ...apiRecords.map(record => headers.map(header => escapeCsv(record[header])).join(","))].join("\n")
-    const file = new File([csv], `${uploadType}-import.csv`, { type: "text/csv" })
+    return { file: new File([csv], `${uploadType}-import.csv`, { type: "text/csv" }), records: apiRecords }
+  }
+
+  const handlePrepareImport = async () => {
+    if (isProcessingFile) return
+    setUploadError(""); setImportApproved(false); setImportDraft(null); setIsProcessingFile(true)
+    try {
+      const draft = buildImportFile()
+      const mode = importStrategy === "update_existing" ? "update" : "insert"
+      const summary = uploadType === "fpo"
+        ? await bulkApi.importFPOs(draft.file, mode, { dryRun: true })
+        : await bulkApi.importAPUs(draft.file, mode, { dryRun: true })
+      setImportDraft({ ...draft, summary }); setStep("confirm")
+    } catch (error) { setUploadError(error instanceof Error ? error.message : "Could not preview the import.") }
+    finally { setIsProcessingFile(false) }
+  }
+
+  const handleExecuteImport = async () => {
+    if (isProcessingFile || !importDraft || !importApproved) return
+    setUploadError("")
     setIsProcessingFile(true)
     try {
+      const mode = importStrategy === "update_existing" ? "update" : "insert"
+      const approval = { dryRun: false, approved: importApproved, previewToken: importDraft.summary.approval_token }
       const result = uploadType === "fpo"
-        ? await bulkApi.importFPOs(file, importStrategy === "update_existing" ? "update" : "insert")
-        : await bulkApi.importAPUs(file, "insert")
+        ? await bulkApi.importFPOs(importDraft.file, mode, approval)
+        : await bulkApi.importAPUs(importDraft.file, mode, approval)
       setImportResult({ inserted: Number(result.inserted || 0), updated: Number(result.updated || 0), skipped: Number(result.skipped || 0) + (Array.isArray(result.errors) ? result.errors.length : 0), cropRows: Number((result.crop_details as { inserted?: number } | undefined)?.inserted || 0) })
       if (Array.isArray(result.errors) && result.errors.length) console.warn("Some import rows were rejected by the server", result.errors)
-      await refreshAdminRecords(true)
       setStep("done")
+      setImportApproved(false)
+      try { await refreshAdminRecords(true, { throwOnError: true }) }
+      catch { setUploadError("The import was committed, but the dashboard refresh failed. Refresh the page to load the saved records; do not repeat the import.") }
     } catch (error) {
-      alert(error instanceof Error ? error.message : "The server could not import this file.")
+      setUploadError(error instanceof Error ? error.message : "The server could not import this file.")
     } finally { setIsProcessingFile(false) }
   }
 
   const handleReset = () => {
+    setImportDraft(null); setImportApproved(false)
+    setUploadError("")
     setCropWorkbook(null)
     setStep("upload")
     setFileName("")
@@ -297,24 +352,34 @@ export default function BulkUpload() {
     downloadCSV(csv, `${uploadType}-38col-template.csv`)
   }
 
+  const uploadSteps: UploadStep[] = cropWorkbook
+    ? ["upload", "workbook"]
+    : ["upload", "mapping", "preview", "confirm", "done"]
+
+  const downloadServerRejected = () => {
+    if (!importDraft) return
+    downloadCSV(rejectedRowsCsv((importDraft.summary.errors || []).map(error => ({ row: error.row, data: importDraft.records[error.row - 2] || {}, errors: [{ field: "Record", message: error.error }] }))), "bulk-upload-rejected-rows.csv")
+  }
+
   // ── Render ────────────────────────────────────────────────────────
   return (
     <div className="admin-tab-content">
-      <MasterDataPanel mode="import" selectedFile={cropWorkbook} />
-      {cropWorkbook && <p role="status">Detected FPO crop workbook: {cropWorkbook.name}. Use Preview import above, then Apply previewed import to save the FPOs and their crop rows.</p>}
+      {uploadError && <p role="alert" style={{ padding: 14, border: "1px solid #fecaca", borderRadius: 8, background: "#fef2f2", color: "#991b1b" }}>{uploadError}</p>}
       {/* Progress Steps Indicator */}
       <div className="upload-steps">
-        {["upload", "mapping", "preview", "confirm", "done"].map((s, i) => (
+        {uploadSteps.map((s, i) => (
           <div
             key={s}
             className={`upload-step ${step === s ? "upload-step--active" : ""} ${
-              ["upload", "mapping", "preview", "confirm", "done"].indexOf(step) > i ? "upload-step--done" : ""
+              uploadSteps.indexOf(step) > i ? "upload-step--done" : ""
             }`}
           >
             <span className="upload-step__num">{i + 1}</span>
             <span className="upload-step__label">
               {s === "upload"
                 ? "1. Upload File"
+                : s === "workbook"
+                ? "2. Preview & Import Workbook"
                 : s === "mapping"
                 ? "2. 38-Col Mapping"
                 : s === "preview"
@@ -327,18 +392,29 @@ export default function BulkUpload() {
         ))}
       </div>
 
+      {step === "workbook" && cropWorkbook && (
+        <section aria-label="Workbook preview and import">
+          <h2>Review FPO crop workbook</h2>
+          <p role="status">File ready: {cropWorkbook.name}. Preview the records below, then apply the previewed import to save the FPOs and crop rows.</p>
+          <MasterDataPanel mode="import" selectedFile={cropWorkbook} />
+          <button type="button" className="admin-btn admin-btn--ghost" onClick={handleReset}>Choose another file</button>
+        </section>
+      )}
+
       {/* ── Step 1: Upload (CSV & Excel) ─────────────────────────── */}
       {step === "upload" && (
         <div className="upload-zone-wrapper">
           <div className="upload-type-toggle">
             <button
               className={`upload-type-btn ${uploadType === "fpo" ? "upload-type-btn--active" : ""}`}
+              disabled={isProcessingFile}
               onClick={() => setUploadType("fpo")}
             >
               🌿 FPO 38-Column Registry
             </button>
             <button
               className={`upload-type-btn ${uploadType === "apu" ? "upload-type-btn--active" : ""}`}
+              disabled={isProcessingFile}
               onClick={() => setUploadType("apu")}
             >
               🏭 APU Records
@@ -347,17 +423,13 @@ export default function BulkUpload() {
 
           <div
             className="upload-zone"
-            onClick={() => fileRef.current?.click()}
+            style={{ position: "relative" }}
+            aria-busy={isProcessingFile}
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
               e.preventDefault()
               const file = e.dataTransfer.files[0]
-              if (file && fileRef.current) {
-                const dt = new DataTransfer()
-                dt.items.add(file)
-                fileRef.current.files = dt.files
-                fileRef.current.dispatchEvent(new Event("change", { bubbles: true }))
-              }
+              if (file) void handleFile(file)
             }}
           >
             <div className="upload-zone__icon">📄</div>
@@ -370,8 +442,10 @@ export default function BulkUpload() {
               ref={fileRef}
               type="file"
               accept=".csv,.xlsx,.xls"
+              aria-label="Upload CSV or Excel file"
+              disabled={isProcessingFile}
               onChange={handleFileSelect}
-              style={{ display: "none" }}
+              style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, cursor: isProcessingFile ? "wait" : "pointer" }}
             />
           </div>
 
@@ -410,14 +484,16 @@ export default function BulkUpload() {
                 </span>
               </div>
               <p style={{ margin: 0, fontSize: "12px", color: "#166534", lineHeight: 1.4 }}>
-                Instant one-click parse and validation of <strong>cleaned_FPO_data.csv</strong> with source-aware multi-crop grouping, automatic RFC 4180 multiline handling, and coordinate mapping.
+                Quick load is temporarily disabled. Use the file upload above to import a CSV or Excel file.
               </p>
             </div>
             <button
               type="button"
               className="admin-btn admin-btn--primary"
+              disabled
+              title="Quick load is temporarily disabled"
               onClick={handleQuickLoadOfficialCSV}
-              style={{ background: "#16a34a", borderColor: "#15803d", fontWeight: 700, padding: "8px 16px" }}
+              style={{ background: "#e2e8f0", borderColor: "#cbd5e1", color: "#64748b", cursor: "not-allowed", fontWeight: 700, padding: "8px 16px" }}
             >
               ⚡ Load & Inspect File
             </button>
@@ -784,8 +860,8 @@ export default function BulkUpload() {
             </button>
             <button
               className="admin-btn admin-btn--primary"
-              onClick={() => setStep("confirm")}
-              disabled={selectedCount === 0}
+              onClick={() => void handlePrepareImport()}
+              disabled={selectedCount === 0 || isProcessingFile}
             >
               Proceed to Confirmation ({selectedCount} Selected) →
             </button>
@@ -800,6 +876,12 @@ export default function BulkUpload() {
             🛡️
           </div>
           <h2>Confirm Bulk Import</h2>
+          {importDraft && <>
+            <p>Database preview: <strong>{importDraft.summary.inserted}</strong> new records, <strong>{importDraft.summary.updated}</strong> updates, <strong>{importDraft.summary.errors?.length || 0}</strong> rejected rows. Preview changes have been rolled back.</p>
+            {Boolean(importDraft.summary.errors?.length) && <div role="alert"><p>Rejected rows will be excluded from this import.</p><button type="button" className="admin-btn admin-btn--secondary" onClick={downloadServerRejected}>Download rejected rows with errors</button><ul style={{ maxHeight: 180, overflow: "auto", textAlign: "left" }}>{importDraft.summary.errors?.map((error, index) => <li key={index}>Row {error.row}: {error.error}</li>)}</ul></div>}
+            {Boolean(importDraft.summary.warnings?.length) && <details><summary>Quantity warnings ({importDraft.summary.warnings!.length})</summary><ul style={{ maxHeight: 180, overflow: "auto", textAlign: "left" }}>{importDraft.summary.warnings!.map((warning, index) => <li key={index}>Row {warning.row}, {warning.field}: {warning.message}</li>)}</ul></details>}
+            {Boolean(importDraft.summary.changes?.length) && <details><summary>Review changes to existing records</summary><div className="admin-table-wrap" style={{ maxHeight: 260 }}><table className="admin-table"><thead><tr><th>Record</th><th>Field</th><th>Current</th><th>Incoming</th></tr></thead><tbody>{importDraft.summary.changes!.flatMap(change => Object.entries(change.fields).filter(([field]) => field !== "import_source_data").map(([field, value]) => <tr key={`${change.id}-${field}`}><td>{change.entity} {change.id}</td><td>{field}</td><td>{String(value.existing ?? "—")}</td><td>{String(value.incoming ?? "—")}</td></tr>))}</tbody></table></div></details>}
+          </>}
           <p style={{ textAlign: "left", lineHeight: 1.6, fontSize: 13, background: "#f8fafc", padding: 14, borderRadius: 8 }}>
             • Total records selected: <strong>{selectedCount}</strong>
             <br />
@@ -817,11 +899,12 @@ export default function BulkUpload() {
             • Newly imported records will be classified as <strong>official imported records</strong>.
           </p>
 
+          <label className="bulk-admin-approval"><span><input type="checkbox" checked={importApproved} disabled={isProcessingFile} onChange={event => setImportApproved(event.target.checked)} /> I have reviewed the preview and approve the accepted inserts and updates.</span></label>
           <div style={{ display: "flex", gap: 12, justifyContent: "center", marginTop: 20 }}>
-            <button className="admin-btn admin-btn--ghost" onClick={() => setStep("preview")}>
+            <button className="admin-btn admin-btn--ghost" disabled={isProcessingFile} onClick={() => setStep("preview")}>
               ← Back to Preview
             </button>
-            <button className="admin-btn admin-btn--primary" onClick={handleExecuteImport}>
+            <button className="admin-btn admin-btn--primary" disabled={isProcessingFile || !importApproved || !importDraft || importDraft.summary.inserted + importDraft.summary.updated === 0} onClick={handleExecuteImport}>
               ✓ Confirm & Execute Import
             </button>
           </div>
@@ -841,9 +924,10 @@ export default function BulkUpload() {
             <strong>{importResult.updated}</strong> existing records updated.
             <br />
             {uploadType === "fpo" && <><strong>{importResult.cropRows || 0}</strong> crop/product rows saved under their FPO.<br /></>}
-            <strong>{importResult.skipped}</strong> duplicates skipped.
+            <strong>{importResult.skipped}</strong> rows skipped or rejected.
           </p>
           <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 16 }}>
+            {Boolean(importDraft?.summary.errors?.length) && <button type="button" className="admin-btn admin-btn--secondary" onClick={downloadServerRejected}>Download rejected rows with errors</button>}
             <button className="admin-btn admin-btn--primary" onClick={handleReset}>
               Upload Another File
             </button>

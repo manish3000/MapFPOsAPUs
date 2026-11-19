@@ -165,6 +165,7 @@ export interface AppFilters {
   division: string
   district: string
   block?: string
+  tehsil?: string
   crops: string[]
   healthMin: number
   healthMax: number

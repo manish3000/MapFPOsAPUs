@@ -30,6 +30,12 @@ async def canonical_fpo_id(db, identifier):
         return identifier
     # Workbook IDs and preserved database IDs both open the same registered FPO.
     source = (await db.execute(select(FPO.id).where(FPO.external_fpo_id == identifier))).scalar_one_or_none()
+    if not source and not await db.get(FPO, identifier):
+        records = (await db.execute(select(FPO.id, FPO.master_data).where(FPO.master_data.is_not(None)))).all()
+        matches = [row.id for row in records if identifier in (row.master_data or {}).get("_source_fpo_ids", [])]
+        if len(matches) > 1:
+            raise HTTPException(409, "Source FPO ID has multiple matches; administrator review required")
+        source = matches[0] if matches else None
     identifier = source or identifier
     seen = set()
     while identifier not in seen:
@@ -63,10 +69,10 @@ async def attach_merged_ids(db, records):
     for canonical, external in rows:
         linked[canonical].append(external)
     for record in records:
-        record.merged_fpo_ids = sorted(set(linked[record.id] + ([record.external_fpo_id] if record.external_fpo_id else [])))
+        record.merged_fpo_ids = sorted(set(linked[record.id] + ([record.external_fpo_id] if record.external_fpo_id else []) + (record.master_data or {}).get("_source_fpo_ids", [])))
 
 
-async def find_registered_fpo(db, name, registration, *, active_only=False):
+async def find_registered_fpo(db, name, registration, *, active_only=False, district=None):
     key = identity_key(name, registration)
     if not key:
         return None
@@ -75,14 +81,14 @@ async def find_registered_fpo(db, name, registration, *, active_only=False):
     if active_only:
         query = query.where(FPO.is_active == True)
     rows = (await db.execute(query)).scalars().all()
-    matches = [row for row in rows if identity_key(row.fpo_name, row.registration_number) == key]
+    matches = [row for row in rows if identity_key(row.fpo_name, row.registration_number) == key and (district is None or normalize_identity(row.district) == normalize_identity(district))]
     if len(matches) > 1:
         raise HTTPException(409, "Duplicate registration/name identity must be consolidated before saving")
     return matches[0] if matches else None
 
 
-async def merge_registered_fpos(db, actor, *, dry_run=False):
-    """Exact registration AND name only. Accounts, FPOs and child IDs survive."""
+async def merge_registered_fpos(db, actor, *, dry_run=False, only_ids=None):
+    """Exact registration, name and district. Accounts and child IDs survive."""
     await db.execute(text("SELECT pg_advisory_xact_lock(20261118)"))
     all_rows = (await db.execute(select(FPO))).scalars().all()
     aliases = (await db.execute(select(FPOIdentityAlias))).scalars().all()
@@ -92,9 +98,11 @@ async def merge_registered_fpos(db, actor, *, dry_run=False):
     for row in all_rows:
         key = identity_key(row.fpo_name, row.registration_number)
         if key and row.id not in alias_ids:
-            groups[key].append(row)
+            groups[(*key, normalize_identity(row.district))].append(row)
     result = {"groups_merged": 0, "fpos_linked": 0, "crop_rows_moved": 0, "groups": [], "dry_run": dry_run}
     for group in groups.values():
+        if only_ids is not None and not any(row.id in only_ids for row in group):
+            continue
         if len(group) < 2:
             continue
         group.sort(key=lambda row: (row.id not in owned, not bool(row.external_fpo_id), row.external_fpo_id or "", not row.is_active, str(row.created_at), row.id))
@@ -126,7 +134,7 @@ async def merge_registered_fpos(db, actor, *, dry_run=False):
                     before["aliases"].append({"existing_id": alias.existing_id, "canonical_id": alias.canonical_id})
                     alias.canonical_id = canonical.id
             db.add(FPOIdentityAlias(existing_id=duplicate.id, canonical_id=canonical.id,
-                evidence={"rule": "exact normalized registration number AND FPO name", "source_master_id": duplicate.external_fpo_id, "actor": actor}))
+                evidence={"rule": "exact normalized registration number, FPO name and district", "source_master_id": duplicate.external_fpo_id, "actor": actor}))
             # A cleared registry stays archived. An active member makes its group active.
             canonical.is_active = canonical.is_active or duplicate.is_active
         db.add(AuditLog(user=actor, action="MERGE", entity_type="FPO", entity_id=canonical.id,

@@ -353,7 +353,7 @@ async function listAll<T>(list: (params: { page: number; page_size: number }) =>
   const rest = await Promise.all(Array.from({ length: Math.max(0, first.pages - 1) }, (_, index) => list({ page: index + 2, page_size: 500 })))
   return [...first.items, ...rest.flatMap((page) => page.items)]
 }
-export function refreshAdminRecords(force = false): Promise<void> {
+export function refreshAdminRecords(force = false, options: { broadcast?: boolean; throwOnError?: boolean } = {}): Promise<void> {
   if (force) { hydration = null; registryHydrated = false }
   if (hydration) return hydration
   hydration = Promise.all([listAll(fpoApi.list), listAll(apuApi.list)])
@@ -387,11 +387,21 @@ export function refreshAdminRecords(force = false): Promise<void> {
       for (const row of [...fpos, ...apus]) registrySnapshots.set(row.id, toApi(row as unknown as Record<string, unknown>))
       registryHydrated = true
       emit()
+      if (force && options.broadcast !== false) {
+        try { localStorage.setItem("cg-registry-updated", `${Date.now()}-${Math.random()}`) } catch { /* Registry stays usable when storage is unavailable. */ }
+      }
     }).catch((error) => {
       hydration = null
       console.error("Could not hydrate FPO/APU records from the API", error)
+      if (options.throwOnError) throw error
     })
   return hydration
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", event => {
+    if (event.key === "cg-registry-updated") void refreshAdminRecords(true, { broadcast: false })
+  })
 }
 
 export async function refreshOrganizationRecord(type: "FPO" | "APU", id: string): Promise<void> {

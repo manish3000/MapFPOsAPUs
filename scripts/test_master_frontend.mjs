@@ -11,7 +11,8 @@ const source = compile("../src/utils/cropDetails.ts").replace('"./weight"', JSON
 const { confirmedDetailKg, fpoQuantity, projectFpoDetails } = await import(moduleUrl(source))
 const { fpoIdentityKey } = await import(moduleUrl(compile("../src/utils/fpoIdentity.ts")))
 const identity = { fpoName: "Registered Farmers Ltd.", registrationNumber: "CIN-123", district: "Raipur", block: "Arang", sNo: "1" }
-assert.equal(fpoIdentityKey(identity), fpoIdentityKey({ ...identity, fpoName: "REGISTERED  FARMERS LTD", registrationNumber: "cin 123", sNo: "900", district: "Balod", block: "Other" }))
+assert.equal(fpoIdentityKey(identity), fpoIdentityKey({ ...identity, fpoName: "REGISTERED  FARMERS LTD", registrationNumber: "cin 123", sNo: "900", block: "Other" }))
+assert.notEqual(fpoIdentityKey(identity), fpoIdentityKey({ ...identity, district: "Balod" }))
 assert.notEqual(fpoIdentityKey(identity), fpoIdentityKey({ ...identity, registrationNumber: "CIN-456" }))
 assert.notEqual(fpoIdentityKey(identity), fpoIdentityKey({ ...identity, fpoName: "Another Farmers Ltd." }))
 assert.equal(fpoIdentityKey({ ...identity, registrationNumber: "N/A" }), fpoIdentityKey({ ...identity, registrationNumber: "", sNo: "999" }))

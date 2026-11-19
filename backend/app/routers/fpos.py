@@ -111,7 +111,7 @@ async def create_fpo(
 ):
     values = data.model_dump(exclude={"crop_details"})
     validate_fpo_fields(values)
-    existing = await find_registered_fpo(db, data.fpo_name, data.registration_number)
+    existing = await find_registered_fpo(db, data.fpo_name, data.registration_number, district=data.district)
     if existing:
         raise HTTPException(409, "This registration number and FPO name already exist. Add crops/products to the existing FPO.")
     fpo = FPO(**values, created_by=current_user.username, crop_details=[])
@@ -138,7 +138,7 @@ async def update_fpo(
 
     update_data = data.model_dump(exclude_unset=True)
     validate_fpo_fields(update_data, fpo)
-    identity = await find_registered_fpo(db, update_data.get("fpo_name", fpo.fpo_name), update_data.get("registration_number", fpo.registration_number))
+    identity = await find_registered_fpo(db, update_data.get("fpo_name", fpo.fpo_name), update_data.get("registration_number", fpo.registration_number), district=update_data.get("district", fpo.district))
     if identity and identity.id != fpo.id:
         raise HTTPException(409, "This registration number and FPO name belong to another FPO. Add crops/products there.")
     if fpo.external_fpo_id and "external_fpo_id" in update_data and update_data["external_fpo_id"] != fpo.external_fpo_id:
