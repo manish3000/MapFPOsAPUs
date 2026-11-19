@@ -1,6 +1,31 @@
 // ── Admin Dashboard Type Definitions ──────────────────────────────────
 
+export interface CropProductDetail {
+  detailRowId: string
+  fpoId?: string
+  crop: string | null
+  workingProductName: string | null
+  brandName: string | null
+  availableQuantityKg: number | null
+  produceQuantityKg: number | null
+  availableQuantityOriginal?: string | null
+  produceQuantityOriginal?: string | null
+  availableStatus: string
+  produceStatus: string
+  relationshipReview?: string | null
+  quantityReview?: string | null
+  cropReview?: string | null
+  reviewStatus: string
+  sourceData?: Record<string, unknown> | null
+  isActive: boolean
+}
+
 export interface FPORecord {
+  mergedFpoIds?: string[]
+  externalFpoId?: string
+  masterData?: Record<string, unknown>
+  cropDetails?: CropProductDetail[]
+  importSourceData?: Record<string, string>
   id: string
   // ── 38 Authoritative CSV Fields ──
   sNo?: number | string
@@ -30,8 +55,10 @@ export interface FPORecord {
   brandName?: string
   workingProductName?: string
   produceQuantity?: string
-  latitude: number
-  longitude: number
+  latitude?: number | null
+  longitude?: number | null
+  locationVerified?: boolean
+  locationSource?: string
   hasProcessingFacility?: string | boolean
   willingForContractFarming?: string | boolean
   mainMarkets?: string
@@ -93,18 +120,28 @@ export interface APURecord {
   apuName: string
   state: string
   district: string
+  legalForm?: string
+  registrationNumber?: string
   address: string
   pincode?: string
   contactDetails: string
   industryType: string
   majorCrops: string[]
   rawMaterialRequirements: string
+  rawMaterialRequirementsUnit?: string
+  produceQuantity?: string
+  produceQuantityUnit?: string
   processingCapacity: string
+  processingCapacityUnit?: string
   procurementQuantity: string
-  latitude: number
-  longitude: number
+  procurementQuantityUnit?: string
+  latitude?: number | null
+  longitude?: number | null
+  locationVerified?: boolean
+  locationSource?: string
   verified: boolean
   turnover?: string
+  remarks?: string
   healthScore?: number
   lifecycle?: string
   availability?: string
@@ -145,7 +182,7 @@ export interface AdminUser {
   username: string
   fullName: string
   email: string
-  role: "super_admin" | "admin" | "editor" | "viewer"
+  role: "admin" | "fpo_user" | "apu_user"
   active: boolean
   lastLogin: string
   createdAt: string
@@ -205,7 +242,7 @@ export interface ColumnMapping {
   matched: boolean
 }
 
-export type AdminTab = "analytics" | "fpos" | "apus" | "users" | "bulk-upload" | "settings" | "audit-logs"
+export type AdminTab = "analytics" | "reports" | "fpos" | "apus" | "users" | "bulk-upload" | "settings" | "audit-logs" | "registrations" | "alerts"
 
 export type SortDirection = "asc" | "desc"
 

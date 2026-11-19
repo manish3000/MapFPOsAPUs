@@ -30,7 +30,7 @@ export default function UserManagement() {
     username: "",
     fullName: "",
     email: "",
-    role: "viewer",
+    role: "admin",
     district: "",
     active: true,
     password: "",
@@ -64,7 +64,7 @@ export default function UserManagement() {
       username: "",
       fullName: "",
       email: "",
-      role: "viewer",
+      role: "admin",
       district: "",
       active: true,
       password: "",
@@ -96,7 +96,7 @@ export default function UserManagement() {
         fullName: formData.fullName,
         email: formData.email,
         role: formData.role,
-        district: formData.role === "district_officer" ? formData.district : undefined,
+        district: undefined,
         active: formData.active,
       })
       if (result.success) {
@@ -114,7 +114,7 @@ export default function UserManagement() {
         email: formData.email,
         fullName: formData.fullName,
         role: formData.role,
-        district: formData.role === "district_officer" ? formData.district : undefined,
+        district: undefined,
         password: formData.password,
       })
       if (result.success) {
@@ -151,18 +151,23 @@ export default function UserManagement() {
   }
 
   const roleColors: Record<string, string> = {
-    super_admin: "admin-role--super",
     admin: "admin-role--admin",
-    district_officer: "admin-role--district",
-    data_entry: "admin-role--data-entry",
-    editor: "admin-role--editor",
-    viewer: "admin-role--viewer",
+    fpo_user: "admin-role--editor",
+    apu_user: "admin-role--editor",
   }
 
   const getStatusLabel = (user: AuthUser) => {
+    if (user.accountStatus === "pending") return { label: "Pending approval", cls: "admin-status-dot--inactive" }
+    if (user.accountStatus === "suspended") return { label: "Suspended", cls: "admin-status-dot--locked" }
+    if (user.accountStatus === "deactivated" || !user.active) return { label: "Deactivated", cls: "admin-status-dot--inactive" }
     if (user.locked) return { label: "Locked", cls: "admin-status-dot--locked" }
-    if (!user.active) return { label: "Disabled", cls: "admin-status-dot--inactive" }
     return { label: "Active", cls: "admin-status-dot--active" }
+  }
+
+  const setAccountStatus = async (user: AuthUser, accountStatus: "approved" | "suspended" | "deactivated") => {
+    const result = await adminUpdateUser(user.id, { accountStatus, active: accountStatus !== "deactivated" })
+    if (result.success) showMsg("ok", `Account ${accountStatus}.`)
+    else showMsg("err", result.error || "Status update failed")
   }
 
   // ── Form ──────────────────────────────────────────────────────────
@@ -219,23 +224,10 @@ export default function UserManagement() {
               onChange={(e) => setFormData((d) => ({ ...d, role: e.target.value as AuthRole }))}
             >
               <option value="admin">Admin — Full Administrative Access</option>
-              <option value="viewer">Viewer — Read-Only Public Access</option>
+              <option value="fpo_user" disabled={!editingId}>FPO organization user (registration required)</option>
+              <option value="apu_user" disabled={!editingId}>APU organization user (registration required)</option>
             </select>
           </div>
-
-          {formData.role === "district_officer" && (
-            <div className="admin-field">
-              <label>Assigned District *</label>
-              <input
-                value={formData.district || ""}
-                onChange={(e) => setFormData((d) => ({ ...d, district: e.target.value }))}
-                placeholder="e.g. Raipur (State Capital)"
-              />
-              <small className="admin-field__hint">
-                This officer will only see records from this district
-              </small>
-            </div>
-          )}
 
           {!editingId && (
             <div className="admin-field">
@@ -365,6 +357,11 @@ export default function UserManagement() {
                       >
                         ✏️
                       </button>
+                      {user.id !== auth.currentUser?.id && user.role !== "admin" && user.accountStatus !== "pending" && (
+                        user.accountStatus === "approved" || !user.accountStatus
+                          ? <><button className="admin-action-btn" title="Suspend account" onClick={() => void setAccountStatus(user, "suspended")}>⏸</button><button className="admin-action-btn admin-action-btn--delete" title="Deactivate account" onClick={() => void setAccountStatus(user, "deactivated")}>⏻</button></>
+                          : <button className="admin-action-btn" title="Activate account" onClick={() => void setAccountStatus(user, "approved")}>✓</button>
+                      )}
                       <button
                         className="admin-action-btn"
                         onClick={() => {

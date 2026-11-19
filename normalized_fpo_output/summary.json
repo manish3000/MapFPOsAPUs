@@ -1,0 +1,15 @@
+{
+  "districts": 33,
+  "blocks": 125,
+  "fpos": 229,
+  "crops": 171,
+  "fpo_crops": 419,
+  "production_records": 384,
+  "source_rows": 595,
+  "duplicate_candidates": 2,
+  "weight_conversion_report": 1190,
+  "weight_conversion_summary": 10,
+  "issues": 609,
+  "column_mapping": 40,
+  "merged_ranges": 4015
+}

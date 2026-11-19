@@ -8,6 +8,10 @@ vite.config.*.timestamp-*
 *.tsbuildinfo
 *-debug.log*
 logs/
+backend/backups/
+migration-reports/*.json
+__pycache__/
+*.pyc
 *.log
 .claude-replay.*
 .tmp-*

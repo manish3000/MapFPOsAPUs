@@ -1,7 +1,7 @@
 """SQLAlchemy ORM model for APU records."""
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import String, Boolean, DateTime, Float, Integer, Text, Computed, Index
+from sqlalchemy import JSON, Numeric, String, Boolean, DateTime, Float, Integer, Text, Computed, Index
 from sqlalchemy.orm import Mapped, mapped_column
 from geoalchemy2 import Geometry
 from app.core.database import Base
@@ -21,6 +21,8 @@ class APU(Base):
     apu_name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     district: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     state: Mapped[str] = mapped_column(String(100), default="Chhattisgarh")
+    legal_form: Mapped[str] = mapped_column(String(100), nullable=True)
+    registration_number: Mapped[str] = mapped_column(String(100), nullable=True)
     address: Mapped[str] = mapped_column(Text, nullable=True)
     pincode: Mapped[str] = mapped_column(String(20), nullable=True)
     contact_details: Mapped[str] = mapped_column(String(255), nullable=True)
@@ -38,6 +40,22 @@ class APU(Base):
     processing_capacity: Mapped[str] = mapped_column(String(255), nullable=True)
     procurement_quantity: Mapped[str] = mapped_column(String(255), nullable=True)
     total_land_coverage: Mapped[str] = mapped_column(String(100), nullable=True)
+
+
+    # Derived KG values; original source strings above remain the audit source.
+    produce_quantity_kg: Mapped[float | None] = mapped_column(Numeric(24, 6), nullable=True)
+    available_quantity_for_sale_kg: Mapped[float | None] = mapped_column(Numeric(24, 6), nullable=True)
+    procurement_quantity_kg: Mapped[float | None] = mapped_column(Numeric(24, 6), nullable=True)
+    processing_capacity_kg: Mapped[float | None] = mapped_column(Numeric(24, 6), nullable=True)
+    raw_material_requirements_kg: Mapped[float | None] = mapped_column(Numeric(24, 6), nullable=True)
+    produce_quantity_unit: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    available_quantity_for_sale_unit: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    procurement_quantity_unit: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    processing_capacity_unit: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    raw_material_requirements_unit: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    weight_audit: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    produce_quantity: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    available_quantity_for_sale: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     # Financial
     turnover: Mapped[str] = mapped_column(String(100), nullable=True)
@@ -58,8 +76,10 @@ class APU(Base):
     women_members: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     # Geography
-    latitude: Mapped[float] = mapped_column(Float, default=21.25)
-    longitude: Mapped[float] = mapped_column(Float, default=81.63)
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    location_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    location_source: Mapped[str | None] = mapped_column(String(40), nullable=True)
     location = mapped_column(Geometry(geometry_type="POINT", srid=4326), Computed("ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)", persisted=True), nullable=True)
 
     # Metadata
@@ -80,3 +100,9 @@ class APU(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
     created_by: Mapped[str] = mapped_column(String(100), default="system")
 
+
+
+from sqlalchemy import event
+from app.utils.weights import weight_columns_for_model
+event.listen(APU, "before_insert", weight_columns_for_model)
+event.listen(APU, "before_update", weight_columns_for_model)

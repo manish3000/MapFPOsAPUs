@@ -29,6 +29,8 @@ interface FilterSidebarProps {
   className?: string
   searchQuery?: string
   setSearchQuery?: (query: string) => void
+  highlightedCommodity?: string | null
+  onHighlightCommodity?: (commodity: string | null) => void
 }
 
 export default function FilterSidebar({
@@ -44,17 +46,19 @@ export default function FilterSidebar({
   className,
   searchQuery,
   setSearchQuery,
+  highlightedCommodity = null,
+  onHighlightCommodity,
 }: FilterSidebarProps) {
   const [showMoreFilters, setShowMoreFilters] = useState(false)
 
   const cropOptions = useMemo(() => {
     const crops = new Map<string, string>()
-    for (const crop of [...ALL_CROPS, ...(allMarkers || []).flatMap((marker) => marker.crops || [])]) {
+    for (const crop of [...ALL_CROPS, ...(allMarkers || []).flatMap((marker) => marker.crops || []), ...(highlightedCommodity ? [highlightedCommodity] : [])]) {
       const value = crop.trim()
       if (value && !crops.has(value.toLocaleLowerCase())) crops.set(value.toLocaleLowerCase(), value)
     }
     return Array.from(crops.values())
-  }, [allMarkers])
+  }, [allMarkers, highlightedCommodity])
 
   const availableBlocks = useMemo(() => {
     if (!filters.district || filters.district === "all") return []
@@ -83,6 +87,7 @@ export default function FilterSidebar({
 
   const clearCrops = () => {
     setFilters((prev) => ({ ...prev, crops: [] }))
+    onHighlightCommodity?.(null)
   }
 
   const selectAllCrops = () => {
@@ -126,7 +131,9 @@ export default function FilterSidebar({
         searchQuery={searchQuery || ""}
         setSearchQuery={setSearchQuery}
         setFilters={setFilters}
-        onReset={onReset}
+        onReset={() => { onReset(); onHighlightCommodity?.(null) }}
+        highlightedCommodity={highlightedCommodity}
+        onHighlightCommodity={onHighlightCommodity}
       />
 
       {/* Grid Filters */}
@@ -136,7 +143,7 @@ export default function FilterSidebar({
           <div className="segmented-control entity-type-control" role="group" aria-label="Filter by entity type">
             {([
               ["all", "All"],
-              ["fpo", "FPU"],
+              ["fpo", "FPO"],
               ["apu", "APU"],
             ] as const).map(([value, label]) => (
               <button
@@ -155,6 +162,7 @@ export default function FilterSidebar({
         {/* Data Source Filter: Official vs Sample */}
         <div className="filter-group">
           <label className="filter-label">Data Registry Source</label>
+          <button type="button" className={`segmented-btn ${filters.dataSource === "master" ? "segmented-btn--active" : ""}`} onClick={() => setFilters((f) => ({ ...f, dataSource: "master" }))}>Cleaned FPO master + APUs</button>
           <div className="segmented-control">
             <button
               type="button"
@@ -206,6 +214,7 @@ export default function FilterSidebar({
                     ...f,
                     state: "all",
                     district: "all",
+                    tehsil: "all",
                     block: "all",
                     division: "all",
                   }))
@@ -223,6 +232,8 @@ export default function FilterSidebar({
                 ...f,
                 state: newState,
                 district: "all",
+                tehsil: "all",
+                block: "all",
                 division: "all",
               }))
             }}
@@ -255,7 +266,7 @@ export default function FilterSidebar({
                 type="button"
                 className="clear-link-sm location-reset-btn"
                 title="Reset district and block filters"
-                onClick={() => setFilters((f) => ({ ...f, district: "all", block: "all", division: "all" }))}
+                onClick={() => setFilters((f) => ({ ...f, district: "all", block: "all", tehsil: "all", division: "all" }))}
               >
                 Reset
               </button>
@@ -265,7 +276,7 @@ export default function FilterSidebar({
             value={filters.district}
             onChange={(e) => {
               const newDistrict = e.target.value
-              setFilters((f) => ({ ...f, district: newDistrict, block: "all", division: "all" }))
+              setFilters((f) => ({ ...f, district: newDistrict, block: "all", tehsil: "all", division: "all" }))
             }}
             className="filter-input-select"
           >
@@ -389,14 +400,15 @@ export default function FilterSidebar({
           </div>
           <div className="crops-chips-container">
             {cropOptions.map((crop) => {
-              const active = filters.crops.includes(crop)
+              const cropHighlighted = highlightedCommodity?.toLocaleLowerCase() === crop.toLocaleLowerCase()
+              const active = filters.crops.includes(crop) || cropHighlighted
               return (
                 <button
                   key={crop}
                   type="button"
-                  onClick={() => toggleCrop(crop)}
-                  className={`crop-chip ${active ? "crop-chip--active" : ""}`}
-                  title={crop}
+                  onClick={() => cropHighlighted ? onHighlightCommodity?.(null) : toggleCrop(crop)}
+                  className={`crop-chip ${filters.crops.includes(crop) ? "crop-chip--active" : ""} ${cropHighlighted ? "crop-chip--highlighted" : ""}`}
+                  title={cropHighlighted ? `${crop} highlighted on map` : crop}
                   aria-label={`${crop}${active ? ", selected" : ""}`}
                   aria-pressed={active}
                 >
@@ -410,7 +422,7 @@ export default function FilterSidebar({
         </div>
 
         {/* Health Score Slider */}
-        <div className="filter-group filter-group--disabled">
+        <div className="filter-group">
           <div className="filter-label-row">
             <label className="filter-label">Min Health Score</label>
             <strong className="filter-val-badge">{filters.healthMin} – 100</strong>
@@ -421,8 +433,8 @@ export default function FilterSidebar({
             max={95}
             step={5}
             value={filters.healthMin}
-            disabled
-            aria-label="Minimum health score filter is disabled"
+            onChange={(event) => setFilters((previous) => ({ ...previous, healthMin: Number(event.target.value) }))}
+            aria-label="Minimum health score"
             className="interactive-slider"
           />
           <div className="slider-ticks">
@@ -434,7 +446,7 @@ export default function FilterSidebar({
         </div>
 
         {/* Border Distance Slider */}
-        <div className="filter-group filter-group--disabled">
+        <div className="filter-group">
           <div className="filter-label-row">
             <label className="filter-label">Border Proximity Radius</label>
             <strong className="filter-val-badge">{filters.maxDistance} km</strong>
@@ -445,8 +457,8 @@ export default function FilterSidebar({
             max={200}
             step={10}
             value={filters.maxDistance}
-            disabled
-            aria-label="Border proximity radius filter is disabled"
+            onChange={(event) => setFilters((previous) => ({ ...previous, maxDistance: Number(event.target.value) }))}
+            aria-label="Maximum distance from the Chhattisgarh border for neighboring-state organizations"
             className="interactive-slider"
           />
         </div>
@@ -636,6 +648,8 @@ interface AppliedFiltersProps {
   setSearchQuery?: (query: string) => void
   setFilters: React.Dispatch<React.SetStateAction<AppFilters>>
   onReset: () => void
+  highlightedCommodity?: string | null
+  onHighlightCommodity?: (commodity: string | null) => void
 }
 
 function AppliedFilters({
@@ -644,18 +658,21 @@ function AppliedFilters({
   setSearchQuery,
   setFilters,
   onReset,
+  highlightedCommodity,
+  onHighlightCommodity,
 }: AppliedFiltersProps) {
   const items: { key: string; label: string; remove: () => void; crop?: string }[] = []
   const add = (key: string, label: string, remove: () => void) => items.push({ key, label, remove })
   if (filters.type !== "all") {
-    add("type", `Type: ${filters.type === "fpo" ? "FPU" : "APU"}`, () => setFilters((f) => ({ ...f, type: "all" })))
+    add("type", `Type: ${filters.type === "fpo" ? "FPO" : "APU"}`, () => setFilters((f) => ({ ...f, type: "all" })))
   }
   if (filters.state && filters.state !== "all") {
-    add("state", `State: ${filters.state}`, () => setFilters((f) => ({ ...f, state: "all", district: "all", block: "all", division: "all" })))
+    add("state", `State: ${filters.state}`, () => setFilters((f) => ({ ...f, state: "all", district: "all", block: "all", tehsil: "all", division: "all" })))
   }
   if (filters.division && filters.division !== "all") add("division", `Division: ${filters.division}`, () => setFilters((f) => ({ ...f, division: "all" })))
-  if (filters.district !== "all") add("district", `District: ${filters.district}`, () => setFilters((f) => ({ ...f, district: "all", block: "all", division: "all" })))
+  if (filters.district !== "all") add("district", `District: ${filters.district}`, () => setFilters((f) => ({ ...f, district: "all", block: "all", tehsil: "all", division: "all" })))
   if (filters.block && filters.block !== "all") add("block", `Block: ${filters.block}`, () => setFilters((f) => ({ ...f, block: "all" })))
+  if (filters.tehsil && filters.tehsil !== "all") add("tehsil", `Tehsil: ${filters.tehsil}`, () => setFilters((f) => ({ ...f, tehsil: "all" })))
   if (filters.processingFacility && filters.processingFacility !== "all") {
     add("facility", `Facility: ${filters.processingFacility === "yes" ? "With Processing" : "No Facility"}`, () => setFilters((f) => ({ ...f, processingFacility: "all" })))
   }
@@ -666,7 +683,7 @@ function AppliedFilters({
     add("agency", `Agency: ${filters.promotingAgency}`, () => setFilters((f) => ({ ...f, promotingAgency: "all" })))
   }
   if (filters.dataSource && filters.dataSource !== "all") {
-    add("source", `Source: ${filters.dataSource === "official" ? "Official" : "Sample"}`, () => setFilters((f) => ({ ...f, dataSource: "all" })))
+    add("source", `Source: ${filters.dataSource === "master" ? "Cleaned master" : filters.dataSource === "official" ? "Official" : "Sample"}`, () => setFilters((f) => ({ ...f, dataSource: "all" })))
   }
   if (filters.lifecycle !== "all") add("lifecycle", `Stage: ${filters.lifecycle}`, () => setFilters((f) => ({ ...f, lifecycle: "all" })))
   if (filters.availability !== "all") add("availability", `Availability: ${filters.availability}`, () => setFilters((f) => ({ ...f, availability: "all" })))
@@ -678,6 +695,14 @@ function AppliedFilters({
       remove: () => setFilters((f) => ({ ...f, crops: f.crops.filter((item) => item !== crop) })),
     })
   })
+  if (highlightedCommodity && !filters.crops.some((crop) => crop.toLocaleLowerCase() === highlightedCommodity.toLocaleLowerCase())) {
+    items.push({
+      key: `highlight-crop-${highlightedCommodity}`,
+      label: `Highlighted: ${highlightedCommodity}`,
+      crop: highlightedCommodity,
+      remove: () => onHighlightCommodity?.(null),
+    })
+  }
   if (filters.verifiedOnly) add("verified", "Verified only", () => setFilters((f) => ({ ...f, verifiedOnly: false })))
   if (searchQuery.trim()) add("search", `Search: “${searchQuery}”`, () => setSearchQuery?.(""))
 

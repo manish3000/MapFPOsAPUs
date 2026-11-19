@@ -1,30 +1,290 @@
-import { BLOCK_COORDINATES, PINCODE_DIRECTORY, DISTRICT_COORDINATES } from "../admin/components/geoData"
+import { BLOCK_COORDINATES, PINCODE_DIRECTORY, DISTRICT_COORDINATES, getBlocksForDistrict } from "../admin/components/geoData"
 
 export interface CoordinateResult {
-  lat: number
-  lng: number
-  source: "coordinates" | "village" | "pincode" | "block" | "city" | "district" | "default"
+  lat: number | null
+  lng: number | null
+  source: "verified_coordinates" | "coordinates" | "village_pin_district" | "village_district" | "pincode" | "block" | "district" | "state" | "unavailable"
+  accuracy: "verified" | "high" | "medium" | "approximate" | "unavailable"
+  verified: boolean
+  routeable: boolean
+  label: string
 }
 
-/**
- * Extracts a 6-digit Indian Postal PIN code from an address or text string
- */
+export type RoutableOrganization = Parameters<typeof resolveMarkerCoordinates>[0] & {
+  name?: string
+  registrationNumber?: string
+  type?: string
+  registeredAddress?: string
+}
+
+const GEOCODE_CACHE_KEY = "fpo-apu-geocode-cache-v1"
+const geocodeCache = new Map<string, CoordinateResult>()
+let lastGeocodeRequestAt = 0
+let geocodeQueue: Promise<void> = Promise.resolve()
+
+function coordinateCacheKey(item: RoutableOrganization): string {
+  const addressParts = (item.address || item.fpoAddress || item.registeredAddress || "").split(",").map((part) => part.trim()).filter(Boolean)
+  return [
+    item.registrationNumber || item.name || "",
+    item.village || item.locality || addressParts[0] || "",
+    item.pincode || extractPincode(item.address || item.fpoAddress || item.registeredAddress),
+    item.block || "",
+    item.tehsil || "",
+    item.district || "",
+    item.state || "",
+  ].map((part) => normalize(String(part || ""))).join("|")
+}
+
+function readCachedCoordinates(item: RoutableOrganization): CoordinateResult | null {
+  const key = coordinateCacheKey(item)
+  const memoryValue = geocodeCache.get(key)
+  if (memoryValue) return memoryValue
+  try {
+    const storage = JSON.parse(localStorage.getItem(GEOCODE_CACHE_KEY) || "{}") as Record<string, CoordinateResult>
+    const storedValue = storage[key]
+    if (storedValue && Number.isFinite(storedValue.lat) && Number.isFinite(storedValue.lng)) {
+      geocodeCache.set(key, storedValue)
+      return storedValue
+    }
+  } catch {
+    // Storage may be unavailable in private browsing; the in-memory cache remains useful.
+  }
+  return null
+}
+
+function cacheCoordinates(item: RoutableOrganization, result: CoordinateResult): void {
+  const key = coordinateCacheKey(item)
+  geocodeCache.set(key, result)
+  try {
+    const storage = JSON.parse(localStorage.getItem(GEOCODE_CACHE_KEY) || "{}") as Record<string, CoordinateResult>
+    storage[key] = result
+    localStorage.setItem(GEOCODE_CACHE_KEY, JSON.stringify(storage))
+  } catch {
+    // Continue without persistent caching when browser storage is unavailable.
+  }
+}
+
+const compactText = (value: string) => normalize(value)
+const textMatches = (candidate: string, expected: string) => {
+  const normalizedCandidate = compactText(candidate)
+  const normalizedExpected = compactText(expected)
+  return Boolean(normalizedCandidate && normalizedExpected && (
+    normalizedCandidate === normalizedExpected ||
+    normalizedCandidate.includes(normalizedExpected) ||
+    normalizedExpected.includes(normalizedCandidate)
+  ))
+}
+
+function isCrossValidatedResult(
+  address: Record<string, string | undefined>,
+  displayName: string,
+  item: RoutableOrganization,
+  required: { village?: string; pincode?: string; block?: string; tehsil?: string },
+): boolean {
+  if (address.country && !textMatches(address.country, "India")) return false
+  const district = item.district?.trim()
+  const districtParts = [address.state_district, address.district, address.county, address.city_district, address.municipality, address.city]
+    .filter((part): part is string => Boolean(part))
+  if (district && districtParts.length && !districtParts.some((part) => textMatches(part, district))) return false
+  if (district && !districtParts.length && !textMatches(displayName, district)) return false
+
+  if (item.state?.trim() && address.state && !textMatches(address.state, item.state)) return false
+  if (required.pincode) {
+    const resultPin = address.postcode?.replace(/\D/g, "")
+    if (resultPin && resultPin !== required.pincode) return false
+    if (!resultPin && !displayName.includes(required.pincode)) return false
+  }
+  if (required.village) {
+    const villageParts = [address.village, address.hamlet, address.locality, address.suburb, address.neighbourhood, address.town, address.city]
+      .filter((part): part is string => Boolean(part))
+    if (villageParts.length && !villageParts.some((part) => textMatches(part, required.village!))) return false
+    if (!villageParts.length && !textMatches(displayName, required.village)) return false
+  }
+  for (const [key, expected] of [["block", required.block], ["tehsil", required.tehsil]] as const) {
+    if (!expected) continue
+    const adminParts = [address.subdistrict, address.county, address.municipality, address.city_district, address.town, address.city]
+      .filter((part): part is string => Boolean(part))
+    if (adminParts.length && !adminParts.some((part) => textMatches(part, expected)) && textMatches(displayName, expected) === false) {
+      // Administrative levels are inconsistent across OSM records. Only reject
+      // when an explicit level contradicts the requested block/tehsil.
+      const explicit = key === "tehsil" ? address.subdistrict : address.municipality || address.subdistrict
+      if (explicit && !textMatches(explicit, expected)) return false
+    }
+  }
+  return true
+}
+
+interface GeocodeCandidate {
+  lat: string
+  lon: string
+  display_name: string
+  address?: Record<string, string | undefined>
+}
+
+interface GeocodeTier {
+  query: string
+  source: CoordinateResult["source"]
+  label: string
+  required: { village?: string; pincode?: string; block?: string; tehsil?: string }
+}
+
+async function waitForGeocodeSlot(signal?: AbortSignal): Promise<void> {
+  let release!: () => void
+  const previous = geocodeQueue
+  geocodeQueue = new Promise<void>((resolve) => { release = resolve })
+  await previous
+  try {
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError")
+    const waitMs = Math.max(0, 1100 - (Date.now() - lastGeocodeRequestAt))
+    if (waitMs > 0) {
+      await new Promise<void>((resolve, reject) => {
+        const timer = globalThis.setTimeout(() => {
+          signal?.removeEventListener("abort", onAbort)
+          resolve()
+        }, waitMs)
+        const onAbort = () => {
+          globalThis.clearTimeout(timer)
+          reject(new DOMException("Aborted", "AbortError"))
+        }
+        signal?.addEventListener("abort", onAbort, { once: true })
+      })
+    }
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError")
+    lastGeocodeRequestAt = Date.now()
+  } finally {
+    release()
+  }
+}
+
+async function nominatimSearch(
+  query: string,
+  signal?: AbortSignal,
+): Promise<GeocodeCandidate[]> {
+  await waitForGeocodeSlot(signal)
+  const baseUrl = (import.meta.env.VITE_GEOCODER_BASE_URL || "https://nominatim.openstreetmap.org").replace(/\/+$/, "")
+  const url = new URL(`${baseUrl}/search`)
+  url.search = new URLSearchParams({ q: query, format: "jsonv2", addressdetails: "1", limit: "5", countrycodes: "in" }).toString()
+  const response = await fetch(url, { signal, headers: { Accept: "application/json" }, referrerPolicy: "origin" })
+  if (!response.ok) throw new Error(`Geocoding failed (${response.status})`)
+  return await response.json() as GeocodeCandidate[]
+}
+
+function estimatedResult(
+  lat: number,
+  lng: number,
+  source: CoordinateResult["source"],
+  accuracy: CoordinateResult["accuracy"],
+  detail: string,
+  provider = "",
+): CoordinateResult {
+  return {
+    lat,
+    lng,
+    source,
+    accuracy,
+    verified: false,
+    routeable: true,
+    label: `Estimated location${provider ? ` · ${provider}` : ""} · ${detail}`,
+  }
+}
+
+/** Resolve a real GPS point or a clearly identified approximate address point for routing. */
+export async function resolveRoutableCoordinates(
+  item: RoutableOrganization,
+  options: { signal?: AbortSignal; geocode?: boolean } = {},
+): Promise<CoordinateResult> {
+  const direct = resolveMarkerCoordinates(item)
+  if (direct.source === "verified_coordinates") return direct
+  const cached = readCachedCoordinates(item)
+  if (cached) return cached
+
+  const addressParts = (item.address || item.fpoAddress || item.registeredAddress || "").split(",").map((part) => part.trim()).filter(Boolean)
+  const village = (item.village || item.locality || addressParts[0] || "").trim()
+  const district = (item.district || "").trim()
+  const pin = String(item.pincode || extractPincode(item.address || item.fpoAddress || item.registeredAddress) || "").replace(/\D/g, "")
+  const block = (item.block || "").trim()
+  const tehsil = (item.tehsil || "").trim()
+  const state = (item.state || "Chhattisgarh").trim()
+  const locationTiers: GeocodeTier[] = []
+  if (village && pin && district) locationTiers.push({ query: [village, pin, district, state, "India"].join(", "), source: "village_pin_district", label: "Village + PIN + District", required: { village, pincode: pin } })
+  if (village && district) locationTiers.push({ query: [village, district, state, "India"].join(", "), source: "village_district", label: "Village + District", required: { village } })
+  if (pin && district) locationTiers.push({ query: [pin, district, state, "India"].join(", "), source: "pincode", label: "PIN + District", required: { pincode: pin } })
+  if (block && district) locationTiers.push({ query: [block, district, state, "India"].join(", "), source: "block", label: "Block + District", required: { block } })
+  if (tehsil && district) locationTiers.push({ query: [tehsil, district, state, "India"].join(", "), source: "block", label: "Tehsil + District", required: { tehsil } })
+  if (district) locationTiers.push({ query: [district, state, "India"].join(", "), source: "district", label: "District representative point", required: {} })
+
+  if (options.geocode !== false) {
+    for (const tier of locationTiers) {
+      try {
+        const candidates = await nominatimSearch(tier.query, options.signal)
+        const match = candidates.find((candidate) => {
+          const lat = Number(candidate.lat)
+          const lng = Number(candidate.lon)
+          return Number.isFinite(lat) && Number.isFinite(lng) && lat >= 5 && lat <= 38 && lng >= 68 && lng <= 98
+            && isCrossValidatedResult(candidate.address || {}, candidate.display_name || "", item, tier.required)
+        })
+        if (!match) continue
+        const result = estimatedResult(Number(match.lat), Number(match.lon), tier.source, tier.source === "district" || tier.source === "block" ? "approximate" : "high", tier.label, "OpenStreetMap")
+        cacheCoordinates(item, result)
+        return result
+      } catch (error) {
+        if (options.signal?.aborted) throw error
+        // Try the next, less specific location tier if this query fails.
+      }
+    }
+  }
+
+  // The bundled PIN/block/district reference points are explicitly approximate;
+  // they are valid route fallbacks when OSM has no better geocoded result.
+  if (direct.lat !== null && direct.lng !== null && !["state", "unavailable"].includes(direct.source)) {
+    const fallback = estimatedResult(direct.lat, direct.lng, direct.source, direct.accuracy, direct.label)
+    cacheCoordinates(item, fallback)
+    return fallback
+  }
+  return unavailable
+}
+
 export function extractPincode(text?: string | null): string | null {
   if (!text) return null
-  const clean = String(text).trim()
-  const match = clean.match(/\b([1-9]\d{5})\b/)
-  return match ? match[1] : null
+  const match = String(text).trim().match(/\b([1-9]\d{5})\b/)
+  return match?.[1] || null
+}
+
+const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase().replace(/[^a-z0-9]/g, "")
+
+function coordinateResult(lat: number, lng: number, source: CoordinateResult["source"], accuracy: CoordinateResult["accuracy"], label: string, verified = false): CoordinateResult {
+  return {
+    lat,
+    lng,
+    source,
+    accuracy,
+    verified,
+    // This synchronous resolver marks approximate points for display only.
+    // The async route resolver may explicitly allow them with an estimated label.
+    routeable: source === "verified_coordinates" || source === "coordinates",
+    label,
+  }
+}
+
+const unavailable: CoordinateResult = {
+  lat: null,
+  lng: null,
+  source: "unavailable",
+  accuracy: "unavailable",
+  verified: false,
+  routeable: false,
+  label: "Location unavailable",
 }
 
 /**
- * Resolve in order of precision: explicit coordinates, village/locality, PIN,
- * block/tehsil, then city/town and district.
+ * Resolve the best synchronous map point. Approximate references are labeled
+ * and remain non-routeable here; the async route resolver handles estimates.
  */
 export function resolveMarkerCoordinates(item: {
-  x?: number
-  y?: number
-  latitude?: number
-  longitude?: number
+  x?: number | null
+  y?: number | null
+  latitude?: number | null
+  longitude?: number | null
   pincode?: string
   address?: string
   fpoAddress?: string
@@ -33,144 +293,80 @@ export function resolveMarkerCoordinates(item: {
   village?: string
   locality?: string
   block?: string
+  tehsil?: string
   state?: string
+  locationVerified?: boolean
+  locationSource?: string
+  name?: string
+  registrationNumber?: string
+  type?: string
+  registeredAddress?: string
 }): CoordinateResult {
   const rawLat = item.y !== undefined ? item.y : item.latitude
   const rawLng = item.x !== undefined ? item.x : item.longitude
-  const normalized = (value: string) => value.trim().toLowerCase().replace(/[^a-z0-9]/g, "")
-  const blockName = item.block ? normalized(item.block) : ""
-  const blockCoords = Object.entries(BLOCK_COORDINATES).find(([name]) => normalized(name) === blockName)?.[1]
-  const districtName = item.district ? normalized(item.district) : ""
-  const districtCoords = Object.entries(DISTRICT_COORDINATES).find(([name]) => normalized(name) === districtName)?.[1]
+  const validCoordinates = typeof rawLat === "number" && Number.isFinite(rawLat) && rawLat >= 5 && rawLat <= 38
+    && typeof rawLng === "number" && Number.isFinite(rawLng) && rawLng >= 68 && rawLng <= 98
+    && !(Math.abs(rawLat - 21.25) < 0.000001 && Math.abs(rawLng - 81.63) < 0.000001)
+  const district = normalize(item.district || "")
+  const address = item.address || item.fpoAddress || item.registeredAddress
+  const pin = String(item.pincode || extractPincode(address) || "").replace(/\D/g, "")
+  const addressParts = (address || "").split(",").map((part) => part.trim()).filter(Boolean)
+  const village = item.village || item.locality || addressParts[0] || ""
 
-  // 1. Primary: Check valid explicit latitude and longitude
-  const isDefaultImportedPlaceholder =
-    typeof rawLat === "number" &&
-    typeof rawLng === "number" &&
-    Math.abs(rawLat - 21.25) < 0.000001 &&
-    Math.abs(rawLng - 81.63) < 0.000001
-  const isDistrictCenterPlaceholder =
-    Boolean(blockCoords && districtCoords) &&
-    typeof rawLat === "number" && typeof rawLng === "number" &&
-    Math.abs(rawLat - districtCoords!.lat) < 0.0002 &&
-    Math.abs(rawLng - districtCoords!.lng) < 0.0002
-
-  const hasValidCoordinates =
-    !isDefaultImportedPlaceholder &&
-    !isDistrictCenterPlaceholder &&
-    typeof rawLat === "number" &&
-    !isNaN(rawLat) &&
-    rawLat !== 0 &&
-    typeof rawLng === "number" &&
-    !isNaN(rawLng) &&
-    rawLng !== 0 &&
-    rawLat >= 5 &&
-    rawLat <= 38 &&
-    rawLng >= 68 &&
-    rawLng <= 98
-
-  if (hasValidCoordinates) {
-    return {
-      lat: rawLat,
-      lng: rawLng,
-      source: "coordinates",
-    }
+  if (validCoordinates && item.locationVerified === true) {
+    return coordinateResult(rawLat as number, rawLng as number, "verified_coordinates", "verified", "Verified GPS coordinates", true)
   }
 
-  const localPlaceCoordinates = (placeName?: string) => {
-    if (!placeName?.trim()) return null
-    const place = normalized(placeName)
-    if (!place) return null
-    // Match known postal-office/locality names in the bundled coordinate
-    // directory. This provides a locality-level point without network access.
-    const match = Object.values(PINCODE_DIRECTORY).find((entry) => {
-      const areaName = normalized(entry.area.split("/")[0].replace(/\b(?:ho|so|bo)\b/gi, ""))
-      return areaName === place || (areaName.length >= 4 && place === areaName)
-    })
-    return match ? { lat: match.lat, lng: match.lng } : null
+  const cachedCoordinates = readCachedCoordinates(item)
+  if (cachedCoordinates) return cachedCoordinates
+
+  const findLocality = (name: string, requirePin: boolean) => {
+    const locality = normalize(name)
+    if (!locality) return null
+    return Object.values(PINCODE_DIRECTORY).find((entry) => {
+      const areaTokens = entry.area.split(/[\/;,]/).map(normalize).filter(Boolean)
+      const localityMatches = areaTokens.some((area) => area === locality || (locality.length >= 4 && (area.includes(locality) || locality.includes(area))))
+      const districtMatches = !district || normalize(entry.district).includes(district) || district.includes(normalize(entry.district))
+      return localityMatches && districtMatches && (!requirePin || (pin.length === 6 && entry.pincode === pin))
+    }) || null
   }
 
-  // 2. Village / locality: exact match against known postal locality points.
-  const addressParts = (item.address || item.fpoAddress || "").split(",").map((part) => part.trim()).filter(Boolean)
-  const addressLocality = addressParts[0]
-  for (const locality of [item.village, item.locality, addressLocality]) {
-    const placeCoords = localPlaceCoordinates(locality)
-    if (placeCoords) return { ...placeCoords, source: "village" }
-  }
+  const villageAndPin = findLocality(village, true)
+  if (villageAndPin?.lat !== null && villageAndPin?.lng !== null && villageAndPin) return coordinateResult(villageAndPin.lat, villageAndPin.lng, "village_pin_district", "medium", "Village matched to PIN reference point")
 
-  // When imported coordinates are only the district center (or absent), use a
-  // representative point inside the recorded block so units do not pile up at
-  // the district headquarters. Exact village/locality matches still take priority.
-  const blockLocality = localPlaceCoordinates(item.block)
-  if (blockLocality) return { ...blockLocality, source: "block" }
-  if (blockCoords) return { ...blockCoords, source: "block" }
+  const villageAndDistrict = findLocality(village, false)
+  if (villageAndDistrict?.lat !== null && villageAndDistrict?.lng !== null && villageAndDistrict) return coordinateResult(villageAndDistrict.lat, villageAndDistrict.lng, "village_district", "medium", "Village matched to local reference point")
 
-  // 3. PIN code lookup (explicit or extracted from address string).
-  let pin = item.pincode ? String(item.pincode).trim().replace(/[^0-9]/g, "") : ""
-  if (!/^[1-9]\d{5}$/.test(pin)) {
-    const addr = item.address || item.fpoAddress || ""
-    const match = addr.match(/\b([1-9]\d{5})\b/)
-    pin = match?.[1] || ""
+  // Explicit but unverified coordinates are retained after the stronger
+  // village joins and before broad PIN/block/district representatives.
+  if (validCoordinates && !["pincode", "block", "district", "state", "unavailable"].includes(item.locationSource || "")) {
+    return coordinateResult(rawLat as number, rawLng as number, "coordinates", "medium", "Provided coordinates · unverified")
   }
 
   if (/^[1-9]\d{5}$/.test(pin)) {
-    // A. Check exact PIN in verified directory
     const pinData = PINCODE_DIRECTORY[pin]
-    if (pinData && pinData.lat && pinData.lng) {
-      return {
-        lat: pinData.lat,
-        lng: pinData.lng,
-        source: "pincode",
-      }
-    }
-
-    // B. Chhattisgarh Postal Circle sub-prefix mapping (49xxxx)
-    if (pin.startsWith("49")) {
-      const prefix = pin.slice(0, 3)
-      const lastDigits = parseInt(pin.slice(3), 10) || 100
-      // Micro offset derived from PIN code digits to disperse nearby offices (~1-3 km)
-      const offsetLat = ((lastDigits % 30) - 15) * 0.003
-      const offsetLng = (((lastDigits * 7) % 30) - 15) * 0.003
-
-      let baseCoords = { lat: 21.2514, lng: 81.6296 } // Raipur default
-      if (prefix === "492") baseCoords = { lat: 21.2514, lng: 81.6296 } // Raipur
-      else if (prefix === "491") baseCoords = { lat: 21.1904, lng: 81.2849 } // Durg / Rajnandgaon
-      else if (prefix === "493") baseCoords = { lat: 21.4500, lng: 81.8500 } // Baloda Bazar / Mahasamund
-      else if (prefix === "494") baseCoords = { lat: 19.0744, lng: 82.0076 } // Bastar / Jagdalpur / Sukma
-      else if (prefix === "495") baseCoords = { lat: 22.0796, lng: 82.1391 } // Bilaspur / Korba
-      else if (prefix === "496") baseCoords = { lat: 21.8974, lng: 83.3950 } // Raigarh / Jashpur
-      else if (prefix === "497") baseCoords = { lat: 23.1197, lng: 83.1989 } // Surguja / Ambikapur / Koriya
-
-      return {
-        lat: Number((baseCoords.lat + offsetLat).toFixed(4)),
-        lng: Number((baseCoords.lng + offsetLng).toFixed(4)),
-        source: "pincode",
-      }
-    }
+    const districtMatches = !district || !pinData || normalize(pinData.district).includes(district) || district.includes(normalize(pinData.district))
+    if (pinData && districtMatches && pinData.lat !== null && pinData.lng !== null) return coordinateResult(pinData.lat, pinData.lng, "pincode", "medium", `PIN ${pin} reference point`)
   }
 
-  // 5. City / town fallback, then district as the broadest available point.
-  const addressCity = [...addressParts].reverse().map((part) => part.replace(/\b[1-9]\d{5}\b/g, "").replace(/[-–]+\s*$/, "").trim()).find(
-    (part) => part && normalized(part) !== normalized(item.state || "") && !/^india$/i.test(part),
-  )
-  for (const [placeName, source] of [[item.city || addressCity, "city"], [item.district, "district"]] as const) {
-    if (!placeName) continue
-    const localCoords = localPlaceCoordinates(placeName)
-    if (localCoords) return { ...localCoords, source }
-    const normalizedPlace = normalized(placeName)
-    const placeCoords = DISTRICT_COORDINATES[placeName.trim()] || Object.entries(DISTRICT_COORDINATES).find(
-      ([key]) => {
-        const normalizedKey = normalized(key)
-        return normalizedKey === normalizedPlace || normalizedPlace.startsWith(normalizedKey)
-      },
-    )?.[1]
-    if (placeCoords) return { lat: placeCoords.lat, lng: placeCoords.lng, source }
+  const blockOrTehsil = item.block || item.tehsil
+  if (blockOrTehsil) {
+    const blockName = normalize(blockOrTehsil)
+    const blockPoint = Object.entries(BLOCK_COORDINATES).find(([name]) => normalize(name) === blockName)?.[1]
+    const districtBlocks = getBlocksForDistrict(item.district)
+    const districtValidated = !item.district || districtBlocks.some((name) => normalize(name) === blockName)
+    if (blockPoint && districtValidated) return coordinateResult(blockPoint.lat, blockPoint.lng, "block", "approximate", `${item.block ? "Block" : "Tehsil"} representative point`)
   }
 
-  // 4. Default: Center of Chhattisgarh
-  return {
-    lat: 21.2514,
-    lng: 81.6296,
-    source: "default",
+  if (item.district) {
+    const districtPoint = DISTRICT_COORDINATES[item.district.trim()] || Object.entries(DISTRICT_COORDINATES).find(([name]) => normalize(name) === district)?.[1]
+    if (districtPoint) return coordinateResult(districtPoint.lat, districtPoint.lng, "district", "approximate", "District representative point")
   }
+
+  if (normalize(item.state || "") === "chhattisgarh") {
+    // Centroid of the bundled Chhattisgarh state boundary, not an organization point.
+    return coordinateResult(21.265687, 82.041018, "state", "approximate", "Chhattisgarh state representative point")
+  }
+
+  return unavailable
 }

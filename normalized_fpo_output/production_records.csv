@@ -1,0 +1,385 @@
+﻿production_id,fpo_id,crop_id,source_row,product_name,produce_quantity_raw,sale_quantity_raw,produce_quantity,produce_unit,sale_quantity,sale_unit,requires_review,produce_quantity_kg,sale_quantity_kg,produce_quantity_status,sale_quantity_status
+production_072f92a492acb670d67d11e0,fpo_072f92a492acb670d67d11e0,,2,Paddy,,,,,,,True,,,missing,missing
+production_f80cca6e0bff4198a1be0593,fpo_072f92a492acb670d67d11e0,,3,Tamarind,,,,,,,True,,,missing,missing
+production_e67ce24ec11b2bcb8cf43dac,fpo_072f92a492acb670d67d11e0,,4,Mahuwa,,,,,,,True,,,missing,missing
+production_7f6155715fc6556b3772502e,fpo_072f92a492acb670d67d11e0,,5,Custard Apple Collection,,,,,,,True,,,missing,missing
+production_dabd34602ab7679c7be127e2,fpo_dabd34602ab7679c7be127e2,crop_fec99702b2509bbdac67baf9,7,PULSES ( CHANA DAL AND ARHAR DAL),ARHAR - 300 KG,300 KG - ARHAR DAL,,,,,True,,,invalid,invalid
+production_f026a0ca634db1b816c57573,fpo_dabd34602ab7679c7be127e2,crop_fec99702b2509bbdac67baf9,8,,CHANA -200 KG,100 KG - CHANA DAL,,,,,True,,,invalid,invalid
+production_501b581400bc8c4effdff74a,fpo_dabd34602ab7679c7be127e2,,9,IMLEE CANDY,,70 KG - IMLEE CANDY,,,,,True,,,missing,invalid
+production_40b19a18c724b72db37f4915,fpo_dabd34602ab7679c7be127e2,,10,IMLEE LADDU,,,,,,,False,,,missing,missing
+production_459b7f2a84fdd11e617ee46b,fpo_dabd34602ab7679c7be127e2,,11,IMLEE PICKLE,,50 KG - IMLEE PICKLE,,,,,True,,,missing,invalid
+production_95e051783ecba6271c0934fe,fpo_dabd34602ab7679c7be127e2,,12,BER MURABBA,,50 KG - BER MURBBA,,,,,True,,,missing,invalid
+production_d4d0923612144209b2cd714c,fpo_dabd34602ab7679c7be127e2,,13,JIMIKAND PICKLE,,50 KG - JIMIKAND PICKLE,,,,,True,,,missing,invalid
+production_b58a9aba32e9f714efaf2154,fpo_b58a9aba32e9f714efaf2154,,16,Mango Pickle,Mango Pickle 100 Kg,All Pickle,,,,,True,,,invalid,invalid
+production_ededde5ad1f2e560ec917659,fpo_b58a9aba32e9f714efaf2154,,17,Leman Pickle,,,,,,,True,,,missing,missing
+production_755a2cc9a82a10871e5ed257,fpo_b58a9aba32e9f714efaf2154,,18,Chili Pickle Morenga Pickle,,,,,,,True,,,missing,missing
+production_c8f4de805143665319ec0898,fpo_c8f4de805143665319ec0898,,19,POND LINER,,,,,,,False,,,missing,missing
+production_61679a4aa8ccc459db3dbdfd,fpo_61679a4aa8ccc459db3dbdfd,,20,RICE,NILL,NILL,,,,,True,,,invalid,invalid
+production_7069b2f2ce87652e279b75e5,fpo_61679a4aa8ccc459db3dbdfd,,21,SPICE,,,,,,,True,,,missing,missing
+production_42e0040af37274703260a85d,fpo_42e0040af37274703260a85d,,30,Mango Pickle,"Mango Pickle ,Leman Pickle100 Kg",,,,,,True,,,invalid,missing
+production_553c32907e60537cd60a33d1,fpo_42e0040af37274703260a85d,,31,Leman Pickle,,1Qtl.(Leman),,,,,True,,,missing,invalid
+production_dc40341af2fb4f4aaa87defa,fpo_42e0040af37274703260a85d,crop_fec99702b2509bbdac67baf9,32,Chili Pickle Morenga Pickle,,,,,,,False,,,missing,missing
+production_5a570a358caee92c6e905a44,fpo_5a570a358caee92c6e905a44,,33,Turmeric Powder,"Turmeric Powder ,100kg","1.5Qtl(Raw Turmaric,1qtl,Coriander 0.50Qtl)",,,,,True,,,invalid,invalid
+production_83b80ddfc65c5f0752adb77a,fpo_5a570a358caee92c6e905a44,,34,Chili Powder,,,,,,,True,,,missing,missing
+production_0082c49ad31b6efd701d6918,fpo_5a570a358caee92c6e905a44,,35,Coriander Powder,Coriander Powder 50 Kg,,,,,,True,,,invalid,missing
+production_938439640405db148552963c,fpo_5a570a358caee92c6e905a44,,36,Maize Black Paddy,,,,,,,False,,,missing,missing
+production_38df1a0d289945eb707a0987,fpo_38df1a0d289945eb707a0987,,37,Whear Atta,,"2Qtl (Raw Wheat,Ragi,maize)",,,,,True,,,missing,invalid
+production_5eeb9f3c35efe8360d4a55a6,fpo_38df1a0d289945eb707a0987,,38,Ragi Atta,Ragi Atta 100Kg,,,,,,True,,,invalid,missing
+production_f8f4ef418e189e489c801ebf,fpo_38df1a0d289945eb707a0987,,39,Maize Atta,,,,,,,True,,,missing,missing
+production_ea99de7c45df8828e2f07c58,fpo_38df1a0d289945eb707a0987,,40,Multigrain Atta,Multigraint Atta100kg,,,,,,True,,,invalid,missing
+production_ed64b5d79b1fb587603f28e4,fpo_ed64b5d79b1fb587603f28e4,crop_df0a07eb589486d287251e36,41,Turmeric Powder,Turmeric Powder 50kg,0.50Qtl(Raw Turmeric),,,,,True,,,invalid,invalid
+production_4ba5e5d8f196eba35817844e,fpo_ed64b5d79b1fb587603f28e4,crop_6376778dfe14a8b2808979f8,42,Ragi,,,,,,,False,,,missing,missing
+production_a4e7bbab498e388670685015,fpo_ed64b5d79b1fb587603f28e4,crop_fec99702b2509bbdac67baf9,43,Mung Urad,,,,,,,False,,,missing,missing
+production_3e5ffd163e8bf844e2b08658,fpo_3e5ffd163e8bf844e2b08658,,44,Nafed aata,Nafed aata -840 qut.,,,,,,True,,,invalid,missing
+production_bc6946a03cc7d0a674e61b43,fpo_3e5ffd163e8bf844e2b08658,,45,nafed suji,nafed suji-75 kg,,,,,,True,,,invalid,missing
+production_67c623f85023aeacdb2c0667,fpo_3e5ffd163e8bf844e2b08658,,46,nafed maida,nafed maida -75 kg,,,,,,True,,,invalid,missing
+production_8ba87077233afe3584746635,fpo_3e5ffd163e8bf844e2b08658,,47,nafed mirch,nafed mirch -40kg,,,,,,True,,,invalid,missing
+production_4cfeb3fbe8ae6ffabf241d3e,fpo_3e5ffd163e8bf844e2b08658,,48,nafed haldi,nafed haldi-40 kg,,,,,,True,,,invalid,missing
+production_c64cee2aa9f18527aeebf1cd,fpo_3e5ffd163e8bf844e2b08658,,49,nafed dhaniya,nafed dhaniya-40 kg,,,,,,True,,,invalid,missing
+production_b5ae32a7339fee3e30a03d79,fpo_3e5ffd163e8bf844e2b08658,,50,Nafed Bsan,Nafed Bsan,,,,,,True,,,invalid,missing
+production_f5360e75b46161e0afe1e0aa,fpo_3e5ffd163e8bf844e2b08658,,51,nafed chaypatti,nafed chaypatti -60 kg,,,,,,True,,,invalid,missing
+production_b4c3aba4e976c28ef57c47c1,fpo_3e5ffd163e8bf844e2b08658,,52,mustard oil,mustard oil -48 ltr.,,,,,,True,,,invalid,missing
+production_6589266b8dc2e75db3f9b287,fpo_3e5ffd163e8bf844e2b08658,,53,Aam Achar,Aam Achar 10 kg,,,,,,True,,,invalid,missing
+production_094f31ec0efd8fd5b3b0e3c5,fpo_3e5ffd163e8bf844e2b08658,,54,Nimbu Achar,Nimbu Achar -10kg,,,,,,True,,,invalid,missing
+production_4824edce71711444a01ca3b9,fpo_3e5ffd163e8bf844e2b08658,,55,Amla Achar,Amla Achar-10kg,,,,,,True,,,invalid,missing
+production_1cfc866d55c8bf1b6ecb616d,fpo_3e5ffd163e8bf844e2b08658,,56,CHANA DAAL,,,,,,,True,,,missing,missing
+production_05fa7d0892e610427a937803,fpo_3e5ffd163e8bf844e2b08658,,57,ARHAR DAAL,,,,,,,True,,,missing,missing
+production_9721a851d2af6beef16382f8,fpo_3e5ffd163e8bf844e2b08658,,58,URAD DAAL,,,,,,,True,,,missing,missing
+production_85d7f350829ebc09adeecf56,fpo_85d7f350829ebc09adeecf56,,63,,,4-5 Quintal Pulses and rice,,,,,True,,,missing,invalid
+production_8933bed150a2ccbde5937bc0,fpo_8933bed150a2ccbde5937bc0,,68,oil,,oil 500 ltr,,,,,True,,,missing,invalid
+production_6686a664090bf78a5e2d85bd,fpo_8933bed150a2ccbde5937bc0,,69,pulse,,daal 2 ton,,,,,True,,,missing,invalid
+production_5e23f53b1601ebb583bf4578,fpo_8933bed150a2ccbde5937bc0,,75,soap,,saabun 2000 pic,,,,,True,,,missing,invalid
+production_4f48f49bfdc5fc222c562aa0,fpo_4f48f49bfdc5fc222c562aa0,crop_df0a07eb589486d287251e36,89,,250,,250.0,,,,True,,,missing_unit,missing
+production_e4cc3653d6f79a7c8de5f4dd,fpo_e4cc3653d6f79a7c8de5f4dd,crop_df0a07eb589486d287251e36,90,,300,,300.0,,,,True,,,missing_unit,missing
+production_391785a8d62b45e246e1bb2e,fpo_391785a8d62b45e246e1bb2e,crop_df0a07eb589486d287251e36,91,,275,,275.0,,,,True,,,missing_unit,missing
+production_8f9153c40f0f357a48ad9b9c,fpo_8f9153c40f0f357a48ad9b9c,crop_df0a07eb589486d287251e36,92,,240,,240.0,,,,True,,,missing_unit,missing
+production_c3bb384933859682f505bd8d,fpo_c3bb384933859682f505bd8d,crop_df0a07eb589486d287251e36,93,,255,,255.0,,,,True,,,missing_unit,missing
+production_efee77083647789d656b97f3,fpo_efee77083647789d656b97f3,crop_df0a07eb589486d287251e36,94,,310,,310.0,,,,True,,,missing_unit,missing
+production_f6500d8bf98f067f7cb24471,fpo_f6500d8bf98f067f7cb24471,crop_df0a07eb589486d287251e36,95,,160,,160.0,,,,True,,,missing_unit,missing
+production_89f32ed3330a769538c45485,fpo_89f32ed3330a769538c45485,crop_df0a07eb589486d287251e36,96,,120,,120.0,,,,True,,,missing_unit,missing
+production_26c46e623e2db975c2971f5f,fpo_26c46e623e2db975c2971f5f,crop_df0a07eb589486d287251e36,97,,230,,230.0,,,,True,,,missing_unit,missing
+production_293a9942e37c9d41281b2e06,fpo_293a9942e37c9d41281b2e06,crop_df0a07eb589486d287251e36,98,,120,,120.0,,,,True,,,missing_unit,missing
+production_0dce3bb95bb54b0f573028da,fpo_0dce3bb95bb54b0f573028da,,117,Paddy,350Q.,50Q.,,,,,True,,,unknown_unit,unknown_unit
+production_3e22d4f2fc64290b303ea5b7,fpo_0dce3bb95bb54b0f573028da,,118,Gram,,,,,,,True,,,missing,missing
+production_eac57fd8a6e0dbe7f6e5c8ed,fpo_0dce3bb95bb54b0f573028da,,119,wheat,,,,,,,True,,,missing,missing
+production_e260c634c18e04001195d774,fpo_0dce3bb95bb54b0f573028da,,120,pigeon pea,,,,,,,True,,,missing,missing
+production_4ee3ff6e43f77ee5520e5194,fpo_0dce3bb95bb54b0f573028da,,121,Spices,,,,,,,True,,,missing,missing
+production_9ef88d960b73cc083d1e1c15,fpo_9ef88d960b73cc083d1e1c15,,127,PADDY,,,,,,,True,,,missing,missing
+production_7521756b4356b991fae6bcd2,fpo_9ef88d960b73cc083d1e1c15,,128,MILLET,,,,,,,True,,,missing,missing
+production_441980424917a0d28d5dee43,fpo_9ef88d960b73cc083d1e1c15,,129,HONEY,,,,,,,True,,,missing,missing
+production_d91757d275b1cd71ffc9bb24,fpo_9ef88d960b73cc083d1e1c15,,130,PULSES,,,,,,,True,,,missing,missing
+production_be8dcd642df990f6ed740bdc,fpo_be8dcd642df990f6ed740bdc,crop_8986fde4b1813dd2db6ef3c5,142,,3 Qntl.,0.4 Qnt,3.0,quintal,,,False,300.0,40.0,converted,converted
+production_f627bd299ca3808e94bacb7d,fpo_be8dcd642df990f6ed740bdc,crop_04a808ccc30741308cb6cbb5,143,,2.5 Qntl.,0,2.5,quintal,0.0,,True,250.0,,converted,missing_unit
+production_3f0dd353836d7c836e2e1b59,fpo_be8dcd642df990f6ed740bdc,crop_b14840d36b9284f3dd0af411,144,,1.5 qntl.,.35 Qnt,1.5,quintal,,,False,150.0,35.0,converted,converted
+production_66b8e425fe5aa98b0fa484c5,fpo_be8dcd642df990f6ed740bdc,crop_f3395bc18b6defc04843c3ed,145,,3 qntl.,.5 Qnt,3.0,quintal,,,False,300.0,50.0,converted,converted
+production_2a4b8919ccada784a5e5542a,fpo_be8dcd642df990f6ed740bdc,crop_bd11fd37d64cb4e65bef800a,146,,6 qntl.,.5 Qnt,6.0,quintal,,,False,600.0,50.0,converted,converted
+production_c07cc7481313e8c340a20e75,fpo_be8dcd642df990f6ed740bdc,crop_a39b6805c5272b40a88678de,147,,1qntl.,.5 Qnt,1.0,quintal,,,False,100.0,50.0,converted,converted
+production_92d46176d092ae6920f712f0,fpo_be8dcd642df990f6ed740bdc,crop_a4f9610a16f7fc6df519b1c7,148,,8 qntl.,0,8.0,quintal,0.0,,True,800.0,,converted,missing_unit
+production_2352bcbc89c2b4fd1417c84f,fpo_2352bcbc89c2b4fd1417c84f,crop_8986fde4b1813dd2db6ef3c5,149,,3.5 Qntl.,0.4 Qnt,3.5,quintal,,,False,350.0,40.0,converted,converted
+production_ce89ea6451ae205886477618,fpo_2352bcbc89c2b4fd1417c84f,crop_04a808ccc30741308cb6cbb5,150,,3 Qntl.,0,3.0,quintal,0.0,,True,300.0,,converted,missing_unit
+production_8422bdd06c8df296eddd382f,fpo_2352bcbc89c2b4fd1417c84f,crop_b14840d36b9284f3dd0af411,151,,2.5qntl.,.35 Qnt,2.5,quintal,,,False,250.0,35.0,converted,converted
+production_9e93dffe645c3187f77f8159,fpo_2352bcbc89c2b4fd1417c84f,crop_f3395bc18b6defc04843c3ed,152,,2 qntl.,.5 Qnt,2.0,quintal,,,False,200.0,50.0,converted,converted
+production_f6a6fe40a64767c00dc98437,fpo_2352bcbc89c2b4fd1417c84f,crop_bd11fd37d64cb4e65bef800a,153,,8.5 qntl.,.5 Qnt,8.5,quintal,,,False,850.0,50.0,converted,converted
+production_471d423bf39e982a4fa57fa6,fpo_2352bcbc89c2b4fd1417c84f,crop_a39b6805c5272b40a88678de,154,,1.5 qntl.,.5 Qnt,1.5,quintal,,,False,150.0,50.0,converted,converted
+production_28a09332cbef76ce7e46c7ef,fpo_2352bcbc89c2b4fd1417c84f,crop_a4f9610a16f7fc6df519b1c7,155,,9 qntl.,0,9.0,quintal,0.0,,True,900.0,,converted,missing_unit
+production_17ae7a7efc355d43779173b2,fpo_17ae7a7efc355d43779173b2,crop_8986fde4b1813dd2db6ef3c5,156,,4 Qntl.,0.4 Qnt,4.0,quintal,,,False,400.0,40.0,converted,converted
+production_df90094550118141f8040fa0,fpo_17ae7a7efc355d43779173b2,crop_04a808ccc30741308cb6cbb5,157,,1.5 Qntl.,0,1.5,quintal,0.0,,True,150.0,,converted,missing_unit
+production_e47d5132aa5da1cb8a993ae3,fpo_17ae7a7efc355d43779173b2,crop_b14840d36b9284f3dd0af411,158,,2 qntl.,.35 Qnt,2.0,quintal,,,False,200.0,35.0,converted,converted
+production_9f5a09664048cf7e934087bd,fpo_17ae7a7efc355d43779173b2,crop_f3395bc18b6defc04843c3ed,159,,2.5 qntl.,.5 Qnt,2.5,quintal,,,False,250.0,50.0,converted,converted
+production_cff56a28c430bbe042f63f44,fpo_17ae7a7efc355d43779173b2,crop_bd11fd37d64cb4e65bef800a,160,,7qntl.,.5 Qnt,7.0,quintal,,,False,700.0,50.0,converted,converted
+production_94077ad1ee8efc104daf0bb0,fpo_17ae7a7efc355d43779173b2,crop_a39b6805c5272b40a88678de,161,,1.5 qntl.,.5 Qnt,1.5,quintal,,,False,150.0,50.0,converted,converted
+production_954d5c4b4cdcac0ce7154b6f,fpo_17ae7a7efc355d43779173b2,crop_a4f9610a16f7fc6df519b1c7,162,,8.5qntl.,0,8.5,quintal,0.0,,True,850.0,,converted,missing_unit
+production_79fc645545a07e6bb417fcd1,fpo_79fc645545a07e6bb417fcd1,crop_8986fde4b1813dd2db6ef3c5,163,,3 Qntl.,0.4 Qnt,3.0,quintal,,,False,300.0,40.0,converted,converted
+production_6690b840c948b3eb39f80dc1,fpo_79fc645545a07e6bb417fcd1,crop_04a808ccc30741308cb6cbb5,164,,2 Qntl.,0,2.0,quintal,0.0,,True,200.0,,converted,missing_unit
+production_125cefcb790d055bafbd0a83,fpo_79fc645545a07e6bb417fcd1,crop_b14840d36b9284f3dd0af411,165,,2.5 qntl.,.35 Qnt,2.5,quintal,,,False,250.0,35.0,converted,converted
+production_a14f98702b7168068c11249a,fpo_79fc645545a07e6bb417fcd1,crop_f3395bc18b6defc04843c3ed,166,,3 qntl.,.5 Qnt,3.0,quintal,,,False,300.0,50.0,converted,converted
+production_7bbb6dcb0ba8eb012604aed6,fpo_79fc645545a07e6bb417fcd1,crop_bd11fd37d64cb4e65bef800a,167,,6.5 qntl.,.5 Qnt,6.5,quintal,,,False,650.0,50.0,converted,converted
+production_a3f6c298bcd32ffe07ad1005,fpo_79fc645545a07e6bb417fcd1,crop_a39b6805c5272b40a88678de,168,,1qntl.,.5 Qnt,1.0,quintal,,,False,100.0,50.0,converted,converted
+production_d0f2952a49882e3d46580ded,fpo_79fc645545a07e6bb417fcd1,crop_a4f9610a16f7fc6df519b1c7,169,,7.5 qntl.,0,7.5,quintal,0.0,,True,750.0,,converted,missing_unit
+production_49255e872883b58b8fe95999,fpo_49255e872883b58b8fe95999,crop_2c3c1c13b654b8ebf51d2579,170,Raw Paddy,279,533 Qntl,279.0,,533.0,quintal,True,,53300.0,missing_unit,converted
+production_57df892e22563910e74ab89a,fpo_49255e872883b58b8fe95999,crop_f3395bc18b6defc04843c3ed,171,Kodo,200,265 Qntl,200.0,,265.0,quintal,True,,26500.0,missing_unit,converted
+production_07abd79fe6ce0c525db1cdf9,fpo_49255e872883b58b8fe95999,crop_bd11fd37d64cb4e65bef800a,172,Kutki,117,127 Qntl,117.0,,127.0,quintal,True,,12700.0,missing_unit,converted
+production_a22c543fe7b8763fe4930c93,fpo_49255e872883b58b8fe95999,crop_a39b6805c5272b40a88678de,173,Raagi,4,10 Qntl,4.0,,10.0,quintal,True,,1000.0,missing_unit,converted
+production_eb1de9f0ed8532903e7ea147,fpo_49255e872883b58b8fe95999,crop_b758b0ee1bc1840346af8149,174,Dried Haldi,5,6 Qntl,5.0,,6.0,quintal,True,,600.0,missing_unit,converted
+production_b43a8a09157c5d6f97970e01,fpo_49255e872883b58b8fe95999,crop_ac79e0c6067db4ce7d95b0fd,175,Bajra,7,7 Qntl,7.0,,7.0,quintal,True,,700.0,missing_unit,converted
+production_6608b4d95723663fe373fe4e,fpo_49255e872883b58b8fe95999,crop_c32454537c63c21fe235b21e,176,Poha,8,10 Qntl,8.0,,10.0,quintal,True,,1000.0,missing_unit,converted
+production_6d57746d6343440c272c7ce1,fpo_49255e872883b58b8fe95999,crop_07e28a1eff5e4500de2f7c89,177,Medicinal Rice,1,1 Qntl,1.0,,1.0,quintal,True,,100.0,missing_unit,converted
+production_f2289582a95816041f11e479,fpo_49255e872883b58b8fe95999,crop_0a4f78094eb6aa21324ba378,178,Moong Whole,0.5,0.5 Qntl,0.5,,0.5,quintal,True,,50.0,missing_unit,converted
+production_288a23bfa8072646b72bf2be,fpo_49255e872883b58b8fe95999,crop_59552bec2c259d86563f373b,179,Semi Whole,1,1 Qntl,1.0,,1.0,quintal,True,,100.0,missing_unit,converted
+production_6df2f58a253b101718c84c41,fpo_6df2f58a253b101718c84c41,,180,Scented Paddy,200 quintal,30 quintal scented paddy,200.0,quintal,,,True,20000.0,,converted,unknown_unit
+production_2db8c17901f9a8b9cc942dd4,fpo_2db8c17901f9a8b9cc942dd4,,183,Moog,Available,Available,,,,,True,,,invalid,invalid
+production_98f4b10d37f604aaaec9c2e9,fpo_2db8c17901f9a8b9cc942dd4,,184,Alshi,,,,,,,True,,,missing,missing
+production_29c83e9adce7bc04c128f1f5,fpo_29c83e9adce7bc04c128f1f5,,186,Toor dal,Toor dal -150kg,,,,,,True,,,invalid,missing
+production_a792e430264a7d18a7fcfeab,fpo_29c83e9adce7bc04c128f1f5,,187,Urda dal,Urda dal -120kg,,,,,,True,,,invalid,missing
+production_355b8758f7095032a2ba5394,fpo_29c83e9adce7bc04c128f1f5,,188,chana dal,chana dal -90kg,,,,,,True,,,invalid,missing
+production_bf41ab2d6714a1ab0637a3e0,fpo_bf41ab2d6714a1ab0637a3e0,,195,Paddy,,,,,,,True,,,missing,missing
+production_82ec327081ff791824228546,fpo_bf41ab2d6714a1ab0637a3e0,,196,Vegetables,,,,,,,True,,,missing,missing
+production_c4b2cf244014389b17ae6b41,fpo_c4b2cf244014389b17ae6b41,,197,Paddy,,,,,,,True,,,missing,missing
+production_6ef12d260840d4de33ea6ccd,fpo_c4b2cf244014389b17ae6b41,,198,Vegetables,,,,,,,True,,,missing,missing
+production_d36350a5d607064132ee0139,fpo_d36350a5d607064132ee0139,crop_c98f2fde09d5315610370e61,199,Oil,500 Litre,200 Litre,,,,,True,,,unknown_unit,unknown_unit
+production_690ad2341632c1267d432621,fpo_690ad2341632c1267d432621,crop_cdb1b5ae61af349270fec12e,200,masale,,,,,,,False,,,missing,missing
+production_c0893941dcd5448881a9d171,fpo_c0893941dcd5448881a9d171,,201,Lac,,"Lac-50 quintal,",,,,,True,,,missing,invalid
+production_1557acc93fd03f98db03907e,fpo_c0893941dcd5448881a9d171,,202,Maize Crop,,500 quintal,,,500.0,quintal,True,,50000.0,missing,converted
+production_86aa107082aa4a01f9aee0cb,fpo_86aa107082aa4a01f9aee0cb,crop_2aa6580952052fa48884ad19,203,Haldi,,No,,,,,True,,,missing,invalid
+production_4b994b279c7ffee045044769,fpo_4b994b279c7ffee045044769,crop_e087b9424620045672634a84,204,Maize,,No,,,,,True,,,missing,invalid
+production_9899108f492365ec725309cb,fpo_9899108f492365ec725309cb,crop_225a2555467ab576c1683b8c,205,Lac Production,,No,,,,,True,,,missing,invalid
+production_ab2a1c84d300f1821d1fcd48,fpo_ab2a1c84d300f1821d1fcd48,crop_f9ff2e7c76cdb9a48c0bdf29,206,Honey,100 kg,No,100.0,kg,,,True,100.0,,converted,invalid
+production_48d190d413166cbee61926b1,fpo_48d190d413166cbee61926b1,crop_df0a07eb589486d287251e36,209,,450 q.,,,,,,True,,,unknown_unit,missing
+production_da1bc898f4ebdb1ea709f217,fpo_da1bc898f4ebdb1ea709f217,crop_df0a07eb589486d287251e36,210,,300 q.,,,,,,True,,,unknown_unit,missing
+production_61d26c49e04461d1ec8eb07c,fpo_61d26c49e04461d1ec8eb07c,crop_df0a07eb589486d287251e36,211,,220 q.,,,,,,True,,,unknown_unit,missing
+production_c2e3fffe32f3a49ebf1c0060,fpo_c2e3fffe32f3a49ebf1c0060,crop_df0a07eb589486d287251e36,212,,10 q.,,,,,,True,,,unknown_unit,missing
+production_6e44dfef9ef8ddbd6fe56e67,fpo_6e44dfef9ef8ddbd6fe56e67,crop_df0a07eb589486d287251e36,213,,350 q.,,,,,,True,,,unknown_unit,missing
+production_36e334204a8caba10121c974,fpo_36e334204a8caba10121c974,crop_df0a07eb589486d287251e36,214,,50 q.,,,,,,True,,,unknown_unit,missing
+production_410049cebfdfa894a087ff79,fpo_410049cebfdfa894a087ff79,crop_f83e7a060dde00835e0e5c5a,215,,,12 Quintal,,,12.0,quintal,False,,1200.0,missing,converted
+production_315ffce2e3baef2ee3870dba,fpo_410049cebfdfa894a087ff79,crop_970dc024d84e540a91661a8d,216,,,4.5 Quintal,,,4.5,quintal,False,,450.0,missing,converted
+production_bd61ffeb099cf50271bcb46e,fpo_410049cebfdfa894a087ff79,crop_77b8b26cb1a567d59f2597ef,217,,,150 Quintal,,,150.0,quintal,False,,15000.0,missing,converted
+production_3f6cb6e9ca00bf862523e5f9,fpo_410049cebfdfa894a087ff79,crop_ff93c0cadae90a98c3a903fc,219,Jeeraful Rice,36 Quintal,75 Quintal,36.0,quintal,75.0,quintal,False,3600.0,7500.0,converted,converted
+production_b5f73fdb7153fdfebf79eb0f,fpo_410049cebfdfa894a087ff79,crop_259e6ad9bd9d7556f6388957,220,Ragi Flour,5.5 Quintal,105 Quintal,5.5,quintal,105.0,quintal,False,550.0,10500.0,converted,converted
+production_2029f80cb9f2302d4c0cee5c,fpo_2029f80cb9f2302d4c0cee5c,crop_1bd540b67b97e132748f61a6,222,Jerraful Rice,105 Quintal,945 quintal,105.0,quintal,945.0,quintal,False,10500.0,94500.0,converted,converted
+production_382d2a30c037ad57af2a3407,fpo_2029f80cb9f2302d4c0cee5c,crop_ff93c0cadae90a98c3a903fc,223,Blackgram Pulses,4.5 Quintal,620 quintal,4.5,quintal,620.0,quintal,False,450.0,62000.0,converted,converted
+production_aab008d8529870121ae6d7e3,fpo_dc7ff8634bfba1de16ae9205,crop_259e6ad9bd9d7556f6388957,225,No,,32Quintal,,,32.0,quintal,False,,3200.0,missing,converted
+production_0a29fd1bb8abbf684318f982,fpo_dc7ff8634bfba1de16ae9205,crop_3f8d1bd7bf56aa2c58c467ee,226,No,,12 Quintal,,,12.0,quintal,False,,1200.0,missing,converted
+production_8e363cc71df0a575ffc74577,fpo_dc7ff8634bfba1de16ae9205,crop_f83e7a060dde00835e0e5c5a,227,No,,4 Quintal,,,4.0,quintal,False,,400.0,missing,converted
+production_9c47519107788ad7097fd03a,fpo_9c47519107788ad7097fd03a,crop_df0a07eb589486d287251e36,234,,,15 Quintal,,,15.0,quintal,False,,1500.0,missing,converted
+production_7e1728fd4b9eb5f715178e9b,fpo_9c47519107788ad7097fd03a,crop_848199a85add57052f29e77e,235,,,3 Quintal,,,3.0,quintal,False,,300.0,missing,converted
+production_982c9e3aa8e05b184fc685e5,fpo_9c47519107788ad7097fd03a,crop_f5bbe10ce76f003a9f4c103f,236,,,2 Quintal,,,2.0,quintal,False,,200.0,missing,converted
+production_8964e1a327b1642ac6a1e86e,fpo_9c47519107788ad7097fd03a,crop_cdb1b5ae61af349270fec12e,237,,,1 Quintal,,,1.0,quintal,False,,100.0,missing,converted
+production_22db99a19ba2174f31d8e1f5,fpo_22db99a19ba2174f31d8e1f5,crop_df0a07eb589486d287251e36,244,Vegetable Seed,,,,,,,False,,,missing,missing
+production_b4de8b643925147f7e7fe963,fpo_b4de8b643925147f7e7fe963,crop_df0a07eb589486d287251e36,245,Vegetable Seed,,,,,,,False,,,missing,missing
+production_9abed1c901ab305c9cfced3d,fpo_9abed1c901ab305c9cfced3d,crop_259e6ad9bd9d7556f6388957,246,Vegetable Seed,,,,,,,False,,,missing,missing
+production_7b6f40106ef7f067281334df,fpo_7b6f40106ef7f067281334df,,248,chana daal,100 Qun.,0,,,0.0,,True,10000.0,,converted,missing_unit
+production_1f305b7b82d16bedbda21069,fpo_7b6f40106ef7f067281334df,,249,arhae daal,,,,,,,True,,,missing,missing
+production_f96719a146a6657b51fe92ad,fpo_7b6f40106ef7f067281334df,,250,chana,,,,,,,True,,,missing,missing
+production_b0cfe4f5d687a17ef01b14ff,fpo_7b6f40106ef7f067281334df,,251,arhar,,,,,,,True,,,missing,missing
+production_bc8e250fa8cdf895fd0e4894,fpo_7b6f40106ef7f067281334df,,252,soyabeen,,,,,,,True,,,missing,missing
+production_e49be1cd3a977007bc32d40d,fpo_e49be1cd3a977007bc32d40d,,253,fertilizer,5q,5q/,,,,,True,,,unknown_unit,invalid
+production_0673ca450c7694549267a2c6,fpo_e49be1cd3a977007bc32d40d,,254,kodo kutki,,,,,,,True,,,missing,missing
+production_b041cdc3f0aaece640da98cc,fpo_b041cdc3f0aaece640da98cc,crop_68827b3f1b5b2c4d10dfd488,260,Jaggery,500 quintal,0,500.0,quintal,0.0,,True,50000.0,,converted,missing_unit
+production_4d05507fcaf04a4754e8d76a,fpo_4d05507fcaf04a4754e8d76a,,261,Kodo Millet,50 Quintal,30 quintal,50.0,quintal,30.0,quintal,True,5000.0,3000.0,converted,converted
+production_92a82fab4835e37ea2628b26,fpo_4d05507fcaf04a4754e8d76a,,262,Jaggery,,,,,,,True,,,missing,missing
+production_9513505e02e91ca7bbcdfca6,fpo_4d05507fcaf04a4754e8d76a,,263,Seed,,,,,,,True,,,missing,missing
+production_5bc7e82b1fe19afef4e4e2c2,fpo_4d05507fcaf04a4754e8d76a,,264,Fertilizer,,,,,,,True,,,missing,missing
+production_4b22795048373621a8ac15eb,fpo_4d05507fcaf04a4754e8d76a,,265,Insecticide Selling,,,,,,,True,,,missing,missing
+production_28097446659e21f860d27a69,fpo_28097446659e21f860d27a69,,266,Juggery,100 Qun.,10 Qun.,,,,,True,10000.0,1000.0,converted,converted
+production_c48611fcf5887e0108125af3,fpo_28097446659e21f860d27a69,,267,Coriender pouder,,,,,,,True,,,missing,missing
+production_f3891dfc94fe4831e859233c,fpo_28097446659e21f860d27a69,,268,Urad daal,,,,,,,True,,,missing,missing
+production_2ea76f99f2908e02154770fd,fpo_2ea76f99f2908e02154770fd,,269,kodo,"5 quintal kodo, kutki","1 tan kodo,kutki",,,,,True,,,invalid,invalid
+production_7ae85884c8e3b33d5fd2a934,fpo_2ea76f99f2908e02154770fd,,270,kutki,,,,,,,True,,,missing,missing
+production_00b503d64cce6a24005916b4,fpo_00b503d64cce6a24005916b4,,271,Daal,No,1 Qun.,,,,,True,,100.0,invalid,converted
+production_56eb25b2ac6db5c877549895,fpo_56eb25b2ac6db5c877549895,,274,,,not available now,,,,,True,,,missing,invalid
+production_ee9e545dd033a117cceddd15,fpo_ee9e545dd033a117cceddd15,,277,Millet,150 quintal,30 quintal Millet,150.0,quintal,,,True,15000.0,,converted,unknown_unit
+production_9f4f59dbba4deca190b5c911,fpo_9f4f59dbba4deca190b5c911,crop_df0a07eb589486d287251e36,282,,,560kg,,,560.0,kg,False,,560.0,missing,converted
+production_0fbfcd3ec96cace73953267f,fpo_0fbfcd3ec96cace73953267f,,283,,300 kg,Dry Fish (300kg),300.0,kg,,,True,300.0,,converted,invalid
+production_bc4d8ce61dddc20ef7893cf8,fpo_bc4d8ce61dddc20ef7893cf8,,286,,3 ton,Live fish 3 TonDry Fish (300kg),3.0,tonne,,,True,3000.0,,converted,invalid
+production_e8d17034fbca144979c7c023,fpo_e8d17034fbca144979c7c023,,290,Kodo Rice,,not available now,,,,,True,,,missing,invalid
+production_4fcc8edfee122c29556c9b6a,fpo_e8d17034fbca144979c7c023,,291,Kutaki Rice,,,,,,,True,,,missing,missing
+production_9fdbd4bd378401f022992dbb,fpo_e8d17034fbca144979c7c023,,292,Ragi Flour,,,,,,,True,,,missing,missing
+production_e536d1d7a39c41e66a0558f3,fpo_e536d1d7a39c41e66a0558f3,crop_e087b9424620045672634a84,293,,,500 tan,,,,,True,,,missing,unknown_unit
+production_617252de07bb7cb7a8adb15f,fpo_617252de07bb7cb7a8adb15f,,294,Kodo,,not available now,,,,,True,,,missing,invalid
+production_5b6009d02b22d9f549eac8e3,fpo_617252de07bb7cb7a8adb15f,,295,Kutaki,,,,,,,True,,,missing,missing
+production_0e609f43ac68242a230b4535,fpo_617252de07bb7cb7a8adb15f,,296,Ragi Processing,,,,,,,True,,,missing,missing
+production_da08ab8940d08955d8672f9f,fpo_da08ab8940d08955d8672f9f,,299,dhan,,,,,,,True,,,missing,missing
+production_7f9a278ce9de07baaccee9f4,fpo_da08ab8940d08955d8672f9f,,300,chana,,,,,,,True,,,missing,missing
+production_ec6e148e9ed01f9844ba8eb7,fpo_da08ab8940d08955d8672f9f,,301,Gehu,,,,,,,True,,,missing,missing
+production_9233f5c0aa170ad0871670f2,fpo_9233f5c0aa170ad0871670f2,crop_e087b9424620045672634a84,302,,,1500 Ton in FPO Field area,,,,,True,,,missing,unknown_unit
+production_28f7b3b3e26bcbf633a4f3e3,fpo_28f7b3b3e26bcbf633a4f3e3,,303,Maize,Nill,100 kg,,,100.0,kg,True,,100.0,invalid,converted
+production_baee65f2be0973b49247b150,fpo_28f7b3b3e26bcbf633a4f3e3,,304,Ragi,,,,,,,True,,,missing,missing
+production_bb3769a386e328d47c2bf5b1,fpo_bb3769a386e328d47c2bf5b1,crop_e087b9424620045672634a84,306,Maize,,100 kg,,,100.0,kg,False,,100.0,missing,converted
+production_de58290320aa5c92368c516a,fpo_de58290320aa5c92368c516a,,307,Tomto,Nill,150kg,,,150.0,kg,True,,150.0,invalid,converted
+production_1d52d1b66be1c46cd10f8d76,fpo_de58290320aa5c92368c516a,,308,Chilli,,,,,,,True,,,missing,missing
+production_b236e9377f28da350701c652,fpo_b236e9377f28da350701c652,,317,Maize,200Q,,,,,,True,,,unknown_unit,missing
+production_8d9864ca9f463e1c349722d6,fpo_b236e9377f28da350701c652,,318,Paddy,,,,,,,True,,,missing,missing
+production_0b3bcce7886c7d53a83baea6,fpo_0b3bcce7886c7d53a83baea6,crop_f6e29140374f9b224f47922b,320,,17 Tonn,15 tonn,17.0,tonne,15.0,tonne,False,17000.0,15000.0,converted,converted
+production_4b800c1f860ce9446e4d4c3a,fpo_0b3bcce7886c7d53a83baea6,crop_cdb1b5ae61af349270fec12e,321,,25 Ton,20 Tonn,25.0,tonne,20.0,tonne,False,25000.0,20000.0,converted,converted
+production_4defc8e2841951a634c0e1f4,fpo_0b3bcce7886c7d53a83baea6,crop_f5bbe10ce76f003a9f4c103f,322,,20 Qtl.,15 qtl,,,,,False,2000.0,1500.0,converted,converted
+production_42fbc0eedbbee53b67dc0112,fpo_0b3bcce7886c7d53a83baea6,crop_e84368d9064098e10faa7933,323,,25 Qtl.,20 qtl,,,,,False,2500.0,2000.0,converted,converted
+production_5019c807e30ece6478ac9cd9,fpo_0b3bcce7886c7d53a83baea6,crop_798bf0e5bc8bf2314881b3da,324,,27 Qtl.,20 qtl,,,,,False,2700.0,2000.0,converted,converted
+production_aba16247f33e745d8afb75b8,fpo_aba16247f33e745d8afb75b8,crop_df0a07eb589486d287251e36,325,,10 ton,10 ton,10.0,tonne,10.0,tonne,False,10000.0,10000.0,converted,converted
+production_240c8999ec0bece23204c05f,fpo_aba16247f33e745d8afb75b8,crop_cdb1b5ae61af349270fec12e,326,,30 ton,30 ton,30.0,tonne,30.0,tonne,False,30000.0,30000.0,converted,converted
+production_5934329164c5278dfd49b648,fpo_5934329164c5278dfd49b648,crop_cdb1b5ae61af349270fec12e,327,,50 qtl.,50 qtl.,,,,,False,5000.0,5000.0,converted,converted
+production_386cdf616da9bca7f32d9933,fpo_5934329164c5278dfd49b648,crop_0641e29469431a99437f97ad,328,,100 qtl.,100 qtl.,,,,,False,10000.0,10000.0,converted,converted
+production_fead9606dd839277e45ced7f,fpo_5934329164c5278dfd49b648,crop_de6edc2bc3444b19ca34f0b7,329,,100 qtl.,100 qtl.,,,,,False,10000.0,10000.0,converted,converted
+production_b4905a15a25e760d31ad778c,fpo_b4905a15a25e760d31ad778c,crop_df0a07eb589486d287251e36,330,,10 Tonn,10 Tonn,10.0,tonne,10.0,tonne,False,10000.0,10000.0,converted,converted
+production_63435e4d3a01fb4806ba9d51,fpo_b4905a15a25e760d31ad778c,crop_cdb1b5ae61af349270fec12e,331,,5 Tonn,5 Tonn,5.0,tonne,5.0,tonne,False,5000.0,5000.0,converted,converted
+production_67f1b5dac921a12332c959b9,fpo_b4905a15a25e760d31ad778c,crop_0e9a4a77270bb3b5b94e518f,332,,1 Ton,1 Ton,1.0,tonne,1.0,tonne,False,1000.0,1000.0,converted,converted
+production_74ce1a386d4bba0c4e09bc54,fpo_b4905a15a25e760d31ad778c,crop_8dd4182ce02b5652db263f8c,333,,1 Tonn,1 Tonn,1.0,tonne,1.0,tonne,False,1000.0,1000.0,converted,converted
+production_11c1ee224cd2bf05635da7b8,fpo_b4905a15a25e760d31ad778c,crop_e6a2b9d0c4a801f894bc49d1,334,,1 Tonn,1 Tonn,1.0,tonne,1.0,tonne,False,1000.0,1000.0,converted,converted
+production_07d702f3a5bc0a52b9898056,fpo_b4905a15a25e760d31ad778c,crop_de6edc2bc3444b19ca34f0b7,335,,10 Tonn,10 Tonn,10.0,tonne,10.0,tonne,False,10000.0,10000.0,converted,converted
+production_29f612b4a645f28aeed91099,fpo_b4905a15a25e760d31ad778c,crop_b097ce1232914f1dc2fb3156,336,,15 Tonn,15 Tonn,15.0,tonne,15.0,tonne,False,15000.0,15000.0,converted,converted
+production_1c90f11b03e09bd5a3fdd994,fpo_b4905a15a25e760d31ad778c,crop_1cfc82d814a6f83f7ea2d104,337,,4 Tonn,4 Tonn,4.0,tonne,4.0,tonne,False,4000.0,4000.0,converted,converted
+production_d78925b4fd1fcb5f15132ea4,fpo_b4905a15a25e760d31ad778c,crop_11bfe9bd563d3840a570500d,338,,1 Tonn,1 Tonn,1.0,tonne,1.0,tonne,False,1000.0,1000.0,converted,converted
+production_df0b17874b7336ef8b1b0118,fpo_b4905a15a25e760d31ad778c,crop_41ddd6e285504e0719577a86,339,,8 Tonn,8 Tonn,8.0,tonne,8.0,tonne,False,8000.0,8000.0,converted,converted
+production_bb7263b312d0198d2061905f,fpo_bb7263b312d0198d2061905f,crop_2a4d331023ea88f173d2a9fb,341,,20 TON,15 TON,20.0,tonne,15.0,tonne,False,20000.0,15000.0,converted,converted
+production_61d475bea0709fec5e214777,fpo_bb7263b312d0198d2061905f,crop_c98f2fde09d5315610370e61,342,,1600 Ltr,1400 LITER,,,,,True,,,unknown_unit,unknown_unit
+production_777b9046e38e517b908eda3e,fpo_bb7263b312d0198d2061905f,crop_85cab8c16a89e5cd04a501b7,343,,7 QTL,7 QTL,,,,,False,700.0,700.0,converted,converted
+production_1fdcf4f8e6d4e33561da40c0,fpo_bb7263b312d0198d2061905f,crop_34daa6a38b487c91bf78b5fe,344,,10 TON,10 TON,10.0,tonne,10.0,tonne,False,10000.0,10000.0,converted,converted
+production_6442e13c001e4cf9f2c1098c,fpo_bb7263b312d0198d2061905f,crop_613a7e69445fdab85351eeca,345,,18 TON,10 TON,18.0,tonne,10.0,tonne,False,18000.0,10000.0,converted,converted
+production_f5735b5ac227c905bc01274d,fpo_f5735b5ac227c905bc01274d,crop_df0a07eb589486d287251e36,346,Paddy,65 qtl.,26 qtl,,,,,False,6500.0,2600.0,converted,converted
+production_e62ec31b24a3911f76632e40,fpo_e62ec31b24a3911f76632e40,crop_34daa6a38b487c91bf78b5fe,347,,5 qtl.,5 qtl.,,,,,False,500.0,500.0,converted,converted
+production_575b5fb5fe524e0989b0a786,fpo_e62ec31b24a3911f76632e40,crop_de6edc2bc3444b19ca34f0b7,348,Mahua Laddu,10 qtl.,10 qtl.,,,,,False,1000.0,1000.0,converted,converted
+production_d03adc8ba80a6ed575711038,fpo_d03adc8ba80a6ed575711038,crop_f6e29140374f9b224f47922b,349,SCENTET RICE,50 qtl.,50 qtl.,,,,,False,5000.0,5000.0,converted,converted
+production_5604467235611333ff103fd3,fpo_5604467235611333ff103fd3,,350,Rice,50MT,,,,,,True,50000.0,,converted,missing
+production_9c9d787a4ba23ddb3f2557a2,fpo_5604467235611333ff103fd3,,351,Pulse,,,,,,,True,,,missing,missing
+production_e1ded5c6af6797dbd25b0e12,fpo_5604467235611333ff103fd3,,352,Oilsees,,,,,,,True,,,missing,missing
+production_a3a6bef02370f76347909c62,fpo_a3a6bef02370f76347909c62,,353,Rice,150MT,,,,,,True,150000.0,,converted,missing
+production_590579f5b82bf2c7799c90d2,fpo_a3a6bef02370f76347909c62,,354,Pulses,,,,,,,True,,,missing,missing
+production_e78a461363ab14cc98cfcc00,fpo_a3a6bef02370f76347909c62,,355,Oilsees,,,,,,,True,,,missing,missing
+production_f0b42e2c2d82540f1c895d4f,fpo_f0b42e2c2d82540f1c895d4f,,356,Rice,20 TON,,20.0,tonne,,,True,20000.0,,converted,missing
+production_aa8126eb2f480067f16d9c73,fpo_f0b42e2c2d82540f1c895d4f,,357,Pulses,,,,,,,True,,,missing,missing
+production_f9de0fe24f89a36c937c6dba,fpo_f0b42e2c2d82540f1c895d4f,,358,Oilsees,,,,,,,True,,,missing,missing
+production_facc8830098602b9df6a4641,fpo_facc8830098602b9df6a4641,,359,Rice,2000MT,2000 mt,,,,,True,2000000.0,2000000.0,converted,converted
+production_3acb75914e3435df7a1c5247,fpo_facc8830098602b9df6a4641,,360,Pulses,,,,,,,True,,,missing,missing
+production_4ee09d56761675d0fb0b911d,fpo_facc8830098602b9df6a4641,,361,Oilsees,,,,,,,True,,,missing,missing
+production_71ebd1110f1d6a45edc936be,fpo_71ebd1110f1d6a45edc936be,crop_0641e29469431a99437f97ad,362,Scented Rice,,40 Qtl.,,,,,False,,4000.0,missing,converted
+production_e2ae39e90150de9e42a4fe49,fpo_71ebd1110f1d6a45edc936be,,363,Millet Puff,,,,,,,False,,,missing,missing
+production_87992be840a025103b259912,fpo_71ebd1110f1d6a45edc936be,,364,Ragi Atta,,,,,,,False,,,missing,missing
+production_d75258e13d675edb182c055e,fpo_71ebd1110f1d6a45edc936be,,365,Millet Daliya Etc.,,,,,,,False,,,missing,missing
+production_d5d646a830c9919ca92e55cc,fpo_71ebd1110f1d6a45edc936be,crop_67a9020820c2c60797901720,366,Scented Rice,,40 Qtl.,,,,,False,,4000.0,missing,converted
+production_640b499e1bd597389db06104,fpo_71ebd1110f1d6a45edc936be,,367,Millet Puff,,,,,,,False,,,missing,missing
+production_772db445251ada31882b952d,fpo_71ebd1110f1d6a45edc936be,,368,Ragi Atta,,,,,,,False,,,missing,missing
+production_85ecd7d188d25a9bcf598fbf,fpo_71ebd1110f1d6a45edc936be,,369,Millet Daliya Etc.,,,,,,,False,,,missing,missing
+production_b86cbdcc1507de706f0fce13,fpo_71ebd1110f1d6a45edc936be,crop_0641e29469431a99437f97ad,370,Scented Rice,,40 Qtl.,,,,,False,,4000.0,missing,converted
+production_937c94b06baaaa6781f3d480,fpo_71ebd1110f1d6a45edc936be,,371,Millet Puff,,,,,,,False,,,missing,missing
+production_9123d3ebb1e8af2d4686c6bc,fpo_71ebd1110f1d6a45edc936be,,372,Ragi Atta,,,,,,,False,,,missing,missing
+production_cd59167ea4810de353c032a6,fpo_71ebd1110f1d6a45edc936be,,373,Millet Daliya Etc.,,,,,,,False,,,missing,missing
+production_b18095550e3cabda1af51a34,fpo_71ebd1110f1d6a45edc936be,crop_6376778dfe14a8b2808979f8,374,Scented Rice,,40 Qtl.,,,,,False,,4000.0,missing,converted
+production_55c8e25f635ed41c39fe8729,fpo_71ebd1110f1d6a45edc936be,,375,Millet Puff,,,,,,,False,,,missing,missing
+production_ac41ab299333109acd6c07bc,fpo_71ebd1110f1d6a45edc936be,,376,Ragi Atta,,,,,,,False,,,missing,missing
+production_56cf2a2b71b79deeab2dd0fa,fpo_71ebd1110f1d6a45edc936be,,377,Millet Daliya Etc.,,,,,,,False,,,missing,missing
+production_660b4004b9d4660bbc255606,fpo_71ebd1110f1d6a45edc936be,crop_0e8511f0d8e4902bcb5fd306,378,Scented Rice,,40 Qtl.,,,,,False,,4000.0,missing,converted
+production_87a790f85ea5eb2f3369cd79,fpo_71ebd1110f1d6a45edc936be,,379,Millet Puff,,,,,,,False,,,missing,missing
+production_aabc791fa5b9077aa1379b74,fpo_71ebd1110f1d6a45edc936be,,380,Ragi Atta,,,,,,,False,,,missing,missing
+production_04b36a6b2b993e63c51908f4,fpo_71ebd1110f1d6a45edc936be,,381,Millet Daliya Etc.,,,,,,,False,,,missing,missing
+production_1bd2843cadebe67d9eefc7d0,fpo_1bd2843cadebe67d9eefc7d0,crop_a3ad79e884f47193bef4e717,383,,,20 Qtl,,,,,False,,2000.0,missing,converted
+production_b4e1603777e09f7444112da3,fpo_1bd2843cadebe67d9eefc7d0,crop_fec99702b2509bbdac67baf9,384,,,12 Qtl,,,,,False,,1200.0,missing,converted
+production_5213d23942c92ae9d1d616ae,fpo_5213d23942c92ae9d1d616ae,crop_cdb1b5ae61af349270fec12e,390,Groundnut,Groundnut - 18 MT,Groundnut - 30 qtl.,,,,,True,,,invalid,invalid
+production_db5cea746c71840aa50e164e,fpo_5213d23942c92ae9d1d616ae,crop_cdb1b5ae61af349270fec12e,391,Milk,Milk - 200 Ltr./Per day,Milk Per Day 200 Ltr.,,,,,True,,,invalid,invalid
+production_b74b1d48bb8852efe1c06074,fpo_5213d23942c92ae9d1d616ae,crop_cdb1b5ae61af349270fec12e,392,Chilli,,,,,,,False,,,missing,missing
+production_8c3a28a4ae324c64bec598e0,fpo_8c3a28a4ae324c64bec598e0,,393,Paddy,Milk - 300 Ltr/Day,Milk - 300 Ltr/Day,,,,,True,,,invalid,invalid
+production_818fda0072821bf9bd2ce8b2,fpo_8c3a28a4ae324c64bec598e0,,394,Moong,,,,,,,True,,,missing,missing
+production_0feeb5796006353e5fd6fcb4,fpo_8c3a28a4ae324c64bec598e0,,395,Milk,,,,,,,True,,,missing,missing
+production_efa6ca48379040c05508e8a5,fpo_8c3a28a4ae324c64bec598e0,,396,Cattle Feed,,,,,,,True,,,missing,missing
+production_f6b35395a8754ec96170d77c,fpo_f6b35395a8754ec96170d77c,,397,Paddy,Paddy - 36 MT,,,,,,True,,,invalid,missing
+production_b3934811187efa387985062d,fpo_f6b35395a8754ec96170d77c,,398,Mustard,,,,,,,True,,,missing,missing
+production_bda3a14e2f388bec9d6529ac,fpo_f6b35395a8754ec96170d77c,,399,Eelephant Yam,,,,,,,True,,,missing,missing
+production_eb7233828780f1b7e98e9929,fpo_eb7233828780f1b7e98e9929,,401,TOMATO,,,,,,,True,,,missing,missing
+production_fff814b1d004e88c16621e7f,fpo_eb7233828780f1b7e98e9929,,402,BRINJAL,,,,,,,True,,,missing,missing
+production_9bb3dfc8dff9673012649841,fpo_eb7233828780f1b7e98e9929,,403,CHILLI,,,,,,,True,,,missing,missing
+production_7225fed26c15d7182f5cf833,fpo_eb7233828780f1b7e98e9929,,404,LADY FINGER,,,,,,,True,,,missing,missing
+production_b5a37272108f3957c72324d3,fpo_eb7233828780f1b7e98e9929,,405,POTATO,,,,,,,True,,,missing,missing
+production_08dc7347fb410c3dbb27f45a,fpo_eb7233828780f1b7e98e9929,,406,MARIGOLD,,,,,,,True,,,missing,missing
+production_c14c6ee29195de8c57a00a56,fpo_eb7233828780f1b7e98e9929,,407,GRAM,,,,,,,True,,,missing,missing
+production_2d644ffc00b3c06dc2757cab,fpo_eb7233828780f1b7e98e9929,,408,MAIZE,,,,,,,True,,,missing,missing
+production_ae86885202f013475530abb9,fpo_ae86885202f013475530abb9,,411,Wheat,,,,,,,True,,,missing,missing
+production_ca0ed1b7603789bd6206fd6e,fpo_ae86885202f013475530abb9,,412,Paddy,,,,,,,True,,,missing,missing
+production_a29569498a7b485ee5e3077b,fpo_a29569498a7b485ee5e3077b,,413,Gotri,,,,,,,False,,,missing,missing
+production_a16736adcb26e3a82219de1c,fpo_a16736adcb26e3a82219de1c,crop_1a965608d295684de1ce48de,414,Scented Rice,10 quintal scented Rice,10 quintal scented Rice,,,,,True,,,unknown_unit,unknown_unit
+production_6155c920ebeb1d6f77a5ddd6,fpo_a16736adcb26e3a82219de1c,crop_ecb1c06eb692cc57b000926c,415,Roasted Kulthi dal,10 quintal Roasted Kulthi dal,10 quintal Roasted Kulthi dal,,,,,True,,,unknown_unit,unknown_unit
+production_03eb2db257b53139f8ad2d8f,fpo_a16736adcb26e3a82219de1c,crop_7624f47d2c31af1074c57b26,416,Achar (Differrent Types),50 KG Achar (Differrent Type),50 KG Achar (Differrent Type),,,,,True,,,invalid,invalid
+production_877cea9377b5aba7221062d9,fpo_a16736adcb26e3a82219de1c,,417,Moringa Powder,50 KG Moringa Powder,50 KG Moringa Powder,,,,,True,,,unknown_unit,unknown_unit
+production_6e47a61f46e53e925438c140,fpo_6e47a61f46e53e925438c140,,418,Maize,,0,,,0.0,,True,,,missing,missing_unit
+production_9e5a260826ec9e161a822144,fpo_6e47a61f46e53e925438c140,,419,Malkangni Oil,,,,,,,True,,,missing,missing
+production_7b210daab60f235add821cf4,fpo_6e47a61f46e53e925438c140,,420,Hurbal Rab,,,,,,,True,,,missing,missing
+production_8cde78497f6fa74b98b10bec,fpo_6e47a61f46e53e925438c140,,421,Urad Badi,,,,,,,True,,,missing,missing
+production_700b9c4bcbfd4ca2a6fadc7b,fpo_6e47a61f46e53e925438c140,,422,Behra,,,,,,,True,,,missing,missing
+production_4d4aadd5b08f73a5d18a92dd,fpo_6e47a61f46e53e925438c140,,423,Hurad,,,,,,,True,,,missing,missing
+production_9a9c67a252e770ac3614276c,fpo_6e47a61f46e53e925438c140,,424,Patwa Jeera,,,,,,,True,,,missing,missing
+production_6ad8fe40e2a9da6e6697800b,fpo_6ad8fe40e2a9da6e6697800b,crop_df0a07eb589486d287251e36,425,,,1000 QTL in FPO Field area,,,,,True,,,missing,unknown_unit
+production_14f378929cc683e436344aad,fpo_6ad8fe40e2a9da6e6697800b,crop_2a4d331023ea88f173d2a9fb,426,,,400 QTL,,,,,False,,40000.0,missing,converted
+production_bed716bac6efc441501d1b19,fpo_6ad8fe40e2a9da6e6697800b,crop_c8285b63bbd592a327317c8d,427,,,100QTL,,,,,False,,10000.0,missing,converted
+production_a3651d6e6378c3bd3a3de033,fpo_a3651d6e6378c3bd3a3de033,crop_df0a07eb589486d287251e36,431,,50,50,50.0,,50.0,,True,,,missing_unit,missing_unit
+production_8da2f9f785c5b1c4e5e1dac4,fpo_8da2f9f785c5b1c4e5e1dac4,,432,HMT RICE,20,0,20.0,,0.0,,True,,,missing_unit,missing_unit
+production_648bd8eacfee0a29b101e2d5,fpo_8da2f9f785c5b1c4e5e1dac4,,433,Kali Muchh,,,,,,,True,,,missing,missing
+production_22f1ee32cd5e7ce4c3d04e21,fpo_22f1ee32cd5e7ce4c3d04e21,crop_df0a07eb589486d287251e36,435,,48,2.15,48.0,,2.15,,True,,,missing_unit,missing_unit
+production_4e16f89b7dbfbbfe066bdb0e,fpo_4e16f89b7dbfbbfe066bdb0e,crop_df0a07eb589486d287251e36,441,,50,50,50.0,,50.0,,True,,,missing_unit,missing_unit
+production_1dd8d63acb50264316d7abd0,fpo_1dd8d63acb50264316d7abd0,crop_cdb1b5ae61af349270fec12e,443,Local Varaiety,160,3.02,160.0,,3.02,,True,,,missing_unit,missing_unit
+production_f7b2e483874bcf3146b15673,fpo_f7b2e483874bcf3146b15673,crop_df0a07eb589486d287251e36,445,ORGENIC RICE JAWAFHUL,350,80,350.0,,80.0,,True,,,missing_unit,missing_unit
+production_493c174383fe45481888b2b3,fpo_493c174383fe45481888b2b3,crop_df0a07eb589486d287251e36,446,ORGENIC RICE JAWAFHUL,150,50,150.0,,50.0,,True,,,missing_unit,missing_unit
+production_cf7752589282495d0d31a104,fpo_cf7752589282495d0d31a104,crop_df0a07eb589486d287251e36,447,ORGENIC RICE JAWAFHUL,155,20,155.0,,20.0,,True,,,missing_unit,missing_unit
+production_1732dd47c205f73e98818c6e,fpo_1732dd47c205f73e98818c6e,crop_df0a07eb589486d287251e36,448,ORGENIC RICE JAWAFHUL,120,0,120.0,,0.0,,True,,,missing_unit,missing_unit
+production_dbb7bb46e8388a4bcb9bccf3,fpo_dbb7bb46e8388a4bcb9bccf3,crop_df0a07eb589486d287251e36,449,ORGENIC RICE JAWAFHUL,110,5,110.0,,5.0,,True,,,missing_unit,missing_unit
+production_7d3046986ba005b73e1b7528,fpo_7d3046986ba005b73e1b7528,crop_df0a07eb589486d287251e36,450,RICE JAWAFHUL,230,0,230.0,,0.0,,True,,,missing_unit,missing_unit
+production_6cf9550477edc7f881895510,fpo_6cf9550477edc7f881895510,,454,Business of Seeds,,,,,,,True,,,missing,missing
+production_7396225a2f790f595437eb22,fpo_6cf9550477edc7f881895510,,455,Fertilizers,,,,,,,True,,,missing,missing
+production_672bdb509c492fd8d9546589,fpo_6cf9550477edc7f881895510,,456,Pesticides,,,,,,,True,,,missing,missing
+production_921610df367b4fea9e0d5be2,fpo_921610df367b4fea9e0d5be2,,457,Spices,,,,,,,True,,,missing,missing
+production_a52f6a363dfc12d35cc05029,fpo_921610df367b4fea9e0d5be2,,458,Pickles,,,,,,,True,,,missing,missing
+production_44177f5a2909b137e2cfb3af,fpo_921610df367b4fea9e0d5be2,,459,Jeevamrit,,,,,,,True,,,missing,missing
+production_ddab45d21219cc86a3b8d036,fpo_921610df367b4fea9e0d5be2,,460,Beejamrit,,,,,,,True,,,missing,missing
+production_c5a3eddc3a8b85c2644b1c36,fpo_c5a3eddc3a8b85c2644b1c36,,461,Turmeric Powder,,,,,,,True,,,missing,missing
+production_ebad08d02cc08369d7c4111f,fpo_c5a3eddc3a8b85c2644b1c36,,462,Chilli Powder,,,,,,,True,,,missing,missing
+production_0f1c100a87c506f7ae756c4b,fpo_c5a3eddc3a8b85c2644b1c36,,463,Coriander Powder,,,,,,,True,,,missing,missing
+production_505296be14c7fde8fff6ef94,fpo_c5a3eddc3a8b85c2644b1c36,,464,Arhar Dal Business,,,,,,,True,,,missing,missing
+production_ee54c76272f4e5f94248843b,fpo_ee54c76272f4e5f94248843b,,465,Fertilizer,,,,,,,True,,,missing,missing
+production_47efae8c36f7812356a5eb42,fpo_ee54c76272f4e5f94248843b,,466,Seed,,,,,,,True,,,missing,missing
+production_a8b816249cac3095676c5d06,fpo_ee54c76272f4e5f94248843b,,467,Pesticide Business,,,,,,,True,,,missing,missing
+production_04560eb3076f87a9f073053e,fpo_04560eb3076f87a9f073053e,,469,Turmeric Powder,,,,,,,True,,,missing,missing
+production_e15e237ac0df3ac5871fc72e,fpo_04560eb3076f87a9f073053e,,470,Soap,,,,,,,True,,,missing,missing
+production_5822e41f0a5075fea55990f0,fpo_04560eb3076f87a9f073053e,,471,Phenyl,,,,,,,True,,,missing,missing
+production_56b102ad8dad9359fe848053,fpo_04560eb3076f87a9f073053e,,472,Lip Balm,,,,,,,True,,,missing,missing
+production_fde593ffccbd57329d4da5d4,fpo_04560eb3076f87a9f073053e,,473,Thethri,,,,,,,True,,,missing,missing
+production_c53192a0a6042dc24d58e1df,fpo_04560eb3076f87a9f073053e,,474,Khurmi,,,,,,,True,,,missing,missing
+production_e7b8bb71ae6f7d7b9c587b36,fpo_04560eb3076f87a9f073053e,,475,Laddi Business,,,,,,,True,,,missing,missing
+production_ec329528131e834b893841fa,fpo_ec329528131e834b893841fa,,476,Moringa Powder,,,,,,,True,,,missing,missing
+production_482198dd263deeae5e115f59,fpo_ec329528131e834b893841fa,,477,Nirma Powder,,,,,,,True,,,missing,missing
+production_069a2a723495b673c7d0e2ca,fpo_ec329528131e834b893841fa,,478,Phenyl,,,,,,,True,,,missing,missing
+production_80210e3b8b2854316fdb89e1,fpo_ec329528131e834b893841fa,,479,Soap,,,,,,,True,,,missing,missing
+production_36f25ddc81a6dc76caf4050e,fpo_ec329528131e834b893841fa,,480,Honey,,,,,,,True,,,missing,missing
+production_cdd0328e4276b82ae89c39f3,fpo_ec329528131e834b893841fa,,481,Badi,,,,,,,True,,,missing,missing
+production_901e78a9eaf2517e051a474e,fpo_ec329528131e834b893841fa,,482,Pickle Business,,,,,,,True,,,missing,missing
+production_40440d6da424a26333b4e37f,fpo_40440d6da424a26333b4e37f,crop_d4ac3d13b9fcb04fc60c7155,483,Dharohar,,,,,,,False,,,missing,missing
+production_48850a1f5fad3e0d5df34724,fpo_48850a1f5fad3e0d5df34724,crop_798bf0e5bc8bf2314881b3da,484,Dharohar,,,,,,,False,,,missing,missing
+production_7e0c2450f08bcc56ef1389d4,fpo_7e0c2450f08bcc56ef1389d4,,485,RICE - RED RICE,ALL OF THIS 1000TON,ALL OF THIS 1000TON,,,,,True,,,invalid,invalid
+production_2b2142a921f5e9260e20db47,fpo_7e0c2450f08bcc56ef1389d4,,486,GREEN,,,,,,,True,,,missing,missing
+production_9a4cb8765c2bb094da7cbe39,fpo_7e0c2450f08bcc56ef1389d4,,487,RICE,,,,,,,True,,,missing,missing
+production_020a5adcbfd37302d8f700a6,fpo_7e0c2450f08bcc56ef1389d4,,488,BLECK RICE,,,,,,,True,,,missing,missing
+production_ba855702a2e16b4900df5f3e,fpo_7e0c2450f08bcc56ef1389d4,,489,GRAM,,,,,,,True,,,missing,missing
+production_5dcf8d42b039a34d00a2efa5,fpo_7e0c2450f08bcc56ef1389d4,,490,WHEAT- SONAMOTI,,,,,,,True,,,missing,missing
+production_99a580263fee2803ebbd4c2e,fpo_7e0c2450f08bcc56ef1389d4,,491,KHAPLI,,,,,,,True,,,missing,missing
+production_471d2ead10537a5e3e833a56,fpo_7e0c2450f08bcc56ef1389d4,,492,DESHI BANSHI,,,,,,,True,,,missing,missing
+production_606fcf272ef98baffca93b88,fpo_7e0c2450f08bcc56ef1389d4,,493,TONATO,,,,,,,True,,,missing,missing
+production_ebdd481b3c21aa0f7b8ce077,fpo_ebdd481b3c21aa0f7b8ce077,,500,RICE - RED RICE,ALL OF THIS 1000TON,ALL OF THIS 1000TON,,,,,True,,,invalid,invalid
+production_f6a406ed32e9148c3aade190,fpo_ebdd481b3c21aa0f7b8ce077,,501,GREEN,,,,,,,True,,,missing,missing
+production_96be18a42447772624f76134,fpo_ebdd481b3c21aa0f7b8ce077,,502,RICE,,,,,,,True,,,missing,missing
+production_76a544446ace0d2b55cdb61b,fpo_ebdd481b3c21aa0f7b8ce077,,503,BLECK RICE,,,,,,,True,,,missing,missing
+production_47d419dc3d25553e6f75aabd,fpo_ebdd481b3c21aa0f7b8ce077,,504,GRAM,,,,,,,True,,,missing,missing
+production_6f0547e2379333b857379ea7,fpo_ebdd481b3c21aa0f7b8ce077,,505,WHEAT- SONAMOTI,,,,,,,True,,,missing,missing
+production_e5f1d35167370b0db4701ab2,fpo_ebdd481b3c21aa0f7b8ce077,,506,KHAPLI,,,,,,,True,,,missing,missing
+production_1f737d17810bf758915bcc40,fpo_ebdd481b3c21aa0f7b8ce077,,507,DESHI BANSHI,,,,,,,True,,,missing,missing
+production_14e29d22bf32827963811558,fpo_ebdd481b3c21aa0f7b8ce077,,508,TONATO,,,,,,,True,,,missing,missing
+production_a42691d09f3e4844b82050e4,fpo_a42691d09f3e4844b82050e4,,509,RICE - RED RICE,ALL OF THIS 1000TON,ALL OF THIS 1000TON,,,,,True,,,invalid,invalid
+production_804438d436aa7407f8d5ac05,fpo_a42691d09f3e4844b82050e4,,510,GREEN,,,,,,,True,,,missing,missing
+production_b3aa3e3edef4341bcf6fd549,fpo_a42691d09f3e4844b82050e4,,511,RICE,,,,,,,True,,,missing,missing
+production_fb06df8bfe4944a752c7da41,fpo_a42691d09f3e4844b82050e4,,512,BLECK RICE,,,,,,,True,,,missing,missing
+production_948d20afa45bc281e3eb52a7,fpo_a42691d09f3e4844b82050e4,,513,GRAM,,,,,,,True,,,missing,missing
+production_70ebfd85a0b80d061577379c,fpo_a42691d09f3e4844b82050e4,,514,WHEAT- SONAMOTI,,,,,,,True,,,missing,missing
+production_54657f8afd72398bd9369536,fpo_a42691d09f3e4844b82050e4,,515,KHAPLI,,,,,,,True,,,missing,missing
+production_a347cbbd5a86742fc7c8afd4,fpo_a42691d09f3e4844b82050e4,,516,DESHI BANSHI,,,,,,,True,,,missing,missing
+production_10231bc7d78ac35b1fc31f5d,fpo_a42691d09f3e4844b82050e4,,517,TONATO,,,,,,,True,,,missing,missing
+production_910e74673369763f7e92d690,fpo_910e74673369763f7e92d690,,525,Dhanteshwari,,Piccle,,,,,True,,,missing,invalid
+production_2e5c5f656f0af016ae0e089c,fpo_2e5c5f656f0af016ae0e089c,,528,wheat flour,100 kg.,No Available,,,,,True,100.0,,converted,invalid
+production_f9256444a4b1c5283c757b94,fpo_2e5c5f656f0af016ae0e089c,,529,papad,,,,,,,True,,,missing,missing
+production_65fb39eabe9277d7a048bc95,fpo_2e5c5f656f0af016ae0e089c,,530,chips,,,,,,,True,,,missing,missing
+production_7d31d3b67b4b2e6e5f778532,fpo_7d31d3b67b4b2e6e5f778532,,554,,0,,0.0,,,,True,,,missing_unit,missing
+production_621c1fa9fe89dc69b493ff4d,fpo_621c1fa9fe89dc69b493ff4d,,555,,0,,0.0,,,,True,,,missing_unit,missing
+production_20ebd4bc332ff89f5d32c386,fpo_20ebd4bc332ff89f5d32c386,,556,,0,,0.0,,,,True,,,missing_unit,missing
+production_feee4aa9a4aa67686c65bb30,fpo_feee4aa9a4aa67686c65bb30,crop_ecb1c06eb692cc57b000926c,557,Gorakhnath rice,5 Quintal,44 Quintal,5.0,quintal,44.0,quintal,False,500.0,4400.0,converted,converted
+production_7342a3495527f9c90f6ea74a,fpo_feee4aa9a4aa67686c65bb30,crop_44567bccec37a5365bdc9ec9,558,Blackgram pulses,2 Quintal,62 Quintal,2.0,quintal,62.0,quintal,False,200.0,6200.0,converted,converted
+production_352d13c47d3259edba1bd9d5,fpo_feee4aa9a4aa67686c65bb30,crop_1bfd61440672ee936be27c47,559,Pegion pea,5 Quintal,35 Quintal,5.0,quintal,35.0,quintal,False,500.0,3500.0,converted,converted
+production_026b17f69f488c68620ed98f,fpo_feee4aa9a4aa67686c65bb30,crop_259e6ad9bd9d7556f6388957,560,Horse gram,3 Quintal,40 Quintal,3.0,quintal,40.0,quintal,False,300.0,4000.0,converted,converted
+production_41c51bcbdc5309c5b6bb1542,fpo_41c51bcbdc5309c5b6bb1542,,561,Jeeraful Rice,Jeeraful - 50 Quintal Maghi Arahar 60 Quintal,All Sold quanty aggregated after harvesting,,,,,True,,,invalid,invalid
+production_29be7ed8961729b2ec708360,fpo_41c51bcbdc5309c5b6bb1542,,562,Mustard,Flaxseed 40 Quintal,,,,,,True,,,invalid,missing
+production_c411d8fd84b9b24b5d4b4b28,fpo_41c51bcbdc5309c5b6bb1542,,563,Flax seed,Mustard- 70 Quintal,,,,,,True,,,invalid,missing
+production_f2149be7c9a07d9514377f2e,fpo_41c51bcbdc5309c5b6bb1542,,564,Local Maghi Arahar,Kodo- 30 Quintal,,,,,,True,,,invalid,missing
+production_5006f106403e9a65250c58e1,fpo_41c51bcbdc5309c5b6bb1542,,565,Kodo,,,,,,,True,,,missing,missing
+production_1fbfbe036e250740d5bd29d7,fpo_1fbfbe036e250740d5bd29d7,,566,Button/Oyster Mushroom,—,—,,,,,True,,,missing,missing
+production_76456ea28cc53be8785dc6b4,fpo_1fbfbe036e250740d5bd29d7,,567,VermiCompost,,,,,,,True,,,missing,missing
+production_75b580ed2cb0c2dfd673f8dd,fpo_75b580ed2cb0c2dfd673f8dd,crop_ff5c5f337ec81b659433bfa9,576,goatery,30,30,30.0,,30.0,,True,,,missing_unit,missing_unit
+production_e243a1ecf6e56a3560ba3682,fpo_e243a1ecf6e56a3560ba3682,,579,,,paddy maize mustured,,,,,True,,,missing,invalid
+production_a059dcad61ebca29aab7f7ba,fpo_a059dcad61ebca29aab7f7ba,crop_549ec57f57943ae67e3a706b,585,,,500 MT,,,,,False,,500000.0,missing,converted
+production_899dfe6c48b0b39cb8744226,fpo_899dfe6c48b0b39cb8744226,,586,Input & Output business,8 Ton,"Mustard Seed,Wheat,Pea",8.0,tonne,,,True,8000.0,,converted,invalid
+production_79de344090c72e2470a64dda,fpo_79de344090c72e2470a64dda,,589,Maize,162 MT,,,,,,True,162000.0,,converted,missing
+production_200676ea4d561122965ff318,fpo_79de344090c72e2470a64dda,,590,Wheat,,,,,,,True,,,missing,missing
+production_f50ddb9ed5b18386c6f84656,fpo_f50ddb9ed5b18386c6f84656,,591,,,150 MT,,,,,True,,150000.0,missing,converted
+production_1b25acd5ac11d827024a5160,fpo_1b25acd5ac11d827024a5160,crop_df0a07eb589486d287251e36,596,Potato,750kg,"Musterd, Wheat",750.0,kg,,,True,750.0,,converted,invalid
+production_d112977eb8e73a1fdc450655,fpo_d112977eb8e73a1fdc450655,,598,Kutto Atta,,50 MT,,,,,True,,50000.0,missing,converted

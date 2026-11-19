@@ -1,3 +1,4 @@
+import FPOFormSections, { MASTER_FORM_SECTIONS } from "../components/FPOFormSections"
 // ── FPO Management Tab ──────────────────────────────────────────────
 // Authoritative 38-field FPO administration with cascading district/block dropdowns,
 // bilingual schema, 9-section Add/Edit modal (A-I), Official vs Sample segregation,
@@ -7,6 +8,7 @@ import { useState, useMemo } from "react"
 import {
   useAdminStore,
   createFPO,
+  saveFPOToServer,
   updateFPO,
   deleteFPO,
   verifyFPO,
@@ -37,19 +39,10 @@ import {
   lookupPincodeAsync,
 } from "../components/geoData"
 
-const FPO_FORM_SECTIONS = [
-  { id: "A", label: "Basics", title: "Basic identification", description: "Name, legal form, and where the FPO is registered." },
-  { id: "B", label: "Support", title: "Agency and scheme", description: "Promoting agency, funding scheme, and institutional support." },
-  { id: "C", label: "Contacts", title: "Contacts and leadership", description: "A reliable way to reach the FPO and its leadership." },
-  { id: "D", label: "Members", title: "Membership", description: "Membership totals and women’s participation." },
-  { id: "E", label: "Crops", title: "Crops and products", description: "Crops, products, and available produce quantities." },
-  { id: "F", label: "Map pin", title: "Location and map pin", description: "Confirm the map point. A PIN code can look up coordinates." },
-  { id: "G", label: "Operations", title: "Facilities and partnerships", description: "Processing capacity, contract farming, and markets." },
-  { id: "I", label: "Review", title: "Notes and record status", description: "Add remarks and confirm whether this is sample or official data." },
-] as const
+const FPO_FORM_SECTIONS = MASTER_FORM_SECTIONS
 
 const FORM_ERROR_SECTION: Record<string, string> = {
-  fpoName: "A", district: "A", emailId: "C", womenMembers: "D", latitude: "F", longitude: "F",
+  fpoName: "A", district: "A", emailId: "C", womenMembers: "D", latitude: "I", longitude: "I",
 }
 
 export default function FPOManagement() {
@@ -70,7 +63,7 @@ export default function FPOManagement() {
   const [sort, setSort] = useState<TableSort>({ column: "fpoName", direction: "asc" })
   const [page, setPage] = useState(0)
   const [pageSize, setPageSize] = useState<number>(15)
-  const [filterSource, setFilterSource] = useState<"all" | "official" | "sample">("official") // Exclude sample by default
+  const [filterSource, setFilterSource] = useState<"all" | "master" | "official" | "sample">("master")
   const [filterDistrict, setFilterDistrict] = useState(canViewOwnDistrictOnly && userDistrict ? userDistrict : "all")
   const [filterBlock, setFilterBlock] = useState("all")
   const [filterProcessing, setFilterProcessing] = useState<"all" | "yes" | "no">("all")
@@ -145,7 +138,9 @@ export default function FPOManagement() {
     let result = [...fpos]
 
     // Source Filter: Official vs Sample
-    if (filterSource === "official") {
+    if (filterSource === "master") {
+      result = result.filter((f) => Boolean(f.externalFpoId))
+    } else if (filterSource === "official") {
       result = result.filter((f) => !f.isSample)
     } else if (filterSource === "sample") {
       result = result.filter((f) => Boolean(f.isSample))
@@ -209,6 +204,9 @@ export default function FPOManagement() {
       result = result.filter(
         (f) =>
           f.fpoName.toLowerCase().includes(q) ||
+          (f.externalFpoId || "").toLowerCase().includes(q) ||
+          f.mergedFpoIds?.some(id => id.toLowerCase().includes(q)) ||
+          f.cropDetails?.some(row => [row.crop, row.workingProductName, row.brandName].some(value => value?.toLowerCase().includes(q))) ||
           f.district.toLowerCase().includes(q) ||
           (f.block && f.block.toLowerCase().includes(q)) ||
           (f.village && f.village.toLowerCase().includes(q)) ||
@@ -376,7 +374,7 @@ export default function FPOManagement() {
       setPincodeStatus({
         loading: false,
         isFound: true,
-        message: `📍 Pinned to PIN ${record.pincode} (${record.latitude?.toFixed(4)}°N, ${record.longitude?.toFixed(4)}°E)`,
+        message: `📍 PIN ${record.pincode} · ${record.locationSource || "location not verified"}`,
       })
     } else {
       setPincodeStatus({ loading: false, isFound: false, message: null })
@@ -394,7 +392,7 @@ export default function FPOManagement() {
   // ── Postal PIN Code Geocoding & Auto-Pin Handler ────────────────────
   const handlePincodeChange = async (raw: string) => {
     const cleaned = raw.replace(/\D/g, "").slice(0, 6)
-    setFormData((d) => ({ ...d, pincode: cleaned, latitude: 0, longitude: 0 }))
+    setFormData((d) => ({ ...d, pincode: cleaned, latitude: undefined, longitude: undefined, locationVerified: false, locationSource: "unavailable" }))
 
     if (cleaned.length === 6) {
       setPincodeStatus({ loading: true, isFound: false, message: "Looking up postal coordinates..." })
@@ -402,7 +400,7 @@ export default function FPOManagement() {
       if (info) {
         const blocks = getBlocksForDistrict(info.district)
         setFormData((d) => {
-          const block = blocks.length > 0 ? blocks[0] : d.block
+          const block = d.block && blocks.includes(d.block) ? d.block : ""
           const address = d.fpoAddress || `${info.area}, ${info.district}`
           const resolved = resolveMarkerCoordinates({
             pincode: cleaned,
@@ -418,8 +416,10 @@ export default function FPOManagement() {
             stateName: info.state,
             district: info.district,
             block,
-            latitude: resolved.lat,
-            longitude: resolved.lng,
+            latitude: resolved.lat ?? undefined,
+            longitude: resolved.lng ?? undefined,
+            locationSource: resolved.source,
+            locationVerified: resolved.verified,
             fpoAddress: address,
           }
         })
@@ -429,7 +429,7 @@ export default function FPOManagement() {
         setPincodeStatus({
           loading: false,
           isFound: true,
-          message: `📍 Pinned to ${info.area}, ${info.district} (${info.lat.toFixed(4)}°N, ${info.lng.toFixed(4)}°E)`,
+          message: `📍 ${info.area}, ${info.district} · coordinates are approximate or unavailable until the village is matched`,
         })
       } else {
         setPincodeStatus({
@@ -447,7 +447,7 @@ export default function FPOManagement() {
   const handleDistrictChange = (dist: string) => {
     const blocks = getBlocksForDistrict(dist)
     setFormData((d) => {
-      const block = blocks.length > 0 ? blocks[0] : ""
+      const block = d.block && blocks.includes(d.block) ? d.block : ""
       const resolved = resolveMarkerCoordinates({
         pincode: d.pincode,
         village: d.village,
@@ -456,7 +456,7 @@ export default function FPOManagement() {
         district: dist,
         state: d.stateName || "Chhattisgarh",
       })
-      return { ...d, district: dist, block, latitude: resolved.lat, longitude: resolved.lng }
+      return { ...d, district: dist, block, latitude: resolved.lat ?? undefined, longitude: resolved.lng ?? undefined, locationSource: resolved.source, locationVerified: resolved.verified }
     })
     if (formErrors.district) {
       setFormErrors((prev) => ({ ...prev, district: "" }))
@@ -466,6 +466,7 @@ export default function FPOManagement() {
   // ── Validation & Save Handler ───────────────────────────────────────
   const validateForm = (): boolean => {
     const errors: Record<string, string> = {}
+    const original = editingId ? fpos.find(record => record.id === editingId) : undefined
 
     if (!formData.fpoName?.trim()) {
       errors.fpoName = "FPO Name is required."
@@ -480,49 +481,20 @@ export default function FPOManagement() {
     // Women members validation
     const totMem = Number(formData.members || 0)
     const womMem = Number(formData.womenMembers || 0)
-    if (womMem > totMem) {
+    if (womMem > totMem && (!original || original.members !== formData.members || original.womenMembers !== formData.womenMembers)) {
       errors.womenMembers = `Women members (${womMem}) cannot exceed total members (${totMem}).`
     }
 
-    // Auto-resolve Latitude & Longitude if missing, zero, or unpopulated
     let currentLat = typeof formData.latitude === "number" ? formData.latitude : parseFloat(formData.latitude as any)
     let currentLng = typeof formData.longitude === "number" ? formData.longitude : parseFloat(formData.longitude as any)
-    const currentPin = formData.pincode?.trim() || extractPincode(formData.fpoAddress) || extractPincode(formData.village)
-
-    if (!currentLat || !currentLng || isNaN(currentLat) || isNaN(currentLng) || currentLat === 0 || currentLng === 0) {
-      const resolved = resolveMarkerCoordinates({
-        pincode: currentPin || undefined,
-        address: formData.fpoAddress,
-        village: formData.village,
-        block: formData.block,
-        district: formData.district,
-        state: formData.stateName || "Chhattisgarh",
-      })
-      currentLat = resolved.lat
-      currentLng = resolved.lng
-      setFormData((prev) => ({
-        ...prev,
-        latitude: currentLat,
-        longitude: currentLng,
-        pincode: currentPin || prev.pincode,
-      }))
-    }
-
-    // Latitude & Longitude validation
-    if (currentLat === undefined || isNaN(currentLat)) {
-      errors.latitude = "Valid GPS latitude is required."
-    } else if (currentLat < -90 || currentLat > 90) {
-      errors.latitude = "Latitude must be between -90 and 90."
-    }
-
-    if (currentLng === undefined || isNaN(currentLng)) {
-      errors.longitude = "Valid GPS longitude is required."
-    } else if (currentLng < -180 || currentLng > 180) {
-      errors.longitude = "Longitude must be between -180 and 180."
-    }
+    const hasLat = Number.isFinite(currentLat)
+    const hasLng = Number.isFinite(currentLng)
+    if (hasLat !== hasLng) errors.latitude = "Enter both latitude and longitude, or leave both blank."
+    if (hasLat && (currentLat < 5 || currentLat > 38)) errors.latitude = "Latitude must be within India (5 to 38)."
+    if (hasLng && (currentLng < 68 || currentLng > 98)) errors.longitude = "Longitude must be within India (68 to 98)."
 
     // Email format
-    if (formData.emailId && formData.emailId.trim()) {
+    if (formData.emailId && formData.emailId.trim() && (!original || original.emailId !== formData.emailId)) {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
       if (!emailRegex.test(formData.emailId.trim())) {
         errors.emailId = "Invalid email format (e.g. contact@fpo.org)."
@@ -536,7 +508,7 @@ export default function FPOManagement() {
     return Object.keys(errors).length === 0
   }
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!canEdit) {
       alert("You do not have permission to add or edit records.")
       return
@@ -546,7 +518,7 @@ export default function FPOManagement() {
       return
     }
 
-    // Ensure accurate Latitude, Longitude and Pincode are strictly resolved and persisted
+    // Persist only coordinates that were supplied or resolved from a locality match.
     const extractedPin = (formData.pincode && formData.pincode.trim().length === 6)
       ? formData.pincode.trim()
       : extractPincode(formData.fpoAddress) || extractPincode(formData.village) || undefined
@@ -554,18 +526,7 @@ export default function FPOManagement() {
     let lat = typeof formData.latitude === "number" ? formData.latitude : parseFloat(formData.latitude as any)
     let lng = typeof formData.longitude === "number" ? formData.longitude : parseFloat(formData.longitude as any)
 
-    if (!lat || !lng || isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) {
-      const resolved = resolveMarkerCoordinates({
-        pincode: extractedPin,
-        address: formData.fpoAddress,
-        village: formData.village,
-        block: formData.block,
-        district: formData.district,
-        state: formData.stateName || "Chhattisgarh",
-      })
-      lat = resolved.lat
-      lng = resolved.lng
-    }
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) { lat = undefined as any; lng = undefined as any }
 
     // Auto-calculate growth if not present
     const growth = formData.turnoverGrowthPercent || calculateGrowth(formData.turnoverFY2, formData.turnoverFY3)
@@ -579,6 +540,8 @@ export default function FPOManagement() {
       pincode: extractedPin,
       latitude: lat,
       longitude: lng,
+      locationSource: formData.locationSource || "unavailable",
+      locationVerified: Boolean(formData.locationVerified),
       majorCrops:
         formData.majorCrops && formData.majorCrops.length > 0
           ? formData.majorCrops
@@ -594,14 +557,14 @@ export default function FPOManagement() {
     }
 
     if (editingId) {
-      updateFPO(editingId, payload)
+      try { await saveFPOToServer(payload, editingId) } catch (error) { setStatusNotice(error instanceof Error ? error.message : "Save failed"); return }
       setStatusNotice(
         requiresApproval
           ? "Record updated and submitted for verification."
           : `FPO "${payload.fpoName}" updated successfully.`
       )
     } else {
-      createFPO(payload as Omit<FPORecord, "id" | "createdAt" | "updatedAt" | "createdBy">)
+      try { await saveFPOToServer(payload) } catch (error) { setStatusNotice(error instanceof Error ? error.message : "Save failed"); return }
       setStatusNotice(
         requiresApproval
           ? "New FPO created and submitted for verification."
@@ -621,9 +584,9 @@ export default function FPOManagement() {
     setDeleteTarget({ id: record.id, name: record.fpoName })
   }
 
-  const handleExecuteDeleteSingle = () => {
+  const handleExecuteDeleteSingle = async () => {
     if (!deleteTarget) return
-    deleteFPO(deleteTarget.id)
+    try { await deleteFPO(deleteTarget.id) } catch (error) { setStatusNotice(error instanceof Error ? error.message : "Delete failed"); return }
     setStatusNotice(`FPO "${deleteTarget.name}" deleted successfully.`)
     setDeleteTarget(null)
     setTimeout(() => setStatusNotice(null), 3000)
@@ -634,7 +597,7 @@ export default function FPOManagement() {
     if (!canExport) return
     const csv = exportFPOsCSV(filtered)
     downloadCSV(csv, `fpo-38col-records-${new Date().toISOString().slice(0, 10)}.csv`)
-    setStatusNotice(`Exported ${filtered.length} FPOs in 38-column bilingual format.`)
+    setStatusNotice(`Exported ${filtered.length} FPOs in bilingual CSV with KG audit columns.`)
     setTimeout(() => setStatusNotice(null), 4000)
   }
 
@@ -713,516 +676,7 @@ export default function FPOManagement() {
         </div>
 
         <div className="admin-form-grid" id="fpo-form-content">
-          {/* SECTION A: BASIC INFORMATION */}
-          {(activeFormSection === "all" || activeFormSection === "A") && (
-            <div className="admin-field-group admin-field--full">
-              <h3 className="admin-field-group__title">📋 Section A: Basic Identification & Location</h3>
-              <div className="admin-field-group__grid">
-                <div className="admin-field">
-                  <label htmlFor="fpo-name" className="admin-field__label">
-                    FPO Name (कृषक उत्पादक संगठन का नाम) <span className="admin-field__required">*</span>
-                  </label>
-                  <input
-                    id="fpo-name"
-                    name="fpoName"
-                    value={formData.fpoName || ""}
-                    onChange={(e) => {
-                      setFormData((d) => ({ ...d, fpoName: e.target.value }))
-                      if (formErrors.fpoName) setFormErrors((p) => ({ ...p, fpoName: "" }))
-                    }}
-                    placeholder="e.g. Balod Kisan Producer Company Ltd."
-                    required
-                    aria-required="true"
-                    aria-invalid={Boolean(formErrors.fpoName)}
-                    aria-describedby={formErrors.fpoName ? "fpo-name-error" : undefined}
-                    className={`admin-input ${formErrors.fpoName ? "admin-input--error" : ""}`}
-                  />
-                  {formErrors.fpoName && <span className="admin-field__error" id="fpo-name-error">{formErrors.fpoName}</span>}
-                </div>
-
-                <SearchableSelect
-                  label="District (ज़िला) *"
-                  value={formData.district || ""}
-                  options={availableDistrictsForForm}
-                  onChange={handleDistrictChange}
-                  required
-                  placeholder="Select district..."
-                  error={formErrors.district}
-                  disabled={canViewOwnDistrictOnly && !!userDistrict}
-                />
-
-                <SearchableSelect
-                  label="Block (विकासखंड)"
-                  value={formData.block || ""}
-                  options={availableBlocksForForm}
-                  onChange={(val) => setFormData((d) => ({ ...d, block: val }))}
-                  allowCustom
-                  placeholder="Select or enter development block..."
-                  hint="Loaded dynamically from verified district blocks"
-                />
-
-                <div className="admin-field">
-                  <label className="admin-field__label">Village (ग्राम)</label>
-                  <input
-                    value={formData.village || ""}
-                    onChange={(e) => setFormData((d) => ({ ...d, village: e.target.value }))}
-                    placeholder="e.g. Gram Rasni, Tendua..."
-                    className="admin-input"
-                  />
-                </div>
-
-                <SearchableSelect
-                  label="Legal Form of FPO (विधिक स्वरूप)"
-                  value={formData.legalForm || ""}
-                  options={FPO_LEGAL_FORMS}
-                  onChange={(val) => setFormData((d) => ({ ...d, legalForm: val }))}
-                  allowCustom
-                  placeholder="Select Legal Form"
-                />
-
-                <div className="admin-field">
-                  <label className="admin-field__label">Registration No. / CIN (पंजीयन/CIN क्रमांक)</label>
-                  <input
-                    value={formData.registrationNumber || ""}
-                    onChange={(e) => setFormData((d) => ({ ...d, registrationNumber: e.target.value }))}
-                    placeholder="e.g. CG/FPO/0012 or U01100CT2020PTC..."
-                    className="admin-input"
-                  />
-                </div>
-
-                <div className="admin-field">
-                  <label className="admin-field__label">Registration Date (पंजीयन दिनांक)</label>
-                  <input
-                    type="date"
-                    value={formData.registrationDate || ""}
-                    onChange={(e) => setFormData((d) => ({ ...d, registrationDate: e.target.value }))}
-                    className="admin-input"
-                  />
-                </div>
-
-                <div className="admin-field admin-field--full">
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <label className="admin-field__label">FPO Address with PIN Code (स्थायी पता)</label>
-                    <span style={{ fontSize: "11px", color: "#16a34a", fontWeight: 600 }}>
-                      ⚡ Auto-pins GPS coordinates on Map from Address PIN code
-                    </span>
-                  </div>
-                  <input
-                    value={formData.fpoAddress || ""}
-                    onChange={(e) => {
-                      const val = e.target.value
-                      setFormData((d) => ({ ...d, fpoAddress: val }))
-                      const match = val.match(/\b([1-9]\d{5})\b/)
-                      if (match && (!formData.pincode || formData.pincode !== match[1])) {
-                        handlePincodeChange(match[1])
-                      }
-                    }}
-                    placeholder="Complete address including village, block, mandi gate, pin code (e.g. Gram Pipariya, Block Kawardha, 491995)..."
-                    className="admin-input"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* SECTION B: AGENCY AND INSTITUTIONAL DETAILS */}
-          {(activeFormSection === "all" || activeFormSection === "B") && (
-            <div className="admin-field-group admin-field--full">
-              <h3 className="admin-field-group__title">🏛️ Section B: Agency & Institutional Details</h3>
-              <div className="admin-field-group__grid">
-                <SearchableSelect
-                  label="Promoting Agency (प्रवर्तक एजेंसी)"
-                  value={formData.promotingAgency || ""}
-                  options={PROMOTING_AGENCIES}
-                  onChange={(val) => setFormData((d) => ({ ...d, promotingAgency: val }))}
-                  allowCustom
-                  placeholder="Select Promoting Agency"
-                />
-
-                {/* Conditional Other Agency Name */}
-                {formData.promotingAgency === "Other" && (
-                  <div className="admin-field">
-                    <label className="admin-field__label">
-                      If Others Promoting Agency, Specify Name (अन्य प्रवर्तक एजेंसी) *
-                    </label>
-                    <input
-                      value={formData.otherPromotingAgency || ""}
-                      onChange={(e) => setFormData((d) => ({ ...d, otherPromotingAgency: e.target.value }))}
-                      placeholder="Specify custom promoting agency..."
-                      className="admin-input"
-                    />
-                  </div>
-                )}
-
-                <SearchableSelect
-                  label="Name of Fund (निधि/फंड का नाम)"
-                  value={formData.fundName || ""}
-                  options={Array.from(new Set([...NAME_OF_FUNDS, ...savedFunds]))}
-                  onChange={(val) => setFormData((d) => ({ ...d, fundName: val }))}
-                  allowCustom
-                  placeholder="Select Scheme / Fund"
-                />
-
-                <SearchableSelect
-                  label="Name of Resource Institution (संसाधन संस्थान का नाम)"
-                  value={formData.resourceInstitution || ""}
-                  options={Array.from(new Set([...RESOURCE_INSTITUTIONS, ...savedResourceInstitutions]))}
-                  onChange={(val) => setFormData((d) => ({ ...d, resourceInstitution: val }))}
-                  allowCustom
-                  placeholder="Select Resource Institution"
-                />
-
-                <div className="admin-field">
-                  <label className="admin-field__label">Name of CBBO/POPI (का नाम)</label>
-                  <input
-                    value={formData.cbboName || ""}
-                    onChange={(e) => setFormData((d) => ({ ...d, cbboName: e.target.value }))}
-                    placeholder="e.g. Madhya Bharat Consortium, SRLM Cluster..."
-                    className="admin-input"
-                  />
-                </div>
-
-                <div className="admin-field">
-                  <label className="admin-field__label">CBBO/POPI Contact No. (संपर्क क्रमांक)</label>
-                  <input
-                    value={formData.cbboContact || ""}
-                    onChange={(e) => setFormData((d) => ({ ...d, cbboContact: e.target.value }))}
-                    placeholder="e.g. 0771-248101 or 9425200000"
-                    className="admin-input"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* SECTION C: CONTACT INFORMATION */}
-          {(activeFormSection === "all" || activeFormSection === "C") && (
-            <div className="admin-field-group admin-field--full">
-              <h3 className="admin-field-group__title">📞 Section C: Key Contacts & Leadership</h3>
-              <div className="admin-field-group__grid">
-                <div className="admin-field">
-                  <label className="admin-field__label">Email ID (ई-मेल आईडी)</label>
-                  <input
-                    type="email"
-                    value={formData.emailId || ""}
-                    onChange={(e) => {
-                      setFormData((d) => ({ ...d, emailId: e.target.value }))
-                      if (formErrors.emailId) setFormErrors((p) => ({ ...p, emailId: "" }))
-                    }}
-                    placeholder="contact@cgfpo.org"
-                    className={`admin-input ${formErrors.emailId ? "admin-input--error" : ""}`}
-                  />
-                  {formErrors.emailId && <span className="admin-field__error">{formErrors.emailId}</span>}
-                </div>
-
-                <div className="admin-field">
-                  <label className="admin-field__label">CEO Name (मुख्य कार्यपालन अधिकारी का नाम)</label>
-                  <input
-                    value={formData.ceoName || ""}
-                    onChange={(e) => setFormData((d) => ({ ...d, ceoName: e.target.value, officer: e.target.value }))}
-                    placeholder="e.g. Rameshwar Mandavi"
-                    className="admin-input"
-                  />
-                </div>
-
-                <div className="admin-field">
-                  <label className="admin-field__label">CEO Contact No. (मुख्य कार्यपालन अधिकारी का संपर्क)</label>
-                  <input
-                    value={formData.ceoContact || ""}
-                    onChange={(e) =>
-                      setFormData((d) => ({ ...d, ceoContact: e.target.value, phone: e.target.value }))
-                    }
-                    placeholder="+91-98261-00000"
-                    className="admin-input"
-                  />
-                </div>
-
-                <div className="admin-field">
-                  <label className="admin-field__label">Alternative Contact No. (वैकल्पिक संपर्क क्रमांक)</label>
-                  <input
-                    value={formData.alternativeContact || ""}
-                    onChange={(e) => setFormData((d) => ({ ...d, alternativeContact: e.target.value }))}
-                    placeholder="+91-94060-00000"
-                    className="admin-input"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* SECTION D: MEMBERSHIP */}
-          {(activeFormSection === "all" || activeFormSection === "D") && (
-            <div className="admin-field-group admin-field--full">
-              <h3 className="admin-field-group__title">👥 Section D: Farmer Membership & Gender Representation</h3>
-              <div className="admin-field-group__grid">
-                <div className="admin-field">
-                  <label className="admin-field__label">Total Members (कुल सदस्यों की संख्या)</label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={formData.members ?? ""}
-                    onChange={(e) => setFormData((d) => ({ ...d, members: e.target.value ? parseInt(e.target.value) : undefined }))}
-                    placeholder="e.g. 1000"
-                    className="admin-input"
-                  />
-                </div>
-
-                <div className="admin-field">
-                  <label className="admin-field__label">Women Members (महिला सदस्यों की संख्या)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={formData.womenMembers ?? ""}
-                    onChange={(e) => {
-                      setFormData((d) => ({ ...d, womenMembers: e.target.value ? parseInt(e.target.value) : undefined }))
-                      if (formErrors.womenMembers) setFormErrors((p) => ({ ...p, womenMembers: "" }))
-                    }}
-                    placeholder="e.g. 380"
-                    className={`admin-input ${formErrors.womenMembers ? "admin-input--error" : ""}`}
-                  />
-                  {formErrors.womenMembers && (
-                    <span className="admin-field__error">{formErrors.womenMembers}</span>
-                  )}
-                </div>
-
-                {formData.members && formData.womenMembers !== undefined && formData.members > 0 && (
-                  <div className="admin-field" style={{ justifyContent: "center" }}>
-                    <label className="admin-field__label">Women Participation Ratio</label>
-                    <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 6 }}>
-                      <strong style={{ color: "#d97706", fontSize: 16 }}>
-                        {((formData.womenMembers / formData.members) * 100).toFixed(1)}%
-                      </strong>
-                      <span style={{ fontSize: 12, color: "var(--muted)" }}>
-                        ({formData.womenMembers} of {formData.members} members)
-                      </span>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* SECTION E: CROPS AND PRODUCTS */}
-          {(activeFormSection === "all" || activeFormSection === "E") && (
-            <div className="admin-field-group admin-field--full">
-              <h3 className="admin-field-group__title">🌾 Section E: Crops, Products & Commercial Quantities</h3>
-              <div className="admin-field-group__grid">
-                <div className="admin-field admin-field--full">
-                  <MultiSelectWithAdd
-                    label="Crop Name / Major Crops (फसल का नाम)"
-                    selected={formData.majorCrops || []}
-                    options={COMMON_CROPS}
-                    previousSuggestions={savedCrops}
-                    onChange={(crops) => {
-                      setFormData((d) => ({
-                        ...d,
-                        majorCrops: crops,
-                        cropName: crops.join("; "),
-                      }))
-                    }}
-                    placeholder="Select crops or type custom crop..."
-                  />
-                </div>
-
-                <div className="admin-field">
-                  <label className="admin-field__label">Working Product Name (कार्यरत उत्पाद/वस्तु का नाम)</label>
-                  <input
-                    value={formData.workingProductName || ""}
-                    onChange={(e) => setFormData((d) => ({ ...d, workingProductName: e.target.value }))}
-                    placeholder="e.g. Organic Kodo Flour, Cold-Pressed Mustard Oil..."
-                    className="admin-input"
-                  />
-                </div>
-
-                <div className="admin-field">
-                  <label className="admin-field__label">Total Produce Quantity (उत्पादित मात्रा)</label>
-                  <input
-                    value={formData.produceQuantity || ""}
-                    onChange={(e) => setFormData((d) => ({ ...d, produceQuantity: e.target.value }))}
-                    placeholder="e.g. 1,200 MT / Season"
-                    className="admin-input"
-                  />
-                </div>
-
-                <div className="admin-field admin-field--full">
-                  <SearchableSelect
-                    label="Licenses / Certifications (लाइसेंस विवरण)"
-                    value={formData.licenses || ""}
-                    options={COMMON_LICENSES}
-                    onChange={(val) => setFormData((d) => ({ ...d, licenses: val }))}
-                    allowCustom
-                    placeholder="Select or enter licenses held..."
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* SECTION F: LOCATION & GPS */}
-          {(activeFormSection === "all" || activeFormSection === "F") && (
-            <div className="admin-field-group admin-field--full">
-              <h3 className="admin-field-group__title">📍 Section F: GPS Location Coordinates</h3>
-              <div className="admin-field-group__grid">
-                <div className="admin-field">
-                  <label className="admin-field__label">
-                    Postal PIN Code (6 Digits)
-                    <span className="pincode-pin-badge">📌 Auto-Pin GPS</span>
-                  </label>
-                  <div className="pincode-input-row">
-                    <input
-                      type="text"
-                      maxLength={6}
-                      value={formData.pincode || ""}
-                      onChange={(e) => handlePincodeChange(e.target.value)}
-                      placeholder="e.g. 492001"
-                      className={`admin-input ${pincodeStatus.isFound ? "admin-input--success" : ""}`}
-                    />
-                    {pincodeStatus.loading && <span className="pincode-spinner">⏳ Resolving...</span>}
-                  </div>
-                  {pincodeStatus.message && (
-                    <span className={`admin-field__hint ${pincodeStatus.isFound ? "admin-field__hint--success" : ""}`}>
-                      {pincodeStatus.message}
-                    </span>
-                  )}
-                </div>
-
-                <div className="admin-field">
-                  <label className="admin-field__label">
-                    GPS Latitude (अक्षांश) <span className="admin-field__required">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    step="0.0001"
-                    value={formData.latitude ?? ""}
-                    onChange={(e) => {
-                      setFormData((d) => ({ ...d, latitude: e.target.value ? parseFloat(e.target.value) : undefined }))
-                      if (formErrors.latitude) setFormErrors((p) => ({ ...p, latitude: "" }))
-                    }}
-                    placeholder="e.g. 21.2514"
-                    className={`admin-input ${formErrors.latitude ? "admin-input--error" : ""}`}
-                  />
-                  {formErrors.latitude && <span className="admin-field__error">{formErrors.latitude}</span>}
-                </div>
-
-                <div className="admin-field">
-                  <label className="admin-field__label">
-                    GPS Longitude (देशांतर) <span className="admin-field__required">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    step="0.0001"
-                    value={formData.longitude ?? ""}
-                    onChange={(e) => {
-                      setFormData((d) => ({ ...d, longitude: e.target.value ? parseFloat(e.target.value) : undefined }))
-                      if (formErrors.longitude) setFormErrors((p) => ({ ...p, longitude: "" }))
-                    }}
-                    placeholder="e.g. 81.6296"
-                    className={`admin-input ${formErrors.longitude ? "admin-input--error" : ""}`}
-                  />
-                  {formErrors.longitude && <span className="admin-field__error">{formErrors.longitude}</span>}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* SECTION G: FACILITIES AND BUSINESS OPPORTUNITIES */}
-          {(activeFormSection === "all" || activeFormSection === "G") && (
-            <div className="admin-field-group admin-field--full">
-              <h3 className="admin-field-group__title">🏭 Section G: Facilities & Business Partnerships</h3>
-              <div className="admin-field-group__grid">
-                <div className="admin-field">
-                  <label className="admin-field__label">Processing Facility (प्रसंस्करण सुविधा)</label>
-                  <select
-                    className="admin-input"
-                    value={formData.hasProcessingFacility === "Yes" || formData.hasProcessingFacility === true ? "Yes" : formData.hasProcessingFacility === "No" || formData.hasProcessingFacility === false ? "No" : ""}
-                    onChange={(e) => setFormData((d) => ({ ...d, hasProcessingFacility: e.target.value as "Yes" | "No" }))}
-                  >
-                    <option value="">Select Yes or No</option>
-                    <option value="Yes">Yes (हाँ - Primary / Secondary Processing Available)</option>
-                    <option value="No">No (नहीं - Raw Aggregation Only)</option>
-                  </select>
-                </div>
-
-                <div className="admin-field">
-                  <label className="admin-field__label">Willing for Pilot / Contract Farming (अनुबंध खेती हेतु इच्छुक)</label>
-                  <select
-                    className="admin-input"
-                    value={formData.willingForContractFarming === "Yes" || formData.willingForContractFarming === true ? "Yes" : formData.willingForContractFarming === "No" || formData.willingForContractFarming === false ? "No" : ""}
-                    onChange={(e) => setFormData((d) => ({ ...d, willingForContractFarming: e.target.value as "Yes" | "No" }))}
-                  >
-                    <option value="">Select Yes or No</option>
-                    <option value="Yes">Yes (हाँ - Open for Pilot & Institutional Procurement)</option>
-                    <option value="No">No (नहीं)</option>
-                  </select>
-                </div>
-
-                <div className="admin-field admin-field--full">
-                  <label className="admin-field__label">Main Markets (प्रमुख बाज़ार)</label>
-                  <input
-                    value={formData.mainMarkets || ""}
-                    onChange={(e) => setFormData((d) => ({ ...d, mainMarkets: e.target.value }))}
-                    placeholder="e.g. Raipur Mandi, Bilaspur APMC, e-NAM Portal, ITC Procurement..."
-                    className="admin-input"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* SECTION I: ADDITIONAL INFORMATION & RECORD STATUS */}
-          {(activeFormSection === "all" || activeFormSection === "I") && (
-            <div className="admin-field-group admin-field--full">
-              <h3 className="admin-field-group__title">📝 Section H: Remarks & Record Source Classification</h3>
-              <div className="admin-field-group__grid">
-                <div className="admin-field admin-field--full">
-                  <label className="admin-field__label">Remarks (टिप्पणी)</label>
-                  <textarea
-                    rows={3}
-                    value={formData.remarks || ""}
-                    onChange={(e) => setFormData((d) => ({ ...d, remarks: e.target.value }))}
-                    placeholder="Operational remarks, audit findings, grading notes..."
-                    className="admin-input"
-                  />
-                </div>
-
-                <div className="admin-field">
-                  <label className="admin-field__label">Record Classification</label>
-                  <select
-                    className="admin-input"
-                    value={formData.isSample === undefined ? "" : formData.isSample ? "sample" : "official"}
-                    onChange={(e) => {
-                      const isSamp = e.target.value === "sample"
-                      setFormData((d) => ({
-                        ...d,
-                        isSample: isSamp,
-                        recordSource: isSamp ? "sample" : "official",
-                      }))
-                    }}
-                  >
-                    <option value="official">🏛️ Official Verified Record</option>
-                    <option value="sample">🧪 Sample / Demonstration Record</option>
-                  </select>
-                </div>
-
-                <div className="admin-field admin-field--checkbox" style={{ alignSelf: "center", paddingTop: 18 }}>
-                  <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
-                    <input
-                      type="checkbox"
-                      checked={formData.verified || false}
-                      onChange={(e) => setFormData((d) => ({ ...d, verified: e.target.checked }))}
-                      disabled={requiresApproval}
-                    />
-                    <span>
-                      <strong>Government-Verified Record</strong>
-                      {requiresApproval && (
-                        <small style={{ display: "block", color: "var(--muted)" }}>Requires Admin Approval</small>
-                      )}
-                    </span>
-                  </label>
-                </div>
-              </div>
-            </div>
-          )}
+          <FPOFormSections value={formData} onChange={setFormData} section={activeFormSection} errors={formErrors} admin />
         </div>
 
         {/* Form Actions */}
@@ -1334,6 +788,7 @@ export default function FPOManagement() {
             title="Filter by Official vs Demo/Sample source"
             style={{ fontWeight: 600 }}
           >
+            <option value="master">Cleaned master</option>
             <option value="official">🏛️ Official Records Only (Default)</option>
             <option value="sample">🧪 Sample / Demo Records Only</option>
             <option value="all">🌐 All Records (Combined)</option>
@@ -1450,8 +905,8 @@ export default function FPOManagement() {
           </button>
 
           {canExport && (
-            <button className="admin-btn admin-btn--secondary" onClick={handleExport} title="Export in 38-column bilingual format">
-              📥 Export 38-Col CSV
+            <button className="admin-btn admin-btn--secondary" onClick={handleExport} title="Export in bilingual CSV with KG audit columns">
+              📥 Export KG CSV
             </button>
           )}
 
@@ -1567,10 +1022,11 @@ export default function FPOManagement() {
                         type="button"
                         className="admin-link-title"
                         onClick={() => setViewRecord(record)}
-                        title="Click to view full 38-field details"
+                        title="View FPO and crop/product details"
                       >
                         {record.fpoName}
                       </button>
+                      {record.externalFpoId && <small style={{ display: "block", color: "var(--muted)" }}>FPO ID: {record.externalFpoId} · {record.cropDetails?.filter(row => row.isActive !== false).length || 0} crop/product rows</small>}
                       {record.brandName && (
                         <span style={{ display: "block", fontSize: 11, color: "var(--muted)" }}>
                           🏷️ {record.brandName}
@@ -1713,7 +1169,7 @@ export default function FPOManagement() {
                         <button
                           type="button"
                           className="admin-action-btn"
-                          title="View all 38 fields"
+                          title="View FPO and crop/product details"
                           onClick={() => setViewRecord(record)}
                         >
                           👁️
@@ -1735,7 +1191,7 @@ export default function FPOManagement() {
                             type="button"
                             className={`admin-action-btn ${record.verified ? "admin-action-btn--verify-active" : ""}`}
                             title={record.verified ? "Unverify record" : "Verify record"}
-                            onClick={() => verifyFPO(record.id, !record.verified)}
+                            onClick={() => void verifyFPO(record.id, !record.verified).catch(error => setStatusNotice(error instanceof Error ? error.message : "Verification failed"))}
                           >
                             {record.verified ? "✓" : "⏳"}
                           </button>

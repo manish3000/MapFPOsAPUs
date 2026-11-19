@@ -1,0 +1,610 @@
+﻿source_row,field,issue,raw_value
+2,quantity,Merged quantity span: not assigned to an individual crop,
+3,quantity,Merged quantity span: not assigned to an individual crop,
+4,quantity,Merged quantity span: not assigned to an individual crop,
+5,quantity,Merged quantity span: not assigned to an individual crop,
+7,produce_quantity,Compound or unrecognized quantity; raw retained,ARHAR - 300 KG
+7,sale_quantity,Compound or unrecognized quantity; raw retained,300 KG - ARHAR DAL
+8,produce_quantity,Compound or unrecognized quantity; raw retained,CHANA -200 KG
+8,sale_quantity,Compound or unrecognized quantity; raw retained,100 KG - CHANA DAL
+9,sale_quantity,Compound or unrecognized quantity; raw retained,70 KG - IMLEE CANDY
+11,sale_quantity,Compound or unrecognized quantity; raw retained,50 KG - IMLEE PICKLE
+12,sale_quantity,Compound or unrecognized quantity; raw retained,50 KG - BER MURBBA
+13,sale_quantity,Compound or unrecognized quantity; raw retained,50 KG - JIMIKAND PICKLE
+16,quantity,Merged quantity span: not assigned to an individual crop,
+16,produce_quantity,Compound or unrecognized quantity; raw retained,Mango Pickle 100 Kg
+16,sale_quantity,Compound or unrecognized quantity; raw retained,All Pickle
+17,quantity,Merged quantity span: not assigned to an individual crop,
+18,quantity,Merged quantity span: not assigned to an individual crop,
+20,quantity,Merged quantity span: not assigned to an individual crop,
+20,produce_quantity,Compound or unrecognized quantity; raw retained,NILL
+20,sale_quantity,Compound or unrecognized quantity; raw retained,NILL
+21,quantity,Merged quantity span: not assigned to an individual crop,
+24,registration_date,Unrecognized date; numeric dates are not assumed to be Excel serials,19/0/2024
+30,quantity,Merged quantity span: not assigned to an individual crop,
+30,produce_quantity,Compound or unrecognized quantity; raw retained,"Mango Pickle ,Leman Pickle100 Kg"
+31,quantity,Merged quantity span: not assigned to an individual crop,
+31,sale_quantity,Compound or unrecognized quantity; raw retained,1Qtl.(Leman)
+33,quantity,Merged quantity span: not assigned to an individual crop,
+33,produce_quantity,Compound or unrecognized quantity; raw retained,"Turmeric Powder ,100kg"
+33,sale_quantity,Compound or unrecognized quantity; raw retained,"1.5Qtl(Raw Turmaric,1qtl,Coriander 0.50Qtl)"
+34,quantity,Merged quantity span: not assigned to an individual crop,
+35,quantity,Merged quantity span: not assigned to an individual crop,
+35,produce_quantity,Compound or unrecognized quantity; raw retained,Coriander Powder 50 Kg
+37,quantity,Merged quantity span: not assigned to an individual crop,
+37,sale_quantity,Compound or unrecognized quantity; raw retained,"2Qtl (Raw Wheat,Ragi,maize)"
+38,quantity,Merged quantity span: not assigned to an individual crop,
+38,produce_quantity,Compound or unrecognized quantity; raw retained,Ragi Atta 100Kg
+39,quantity,Merged quantity span: not assigned to an individual crop,
+40,produce_quantity,Compound or unrecognized quantity; raw retained,Multigraint Atta100kg
+41,produce_quantity,Compound or unrecognized quantity; raw retained,Turmeric Powder 50kg
+41,sale_quantity,Compound or unrecognized quantity; raw retained,0.50Qtl(Raw Turmeric)
+44,quantity,Merged quantity span: not assigned to an individual crop,
+44,produce_quantity,Compound or unrecognized quantity; raw retained,Nafed aata -840 qut.
+45,quantity,Merged quantity span: not assigned to an individual crop,
+45,produce_quantity,Compound or unrecognized quantity; raw retained,nafed suji-75 kg
+46,quantity,Merged quantity span: not assigned to an individual crop,
+46,produce_quantity,Compound or unrecognized quantity; raw retained,nafed maida -75 kg
+47,quantity,Merged quantity span: not assigned to an individual crop,
+47,produce_quantity,Compound or unrecognized quantity; raw retained,nafed mirch -40kg
+48,quantity,Merged quantity span: not assigned to an individual crop,
+48,produce_quantity,Compound or unrecognized quantity; raw retained,nafed haldi-40 kg
+49,quantity,Merged quantity span: not assigned to an individual crop,
+49,produce_quantity,Compound or unrecognized quantity; raw retained,nafed dhaniya-40 kg
+50,quantity,Merged quantity span: not assigned to an individual crop,
+50,produce_quantity,Compound or unrecognized quantity; raw retained,Nafed Bsan
+51,quantity,Merged quantity span: not assigned to an individual crop,
+51,produce_quantity,Compound or unrecognized quantity; raw retained,nafed chaypatti -60 kg
+52,quantity,Merged quantity span: not assigned to an individual crop,
+52,produce_quantity,Compound or unrecognized quantity; raw retained,mustard oil -48 ltr.
+53,quantity,Merged quantity span: not assigned to an individual crop,
+53,produce_quantity,Compound or unrecognized quantity; raw retained,Aam Achar 10 kg
+54,quantity,Merged quantity span: not assigned to an individual crop,
+54,produce_quantity,Compound or unrecognized quantity; raw retained,Nimbu Achar -10kg
+55,quantity,Merged quantity span: not assigned to an individual crop,
+55,produce_quantity,Compound or unrecognized quantity; raw retained,Amla Achar-10kg
+56,quantity,Merged quantity span: not assigned to an individual crop,
+57,quantity,Merged quantity span: not assigned to an individual crop,
+58,quantity,Merged quantity span: not assigned to an individual crop,
+63,quantity,Merged quantity span: not assigned to an individual crop,
+63,sale_quantity,Compound or unrecognized quantity; raw retained,4-5 Quintal Pulses and rice
+68,quantity,Merged quantity span: not assigned to an individual crop,
+68,sale_quantity,Compound or unrecognized quantity; raw retained,oil 500 ltr
+69,quantity,Merged quantity span: not assigned to an individual crop,
+69,sale_quantity,Compound or unrecognized quantity; raw retained,daal 2 ton
+75,quantity,Merged quantity span: not assigned to an individual crop,
+75,sale_quantity,Compound or unrecognized quantity; raw retained,saabun 2000 pic
+85,fpo_name,Nonempty row outside an explicit named FPO span; quarantined,
+86,fpo_name,Nonempty row outside an explicit named FPO span; quarantined,
+87,fpo_name,Nonempty row outside an explicit named FPO span; quarantined,
+88,fpo_name,Nonempty row outside an explicit named FPO span; quarantined,
+117,registration_date,Unrecognized date; numeric dates are not assumed to be Excel serials,18/1/24/
+117,quantity,Merged quantity span: not assigned to an individual crop,
+117,produce_quantity,Compound or unrecognized quantity; raw retained,350Q.
+117,sale_quantity,Compound or unrecognized quantity; raw retained,50Q.
+118,quantity,Merged quantity span: not assigned to an individual crop,
+119,quantity,Merged quantity span: not assigned to an individual crop,
+120,quantity,Merged quantity span: not assigned to an individual crop,
+121,quantity,Merged quantity span: not assigned to an individual crop,
+127,quantity,Merged quantity span: not assigned to an individual crop,
+128,quantity,Merged quantity span: not assigned to an individual crop,
+129,quantity,Merged quantity span: not assigned to an individual crop,
+130,quantity,Merged quantity span: not assigned to an individual crop,
+141,block,Formula preserved; not evaluated,==
+142,sale_quantity,Compound or unrecognized quantity; raw retained,0.4 Qnt
+144,sale_quantity,Compound or unrecognized quantity; raw retained,.35 Qnt
+145,sale_quantity,Compound or unrecognized quantity; raw retained,.5 Qnt
+146,sale_quantity,Compound or unrecognized quantity; raw retained,.5 Qnt
+147,sale_quantity,Compound or unrecognized quantity; raw retained,.5 Qnt
+149,sale_quantity,Compound or unrecognized quantity; raw retained,0.4 Qnt
+151,sale_quantity,Compound or unrecognized quantity; raw retained,.35 Qnt
+152,sale_quantity,Compound or unrecognized quantity; raw retained,.5 Qnt
+153,sale_quantity,Compound or unrecognized quantity; raw retained,.5 Qnt
+154,sale_quantity,Compound or unrecognized quantity; raw retained,.5 Qnt
+156,sale_quantity,Compound or unrecognized quantity; raw retained,0.4 Qnt
+158,sale_quantity,Compound or unrecognized quantity; raw retained,.35 Qnt
+159,sale_quantity,Compound or unrecognized quantity; raw retained,.5 Qnt
+160,sale_quantity,Compound or unrecognized quantity; raw retained,.5 Qnt
+161,sale_quantity,Compound or unrecognized quantity; raw retained,.5 Qnt
+163,sale_quantity,Compound or unrecognized quantity; raw retained,0.4 Qnt
+165,sale_quantity,Compound or unrecognized quantity; raw retained,.35 Qnt
+166,sale_quantity,Compound or unrecognized quantity; raw retained,.5 Qnt
+167,sale_quantity,Compound or unrecognized quantity; raw retained,.5 Qnt
+168,sale_quantity,Compound or unrecognized quantity; raw retained,.5 Qnt
+180,quantity,Merged quantity span: not assigned to an individual crop,
+180,sale_quantity,Compound or unrecognized quantity; raw retained,30 quintal scented paddy
+183,GPS Lat,Invalid or ambiguous numeric value; raw retained,21.03902*
+183,GPS Long,Invalid or ambiguous numeric value; raw retained,81.545165*
+183,quantity,Merged quantity span: not assigned to an individual crop,
+183,produce_quantity,Compound or unrecognized quantity; raw retained,Available
+183,sale_quantity,Compound or unrecognized quantity; raw retained,Available
+184,quantity,Merged quantity span: not assigned to an individual crop,
+186,quantity,Merged quantity span: not assigned to an individual crop,
+186,produce_quantity,Compound or unrecognized quantity; raw retained,Toor dal -150kg
+187,quantity,Merged quantity span: not assigned to an individual crop,
+187,produce_quantity,Compound or unrecognized quantity; raw retained,Urda dal -120kg
+188,quantity,Merged quantity span: not assigned to an individual crop,
+188,produce_quantity,Compound or unrecognized quantity; raw retained,chana dal -90kg
+195,GPS Lat,Invalid or ambiguous numeric value; raw retained,"20""51'"
+195,GPS Long,Invalid or ambiguous numeric value; raw retained,"81""80'"
+195,quantity,Merged quantity span: not assigned to an individual crop,
+196,quantity,Merged quantity span: not assigned to an individual crop,
+197,GPS Lat,Invalid or ambiguous numeric value; raw retained,"21""32'"
+197,GPS Long,Invalid or ambiguous numeric value; raw retained,"81""37'"
+197,quantity,Merged quantity span: not assigned to an individual crop,
+198,quantity,Merged quantity span: not assigned to an individual crop,
+199,GPS Lat,Invalid or ambiguous numeric value; raw retained,20-835935
+199,GPS Long,Invalid or ambiguous numeric value; raw retained,81-923803
+199,registration_date,Unrecognized date; numeric dates are not assumed to be Excel serials,2022
+199,produce_quantity,Compound or unrecognized quantity; raw retained,500 Litre
+199,sale_quantity,Compound or unrecognized quantity; raw retained,200 Litre
+201,net_profit_loss_fy3,Formula preserved; not evaluated,=AI201-AH201
+201,GPS Lat,Invalid or ambiguous numeric value; raw retained,20-2904461
+201,GPS Long,Invalid or ambiguous numeric value; raw retained,82-2340025
+201,registration_date,Unrecognized date; numeric dates are not assumed to be Excel serials,2024
+201,quantity,Merged quantity span: not assigned to an individual crop,
+201,sale_quantity,Compound or unrecognized quantity; raw retained,"Lac-50 quintal,"
+202,quantity,Merged quantity span: not assigned to an individual crop,
+203,net_profit_loss_fy3,Formula preserved; not evaluated,=AI203-AH203
+203,turnover_growth_fy2_fy3,Formula preserved; not evaluated,=(AI203-AH203)/AH203*100
+203,sale_quantity,Compound or unrecognized quantity; raw retained,No
+204,registration_date,Unrecognized date; numeric dates are not assumed to be Excel serials,2024
+204,sale_quantity,Compound or unrecognized quantity; raw retained,No
+205,registration_date,Unrecognized date; numeric dates are not assumed to be Excel serials,2023
+205,sale_quantity,Compound or unrecognized quantity; raw retained,No
+206,registration_date,Unrecognized date; numeric dates are not assumed to be Excel serials,2024
+206,sale_quantity,Compound or unrecognized quantity; raw retained,No
+207,block,Missing district/block; nullable relationship retained,
+208,block,Missing district/block; nullable relationship retained,
+209,produce_quantity,Compound or unrecognized quantity; raw retained,450 q.
+210,produce_quantity,Compound or unrecognized quantity; raw retained,300 q.
+211,produce_quantity,Compound or unrecognized quantity; raw retained,220 q.
+212,produce_quantity,Compound or unrecognized quantity; raw retained,10 q.
+213,produce_quantity,Compound or unrecognized quantity; raw retained,350 q.
+214,produce_quantity,Compound or unrecognized quantity; raw retained,50 q.
+247,block,Missing district/block; nullable relationship retained,
+248,quantity,Merged quantity span: not assigned to an individual crop,
+248,produce_quantity,Compound or unrecognized quantity; raw retained,100 Qun.
+249,quantity,Merged quantity span: not assigned to an individual crop,
+250,quantity,Merged quantity span: not assigned to an individual crop,
+251,quantity,Merged quantity span: not assigned to an individual crop,
+252,quantity,Merged quantity span: not assigned to an individual crop,
+253,GPS Lat,Invalid or ambiguous numeric value; raw retained,22.2139° N
+253,GPS Long,Invalid or ambiguous numeric value; raw retained,81.412° E
+253,quantity,Merged quantity span: not assigned to an individual crop,
+253,produce_quantity,Compound or unrecognized quantity; raw retained,5q
+253,sale_quantity,Compound or unrecognized quantity; raw retained,5q/
+254,quantity,Merged quantity span: not assigned to an individual crop,
+261,GPS Lat,Invalid or ambiguous numeric value; raw retained,Availablity
+261,GPS Long,Invalid or ambiguous numeric value; raw retained,Availablity
+261,quantity,Merged quantity span: not assigned to an individual crop,
+262,quantity,Merged quantity span: not assigned to an individual crop,
+263,quantity,Merged quantity span: not assigned to an individual crop,
+264,quantity,Merged quantity span: not assigned to an individual crop,
+265,quantity,Merged quantity span: not assigned to an individual crop,
+266,quantity,Merged quantity span: not assigned to an individual crop,
+266,produce_quantity,Compound or unrecognized quantity; raw retained,100 Qun.
+266,sale_quantity,Compound or unrecognized quantity; raw retained,10 Qun.
+267,quantity,Merged quantity span: not assigned to an individual crop,
+268,quantity,Merged quantity span: not assigned to an individual crop,
+269,quantity,Merged quantity span: not assigned to an individual crop,
+269,produce_quantity,Compound or unrecognized quantity; raw retained,"5 quintal kodo, kutki"
+269,sale_quantity,Compound or unrecognized quantity; raw retained,"1 tan kodo,kutki"
+270,quantity,Merged quantity span: not assigned to an individual crop,
+271,quantity,Merged quantity span: not assigned to an individual crop,
+271,produce_quantity,Compound or unrecognized quantity; raw retained,No
+271,sale_quantity,Compound or unrecognized quantity; raw retained,1 Qun.
+274,GPS Lat,Invalid or ambiguous numeric value; raw retained,"20°15'55.289""N"
+274,GPS Long,Invalid or ambiguous numeric value; raw retained,81°2'48.159E
+274,quantity,Merged quantity span: not assigned to an individual crop,
+274,sale_quantity,Compound or unrecognized quantity; raw retained,not available now
+277,GPS Lat,Invalid or ambiguous numeric value; raw retained,"CFH6+66R,AROUD, BHAISAKATTA, CHHATTISGARH 494336"
+277,quantity,Merged quantity span: not assigned to an individual crop,
+277,sale_quantity,Compound or unrecognized quantity; raw retained,30 quintal Millet
+283,registration_date,Unrecognized date; numeric dates are not assumed to be Excel serials,8/29/2023
+283,quantity,Merged quantity span: not assigned to an individual crop,
+283,sale_quantity,Compound or unrecognized quantity; raw retained,Dry Fish (300kg)
+286,quantity,Merged quantity span: not assigned to an individual crop,
+286,sale_quantity,Compound or unrecognized quantity; raw retained,Live fish 3 TonDry Fish (300kg)
+290,quantity,Merged quantity span: not assigned to an individual crop,
+290,sale_quantity,Compound or unrecognized quantity; raw retained,not available now
+291,quantity,Merged quantity span: not assigned to an individual crop,
+292,quantity,Merged quantity span: not assigned to an individual crop,
+293,sale_quantity,Compound or unrecognized quantity; raw retained,500 tan
+294,quantity,Merged quantity span: not assigned to an individual crop,
+294,sale_quantity,Compound or unrecognized quantity; raw retained,not available now
+295,quantity,Merged quantity span: not assigned to an individual crop,
+296,quantity,Merged quantity span: not assigned to an individual crop,
+299,quantity,Merged quantity span: not assigned to an individual crop,
+300,quantity,Merged quantity span: not assigned to an individual crop,
+301,quantity,Merged quantity span: not assigned to an individual crop,
+302,sale_quantity,Compound or unrecognized quantity; raw retained,1500 Ton in FPO Field area
+303,quantity,Merged quantity span: not assigned to an individual crop,
+303,produce_quantity,Compound or unrecognized quantity; raw retained,Nill
+304,quantity,Merged quantity span: not assigned to an individual crop,
+307,quantity,Merged quantity span: not assigned to an individual crop,
+307,produce_quantity,Compound or unrecognized quantity; raw retained,Nill
+308,quantity,Merged quantity span: not assigned to an individual crop,
+313,block,Missing district/block; nullable relationship retained,
+314,block,Missing district/block; nullable relationship retained,
+315,block,Missing district/block; nullable relationship retained,
+316,block,Missing district/block; nullable relationship retained,
+317,GPS Lat,Invalid or ambiguous numeric value; raw retained,20.04'53.5N
+317,GPS Long,Invalid or ambiguous numeric value; raw retained,"81'46'19.3""E"
+317,quantity,Merged quantity span: not assigned to an individual crop,
+317,produce_quantity,Compound or unrecognized quantity; raw retained,200Q
+318,quantity,Merged quantity span: not assigned to an individual crop,
+322,produce_quantity,Compound or unrecognized quantity; raw retained,20 Qtl.
+322,sale_quantity,Compound or unrecognized quantity; raw retained,15 qtl
+323,produce_quantity,Compound or unrecognized quantity; raw retained,25 Qtl.
+323,sale_quantity,Compound or unrecognized quantity; raw retained,20 qtl
+324,produce_quantity,Compound or unrecognized quantity; raw retained,27 Qtl.
+324,sale_quantity,Compound or unrecognized quantity; raw retained,20 qtl
+327,produce_quantity,Compound or unrecognized quantity; raw retained,50 qtl.
+327,sale_quantity,Compound or unrecognized quantity; raw retained,50 qtl.
+328,produce_quantity,Compound or unrecognized quantity; raw retained,100 qtl.
+328,sale_quantity,Compound or unrecognized quantity; raw retained,100 qtl.
+329,produce_quantity,Compound or unrecognized quantity; raw retained,100 qtl.
+329,sale_quantity,Compound or unrecognized quantity; raw retained,100 qtl.
+342,produce_quantity,Compound or unrecognized quantity; raw retained,1600 Ltr
+342,sale_quantity,Compound or unrecognized quantity; raw retained,1400 LITER
+343,produce_quantity,Compound or unrecognized quantity; raw retained,7 QTL
+343,sale_quantity,Compound or unrecognized quantity; raw retained,7 QTL
+346,produce_quantity,Compound or unrecognized quantity; raw retained,65 qtl.
+346,sale_quantity,Compound or unrecognized quantity; raw retained,26 qtl
+347,produce_quantity,Compound or unrecognized quantity; raw retained,5 qtl.
+347,sale_quantity,Compound or unrecognized quantity; raw retained,5 qtl.
+348,produce_quantity,Compound or unrecognized quantity; raw retained,10 qtl.
+348,sale_quantity,Compound or unrecognized quantity; raw retained,10 qtl.
+349,produce_quantity,Compound or unrecognized quantity; raw retained,50 qtl.
+349,sale_quantity,Compound or unrecognized quantity; raw retained,50 qtl.
+350,quantity,Merged quantity span: not assigned to an individual crop,
+350,produce_quantity,Compound or unrecognized quantity; raw retained,50MT
+351,quantity,Merged quantity span: not assigned to an individual crop,
+352,quantity,Merged quantity span: not assigned to an individual crop,
+353,quantity,Merged quantity span: not assigned to an individual crop,
+353,produce_quantity,Compound or unrecognized quantity; raw retained,150MT
+354,quantity,Merged quantity span: not assigned to an individual crop,
+355,quantity,Merged quantity span: not assigned to an individual crop,
+356,quantity,Merged quantity span: not assigned to an individual crop,
+357,quantity,Merged quantity span: not assigned to an individual crop,
+358,quantity,Merged quantity span: not assigned to an individual crop,
+359,registration_date,Unrecognized date; numeric dates are not assumed to be Excel serials,"April,11,2016"
+359,quantity,Merged quantity span: not assigned to an individual crop,
+359,produce_quantity,Compound or unrecognized quantity; raw retained,2000MT
+359,sale_quantity,Compound or unrecognized quantity; raw retained,2000 mt
+360,quantity,Merged quantity span: not assigned to an individual crop,
+361,quantity,Merged quantity span: not assigned to an individual crop,
+362,sale_quantity,Compound or unrecognized quantity; raw retained,40 Qtl.
+366,sale_quantity,Compound or unrecognized quantity; raw retained,40 Qtl.
+370,sale_quantity,Compound or unrecognized quantity; raw retained,40 Qtl.
+374,sale_quantity,Compound or unrecognized quantity; raw retained,40 Qtl.
+378,sale_quantity,Compound or unrecognized quantity; raw retained,40 Qtl.
+383,sale_quantity,Compound or unrecognized quantity; raw retained,20 Qtl
+384,sale_quantity,Compound or unrecognized quantity; raw retained,12 Qtl
+385,block,Missing district/block; nullable relationship retained,
+387,block,Missing district/block; nullable relationship retained,
+389,block,Missing district/block; nullable relationship retained,
+390,produce_quantity,Compound or unrecognized quantity; raw retained,Groundnut - 18 MT
+390,sale_quantity,Compound or unrecognized quantity; raw retained,Groundnut - 30 qtl.
+391,produce_quantity,Compound or unrecognized quantity; raw retained,Milk - 200 Ltr./Per day
+391,sale_quantity,Compound or unrecognized quantity; raw retained,Milk Per Day 200 Ltr.
+393,quantity,Merged quantity span: not assigned to an individual crop,
+393,produce_quantity,Compound or unrecognized quantity; raw retained,Milk - 300 Ltr/Day
+393,sale_quantity,Compound or unrecognized quantity; raw retained,Milk - 300 Ltr/Day
+394,quantity,Merged quantity span: not assigned to an individual crop,
+395,quantity,Merged quantity span: not assigned to an individual crop,
+396,quantity,Merged quantity span: not assigned to an individual crop,
+397,quantity,Merged quantity span: not assigned to an individual crop,
+397,produce_quantity,Compound or unrecognized quantity; raw retained,Paddy - 36 MT
+398,quantity,Merged quantity span: not assigned to an individual crop,
+399,quantity,Merged quantity span: not assigned to an individual crop,
+401,quantity,Merged quantity span: not assigned to an individual crop,
+402,quantity,Merged quantity span: not assigned to an individual crop,
+403,quantity,Merged quantity span: not assigned to an individual crop,
+404,quantity,Merged quantity span: not assigned to an individual crop,
+405,quantity,Merged quantity span: not assigned to an individual crop,
+406,quantity,Merged quantity span: not assigned to an individual crop,
+407,quantity,Merged quantity span: not assigned to an individual crop,
+408,quantity,Merged quantity span: not assigned to an individual crop,
+411,registration_date,Unrecognized date; numeric dates are not assumed to be Excel serials,2021
+411,quantity,Merged quantity span: not assigned to an individual crop,
+412,quantity,Merged quantity span: not assigned to an individual crop,
+414,produce_quantity,Compound or unrecognized quantity; raw retained,10 quintal scented Rice
+414,sale_quantity,Compound or unrecognized quantity; raw retained,10 quintal scented Rice
+415,produce_quantity,Compound or unrecognized quantity; raw retained,10 quintal Roasted Kulthi dal
+415,sale_quantity,Compound or unrecognized quantity; raw retained,10 quintal Roasted Kulthi dal
+416,produce_quantity,Compound or unrecognized quantity; raw retained,50 KG Achar (Differrent Type)
+416,sale_quantity,Compound or unrecognized quantity; raw retained,50 KG Achar (Differrent Type)
+417,produce_quantity,Compound or unrecognized quantity; raw retained,50 KG Moringa Powder
+417,sale_quantity,Compound or unrecognized quantity; raw retained,50 KG Moringa Powder
+418,crop,Potential composite crop label; retained intact for review,Maize/Paddy
+418,quantity,Merged quantity span: not assigned to an individual crop,
+419,crop,Potential composite crop label; retained intact for review,Maize/Paddy
+419,quantity,Merged quantity span: not assigned to an individual crop,
+420,crop,Potential composite crop label; retained intact for review,Maize/Paddy
+420,quantity,Merged quantity span: not assigned to an individual crop,
+421,crop,Potential composite crop label; retained intact for review,Maize/Paddy
+421,quantity,Merged quantity span: not assigned to an individual crop,
+422,crop,Potential composite crop label; retained intact for review,Maize/Paddy
+422,quantity,Merged quantity span: not assigned to an individual crop,
+423,crop,Potential composite crop label; retained intact for review,Maize/Paddy
+423,quantity,Merged quantity span: not assigned to an individual crop,
+424,crop,Potential composite crop label; retained intact for review,Maize/Paddy
+424,quantity,Merged quantity span: not assigned to an individual crop,
+425,sale_quantity,Compound or unrecognized quantity; raw retained,1000 QTL in FPO Field area
+426,sale_quantity,Compound or unrecognized quantity; raw retained,400 QTL
+427,sale_quantity,Compound or unrecognized quantity; raw retained,100QTL
+432,registration_date,Unrecognized date; numeric dates are not assumed to be Excel serials,45248
+432,quantity,Merged quantity span: not assigned to an individual crop,
+433,quantity,Merged quantity span: not assigned to an individual crop,
+453,block,Missing district/block; nullable relationship retained,
+454,quantity,Merged quantity span: not assigned to an individual crop,
+455,quantity,Merged quantity span: not assigned to an individual crop,
+456,quantity,Merged quantity span: not assigned to an individual crop,
+457,quantity,Merged quantity span: not assigned to an individual crop,
+458,quantity,Merged quantity span: not assigned to an individual crop,
+459,quantity,Merged quantity span: not assigned to an individual crop,
+460,quantity,Merged quantity span: not assigned to an individual crop,
+461,quantity,Merged quantity span: not assigned to an individual crop,
+462,quantity,Merged quantity span: not assigned to an individual crop,
+463,quantity,Merged quantity span: not assigned to an individual crop,
+464,quantity,Merged quantity span: not assigned to an individual crop,
+465,quantity,Merged quantity span: not assigned to an individual crop,
+466,quantity,Merged quantity span: not assigned to an individual crop,
+467,quantity,Merged quantity span: not assigned to an individual crop,
+469,quantity,Merged quantity span: not assigned to an individual crop,
+470,quantity,Merged quantity span: not assigned to an individual crop,
+471,quantity,Merged quantity span: not assigned to an individual crop,
+472,quantity,Merged quantity span: not assigned to an individual crop,
+473,quantity,Merged quantity span: not assigned to an individual crop,
+474,quantity,Merged quantity span: not assigned to an individual crop,
+475,quantity,Merged quantity span: not assigned to an individual crop,
+476,quantity,Merged quantity span: not assigned to an individual crop,
+477,quantity,Merged quantity span: not assigned to an individual crop,
+478,quantity,Merged quantity span: not assigned to an individual crop,
+479,quantity,Merged quantity span: not assigned to an individual crop,
+480,quantity,Merged quantity span: not assigned to an individual crop,
+481,quantity,Merged quantity span: not assigned to an individual crop,
+482,quantity,Merged quantity span: not assigned to an individual crop,
+485,quantity,Merged quantity span: not assigned to an individual crop,
+485,produce_quantity,Compound or unrecognized quantity; raw retained,ALL OF THIS 1000TON
+485,sale_quantity,Compound or unrecognized quantity; raw retained,ALL OF THIS 1000TON
+486,quantity,Merged quantity span: not assigned to an individual crop,
+487,quantity,Merged quantity span: not assigned to an individual crop,
+488,quantity,Merged quantity span: not assigned to an individual crop,
+489,quantity,Merged quantity span: not assigned to an individual crop,
+490,quantity,Merged quantity span: not assigned to an individual crop,
+491,quantity,Merged quantity span: not assigned to an individual crop,
+492,quantity,Merged quantity span: not assigned to an individual crop,
+493,quantity,Merged quantity span: not assigned to an individual crop,
+500,quantity,Merged quantity span: not assigned to an individual crop,
+500,produce_quantity,Compound or unrecognized quantity; raw retained,ALL OF THIS 1000TON
+500,sale_quantity,Compound or unrecognized quantity; raw retained,ALL OF THIS 1000TON
+501,quantity,Merged quantity span: not assigned to an individual crop,
+502,quantity,Merged quantity span: not assigned to an individual crop,
+503,quantity,Merged quantity span: not assigned to an individual crop,
+504,quantity,Merged quantity span: not assigned to an individual crop,
+505,quantity,Merged quantity span: not assigned to an individual crop,
+506,quantity,Merged quantity span: not assigned to an individual crop,
+507,quantity,Merged quantity span: not assigned to an individual crop,
+508,quantity,Merged quantity span: not assigned to an individual crop,
+509,quantity,Merged quantity span: not assigned to an individual crop,
+509,produce_quantity,Compound or unrecognized quantity; raw retained,ALL OF THIS 1000TON
+509,sale_quantity,Compound or unrecognized quantity; raw retained,ALL OF THIS 1000TON
+510,quantity,Merged quantity span: not assigned to an individual crop,
+511,quantity,Merged quantity span: not assigned to an individual crop,
+512,quantity,Merged quantity span: not assigned to an individual crop,
+513,quantity,Merged quantity span: not assigned to an individual crop,
+514,quantity,Merged quantity span: not assigned to an individual crop,
+515,quantity,Merged quantity span: not assigned to an individual crop,
+516,quantity,Merged quantity span: not assigned to an individual crop,
+517,quantity,Merged quantity span: not assigned to an individual crop,
+518,GPS Lat,Invalid or ambiguous numeric value; raw retained,"21°20'41.0"""
+524,fpo_name,Nonempty row outside an explicit named FPO span; quarantined,
+525,quantity,Merged quantity span: not assigned to an individual crop,
+525,sale_quantity,Compound or unrecognized quantity; raw retained,Piccle
+528,quantity,Merged quantity span: not assigned to an individual crop,
+528,produce_quantity,Compound or unrecognized quantity; raw retained,100 kg.
+528,sale_quantity,Compound or unrecognized quantity; raw retained,No Available
+529,quantity,Merged quantity span: not assigned to an individual crop,
+530,quantity,Merged quantity span: not assigned to an individual crop,
+544,Women Members,Invalid or ambiguous numeric value; raw retained,all women
+561,GPS Lat,Invalid or ambiguous numeric value; raw retained,Latitute:23.495765 Longitude:83.2479
+561,quantity,Merged quantity span: not assigned to an individual crop,
+561,produce_quantity,Compound or unrecognized quantity; raw retained,Jeeraful - 50 Quintal Maghi Arahar 60 Quintal
+561,sale_quantity,Compound or unrecognized quantity; raw retained,All Sold quanty aggregated after harvesting
+562,quantity,Merged quantity span: not assigned to an individual crop,
+562,produce_quantity,Compound or unrecognized quantity; raw retained,Flaxseed 40 Quintal
+563,quantity,Merged quantity span: not assigned to an individual crop,
+563,produce_quantity,Compound or unrecognized quantity; raw retained,Mustard- 70 Quintal
+564,quantity,Merged quantity span: not assigned to an individual crop,
+564,produce_quantity,Compound or unrecognized quantity; raw retained,Kodo- 30 Quintal
+565,quantity,Merged quantity span: not assigned to an individual crop,
+566,quantity,Merged quantity span: not assigned to an individual crop,
+566,produce_quantity,Compound or unrecognized quantity; raw retained,—
+566,sale_quantity,Compound or unrecognized quantity; raw retained,—
+567,quantity,Merged quantity span: not assigned to an individual crop,
+579,registration_date,Unrecognized date; numeric dates are not assumed to be Excel serials,U01611CT2024PTC015656
+579,quantity,Merged quantity span: not assigned to an individual crop,
+579,sale_quantity,Compound or unrecognized quantity; raw retained,paddy maize mustured
+585,turnover_growth_fy2_fy3,Formula preserved; not evaluated,"=IFERROR((AI585-AH585)/AH585,"""")"
+585,sale_quantity,Compound or unrecognized quantity; raw retained,500 MT
+586,quantity,Merged quantity span: not assigned to an individual crop,
+586,sale_quantity,Compound or unrecognized quantity; raw retained,"Mustard Seed,Wheat,Pea"
+589,quantity,Merged quantity span: not assigned to an individual crop,
+589,produce_quantity,Compound or unrecognized quantity; raw retained,162 MT
+590,quantity,Merged quantity span: not assigned to an individual crop,
+591,quantity,Merged quantity span: not assigned to an individual crop,
+591,sale_quantity,Compound or unrecognized quantity; raw retained,150 MT
+596,sale_quantity,Compound or unrecognized quantity; raw retained,"Musterd, Wheat"
+598,turnover_growth_fy2_fy3,Formula preserved; not evaluated,"=IFERROR((AI598-AH598)/AH598,"""")"
+598,quantity,Merged quantity span: not assigned to an individual crop,
+598,sale_quantity,Compound or unrecognized quantity; raw retained,50 MT
+7,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",300 KG - ARHAR DAL
+7,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",ARHAR - 300 KG
+8,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",100 KG - CHANA DAL
+8,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",CHANA -200 KG
+9,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",70 KG - IMLEE CANDY
+11,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",50 KG - IMLEE PICKLE
+12,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",50 KG - BER MURBBA
+13,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",50 KG - JIMIKAND PICKLE
+16,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",All Pickle
+16,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",Mango Pickle 100 Kg
+20,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",NILL
+20,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",NILL
+30,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value","Mango Pickle ,Leman Pickle100 Kg"
+31,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",1Qtl.(Leman)
+33,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value","1.5Qtl(Raw Turmaric,1qtl,Coriander 0.50Qtl)"
+33,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value","Turmeric Powder ,100kg"
+35,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",Coriander Powder 50 Kg
+37,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value","2Qtl (Raw Wheat,Ragi,maize)"
+38,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",Ragi Atta 100Kg
+40,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",Multigraint Atta100kg
+41,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",0.50Qtl(Raw Turmeric)
+41,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",Turmeric Powder 50kg
+44,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",Nafed aata -840 qut.
+45,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",nafed suji-75 kg
+46,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",nafed maida -75 kg
+47,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",nafed mirch -40kg
+48,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",nafed haldi-40 kg
+49,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",nafed dhaniya-40 kg
+50,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",Nafed Bsan
+51,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",nafed chaypatti -60 kg
+52,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",mustard oil -48 ltr.
+53,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",Aam Achar 10 kg
+54,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",Nimbu Achar -10kg
+55,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",Amla Achar-10kg
+63,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",4-5 Quintal Pulses and rice
+68,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",oil 500 ltr
+69,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",daal 2 ton
+75,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",saabun 2000 pic
+89,Produce Quantity,No explicit mass unit; KG not assumed,250
+90,Produce Quantity,No explicit mass unit; KG not assumed,300
+91,Produce Quantity,No explicit mass unit; KG not assumed,275
+92,Produce Quantity,No explicit mass unit; KG not assumed,240
+93,Produce Quantity,No explicit mass unit; KG not assumed,255
+94,Produce Quantity,No explicit mass unit; KG not assumed,310
+95,Produce Quantity,No explicit mass unit; KG not assumed,160
+96,Produce Quantity,No explicit mass unit; KG not assumed,120
+97,Produce Quantity,No explicit mass unit; KG not assumed,230
+98,Produce Quantity,No explicit mass unit; KG not assumed,120
+117,Available Quantity for sale purpose,Unknown or non-mass unit,50Q.
+117,Produce Quantity,Unknown or non-mass unit,350Q.
+143,Available Quantity for sale purpose,No explicit mass unit; KG not assumed,0
+148,Available Quantity for sale purpose,No explicit mass unit; KG not assumed,0
+150,Available Quantity for sale purpose,No explicit mass unit; KG not assumed,0
+155,Available Quantity for sale purpose,No explicit mass unit; KG not assumed,0
+157,Available Quantity for sale purpose,No explicit mass unit; KG not assumed,0
+162,Available Quantity for sale purpose,No explicit mass unit; KG not assumed,0
+164,Available Quantity for sale purpose,No explicit mass unit; KG not assumed,0
+169,Available Quantity for sale purpose,No explicit mass unit; KG not assumed,0
+170,Produce Quantity,No explicit mass unit; KG not assumed,279
+171,Produce Quantity,No explicit mass unit; KG not assumed,200
+172,Produce Quantity,No explicit mass unit; KG not assumed,117
+173,Produce Quantity,No explicit mass unit; KG not assumed,4
+174,Produce Quantity,No explicit mass unit; KG not assumed,5
+175,Produce Quantity,No explicit mass unit; KG not assumed,7
+176,Produce Quantity,No explicit mass unit; KG not assumed,8
+177,Produce Quantity,No explicit mass unit; KG not assumed,1
+178,Produce Quantity,No explicit mass unit; KG not assumed,0.5
+179,Produce Quantity,No explicit mass unit; KG not assumed,1
+180,Available Quantity for sale purpose,Unknown or non-mass unit,30 quintal scented paddy
+183,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",Available
+183,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",Available
+186,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",Toor dal -150kg
+187,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",Urda dal -120kg
+188,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",chana dal -90kg
+199,Available Quantity for sale purpose,Unknown or non-mass unit,200 Litre
+199,Produce Quantity,Unknown or non-mass unit,500 Litre
+201,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value","Lac-50 quintal,"
+203,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",No
+204,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",No
+205,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",No
+206,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",No
+209,Produce Quantity,Unknown or non-mass unit,450 q.
+210,Produce Quantity,Unknown or non-mass unit,300 q.
+211,Produce Quantity,Unknown or non-mass unit,220 q.
+212,Produce Quantity,Unknown or non-mass unit,10 q.
+213,Produce Quantity,Unknown or non-mass unit,350 q.
+214,Produce Quantity,Unknown or non-mass unit,50 q.
+248,Available Quantity for sale purpose,No explicit mass unit; KG not assumed,0
+253,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",5q/
+253,Produce Quantity,Unknown or non-mass unit,5q
+260,Available Quantity for sale purpose,No explicit mass unit; KG not assumed,0
+269,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value","1 tan kodo,kutki"
+269,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value","5 quintal kodo, kutki"
+271,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",No
+274,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",not available now
+277,Available Quantity for sale purpose,Unknown or non-mass unit,30 quintal Millet
+283,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",Dry Fish (300kg)
+286,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",Live fish 3 TonDry Fish (300kg)
+290,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",not available now
+293,Available Quantity for sale purpose,Unknown or non-mass unit,500 tan
+294,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",not available now
+302,Available Quantity for sale purpose,Unknown or non-mass unit,1500 Ton in FPO Field area
+303,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",Nill
+307,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",Nill
+317,Produce Quantity,Unknown or non-mass unit,200Q
+342,Available Quantity for sale purpose,Unknown or non-mass unit,1400 LITER
+342,Produce Quantity,Unknown or non-mass unit,1600 Ltr
+390,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",Groundnut - 30 qtl.
+390,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",Groundnut - 18 MT
+391,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",Milk Per Day 200 Ltr.
+391,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",Milk - 200 Ltr./Per day
+393,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",Milk - 300 Ltr/Day
+393,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",Milk - 300 Ltr/Day
+397,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",Paddy - 36 MT
+414,Available Quantity for sale purpose,Unknown or non-mass unit,10 quintal scented Rice
+414,Produce Quantity,Unknown or non-mass unit,10 quintal scented Rice
+415,Available Quantity for sale purpose,Unknown or non-mass unit,10 quintal Roasted Kulthi dal
+415,Produce Quantity,Unknown or non-mass unit,10 quintal Roasted Kulthi dal
+416,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",50 KG Achar (Differrent Type)
+416,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",50 KG Achar (Differrent Type)
+417,Available Quantity for sale purpose,Unknown or non-mass unit,50 KG Moringa Powder
+417,Produce Quantity,Unknown or non-mass unit,50 KG Moringa Powder
+418,Available Quantity for sale purpose,No explicit mass unit; KG not assumed,0
+425,Available Quantity for sale purpose,Unknown or non-mass unit,1000 QTL in FPO Field area
+431,Available Quantity for sale purpose,No explicit mass unit; KG not assumed,50
+431,Produce Quantity,No explicit mass unit; KG not assumed,50
+432,Available Quantity for sale purpose,No explicit mass unit; KG not assumed,0
+432,Produce Quantity,No explicit mass unit; KG not assumed,20
+435,Available Quantity for sale purpose,No explicit mass unit; KG not assumed,2.15
+435,Produce Quantity,No explicit mass unit; KG not assumed,48
+441,Available Quantity for sale purpose,No explicit mass unit; KG not assumed,50
+441,Produce Quantity,No explicit mass unit; KG not assumed,50
+443,Available Quantity for sale purpose,No explicit mass unit; KG not assumed,3.02
+443,Produce Quantity,No explicit mass unit; KG not assumed,160
+445,Available Quantity for sale purpose,No explicit mass unit; KG not assumed,80
+445,Produce Quantity,No explicit mass unit; KG not assumed,350
+446,Available Quantity for sale purpose,No explicit mass unit; KG not assumed,50
+446,Produce Quantity,No explicit mass unit; KG not assumed,150
+447,Available Quantity for sale purpose,No explicit mass unit; KG not assumed,20
+447,Produce Quantity,No explicit mass unit; KG not assumed,155
+448,Available Quantity for sale purpose,No explicit mass unit; KG not assumed,0
+448,Produce Quantity,No explicit mass unit; KG not assumed,120
+449,Available Quantity for sale purpose,No explicit mass unit; KG not assumed,5
+449,Produce Quantity,No explicit mass unit; KG not assumed,110
+450,Available Quantity for sale purpose,No explicit mass unit; KG not assumed,0
+450,Produce Quantity,No explicit mass unit; KG not assumed,230
+485,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",ALL OF THIS 1000TON
+485,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",ALL OF THIS 1000TON
+500,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",ALL OF THIS 1000TON
+500,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",ALL OF THIS 1000TON
+509,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",ALL OF THIS 1000TON
+509,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",ALL OF THIS 1000TON
+525,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",Piccle
+528,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",No Available
+554,Produce Quantity,No explicit mass unit; KG not assumed,0
+555,Produce Quantity,No explicit mass unit; KG not assumed,0
+556,Produce Quantity,No explicit mass unit; KG not assumed,0
+561,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",All Sold quanty aggregated after harvesting
+561,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",Jeeraful - 50 Quintal Maghi Arahar 60 Quintal
+562,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",Flaxseed 40 Quintal
+563,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",Mustard- 70 Quintal
+564,Produce Quantity,"Compound, negative, non-finite, range, rate, or malformed value",Kodo- 30 Quintal
+576,Available Quantity for sale purpose,No explicit mass unit; KG not assumed,30
+576,Produce Quantity,No explicit mass unit; KG not assumed,30
+579,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value",paddy maize mustured
+586,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value","Mustard Seed,Wheat,Pea"
+596,Available Quantity for sale purpose,"Compound, negative, non-finite, range, rate, or malformed value","Musterd, Wheat"

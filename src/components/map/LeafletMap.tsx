@@ -1,3 +1,4 @@
+import { formatWeight } from "../../utils/weight"
 import { useEffect, useRef, useCallback, useState } from "react"
 import L from "leaflet"
 import { renderToStaticMarkup } from "react-dom/server"
@@ -14,17 +15,18 @@ import {
   type BoundaryBundle,
 } from "../../data/adminBoundaries"
 import { formatKm } from "../../utils/distance"
-import { resolveMarkerCoordinates, extractPincode } from "../../utils/geolocation"
+import { resolveMarkerCoordinates } from "../../utils/geolocation"
 import { formatOrganizationLocation } from "../../utils/organizationLocation"
 import type { RoadRoute } from "../../utils/roadRouting"
 
 const cropIconMarkupCache = new Map<string, string>()
 
-function getCropIconMarkup(crop: string): string {
-  if (!cropIconMarkupCache.has(crop)) {
-    cropIconMarkupCache.set(crop, renderToStaticMarkup(<CropIcon crop={crop} size={13} />))
+function getCropIconMarkup(crop: string, size = 13): string {
+  const cacheKey = `${crop}:${size}`
+  if (!cropIconMarkupCache.has(cacheKey)) {
+    cropIconMarkupCache.set(cacheKey, renderToStaticMarkup(<CropIcon crop={crop} size={size} />))
   }
-  return cropIconMarkupCache.get(crop) || ""
+  return cropIconMarkupCache.get(cacheKey) || ""
 }
 
 // ── Framing Helper: Guarantee Chhattisgarh is 100% COMPLETELY VISIBLE & Maximizes Screen Occupancy (≥60%) ──
@@ -139,7 +141,7 @@ function upsertBoundaryLayer(
       path.options.interactive = interactive
       path.options.bubblingMouseEvents = false
       const element = path.getElement()
-      if (element) element.style.pointerEvents = interactive ? "auto" : "none"
+      if (element instanceof SVGElement || element instanceof HTMLElement) element.style.pointerEvents = interactive ? "auto" : "none"
     })
     return existing
   }
@@ -169,6 +171,7 @@ function buildPopupHtml(m: MarkerItem): string {
   const typeLabel = isFpo ? "🌾 FPO (Farmer Collective)" : "🏭 APU (Processing Unit)"
   const isProc = m.hasProcessingFacility === "Yes" || m.hasProcessingFacility === true
   const isPilot = m.willingForContractFarming === "Yes" || m.willingForContractFarming === true
+  const location = resolveMarkerCoordinates(m)
 
   const fullAddress =
     m.fpoAddress ||
@@ -194,6 +197,7 @@ function buildPopupHtml(m: MarkerItem): string {
       </div>
       <div style="font-size:10.5px;color:#1e293b;line-height:1.35;word-break:break-word;font-weight:500;">
         ${formatOrganizationLocation(m)}${fullAddress ? `<div style="font-size:9.5px;color:#64748b;margin-top:3px;">Address: ${fullAddress}</div>` : ""}
+        <div style="font-size:9.5px;color:#475569;margin-top:4px;">Accuracy: ${location.label} · ${location.verified ? "Location verified" : "Unverified"}</div>
       </div>
     </div>
 
@@ -210,7 +214,7 @@ function buildPopupHtml(m: MarkerItem): string {
 
     <div style="display:flex;align-items:center;justify-content:space-between;padding-top:7px;border-top:1px solid #e2e8f0;font-size:11px;">
       <span style="color:#64748b;">${isFpo ? (m.availableQuantityForSale ? "Sale Volume" : "Annual Harvest") : "Processing Capacity"}</span>
-      <strong style="color:#0f172a;font-weight:700;">${isFpo ? (m.availableQuantityForSale || (m.production ? `${m.production} MT/yr` : "Active")) : (m.capacity ? `${m.capacity} MT/yr` : "Active")}</strong>
+      <strong style="color:#0f172a;font-weight:700;">${isFpo ? (formatWeight(m.availableQuantityForSale) || (m.production ? `${m.production} KG` : "Active")) : (m.capacity ? `${m.capacity} KG` : "Active")}</strong>
     </div>
 
     <div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px;font-size:11px;">
@@ -231,53 +235,37 @@ function buildPopupHtml(m: MarkerItem): string {
 function buildMarkerIcon(
   m: MarkerItem,
   state: "default" | "selected" | "partner" | "dimmed",
+  highlightedCrop: string | null = null,
 ): L.DivIcon {
   const isFpo = m.type === "fpo"
-  const isSelected = state === "selected" || state === "partner"
+  const targetCrop = highlightedCrop?.trim().toLocaleLowerCase()
+  const cropMatch = Boolean(targetCrop && [
+    ...(m.crops || []),
+    ...(m.commodities || []),
+    m.cropName || "",
+    ...(m.cropDetails || []).map((row) => row.crop || ""),
+  ].some((crop) => crop.split(/[;,/|]/).some((value) => value.trim().toLocaleLowerCase() === targetCrop)))
+  const isHighlighted = state === "selected" || state === "partner" || cropMatch
   const isDimmed = state === "dimmed"
   const color = getMarkerColor(m.type)
-
-  // Consistent 26px default, 32px when selected
-  const pinSize = isSelected ? 32 : 26
-  const iconSize = isSelected ? 15 : 13
-
-  // Simple, crisp SVGs
-  const iconSvg = isFpo
-    ? `<svg width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4C12 4 5 7 5 14c0 3 2 5 5 5 7 0 10-7 10-15Z"/><path d="M4 21c3-5 7-8 12-11"/></svg>`
-    : `<svg width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V10l6 3V9l6 4V5h6v16H3Z"/></svg>`
-
-  const pulseHtml = isSelected
-    ? `<span style="position:absolute;inset:-5px;border-radius:50%;border:2px solid ${color};opacity:0.65;animation:mapPulse 1.6s ease-out infinite;"></span>`
-    : ""
-
-  let labelTagHtml = ""
-  if (isSelected) {
-    const pin = m.pincode || extractPincode(m.fpoAddress || m.address)
-    labelTagHtml = `<div class="cg-marker-tag cg-marker-tag--selected" style="max-width:180px;">
-      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${m.name}</span>
-      ${pin ? `<span style="font-size:8.5px;padding:1px 4px;border-radius:3px;background:rgba(255,255,255,0.2);color:#ffffff;font-family:monospace;font-weight:700;">${pin}</span>` : ""}
-      <span class="cg-marker-score" style="background:${color};color:white;">${m.type === "fpo" ? "FPO" : "APU"}</span>
-    </div>`
-  }
-
-  const pinClass = isFpo ? "cg-marker-pin cg-marker-pin--fpo" : "cg-marker-pin cg-marker-pin--apu"
-  const selectedClass = isSelected ? "cg-marker-pin--selected" : ""
-
+  const glyph = cropMatch && highlightedCrop
+    ? getCropIconMarkup(highlightedCrop, 16)
+    : isFpo
+    ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4C12 4 5 7 5 14c0 3 2 5 5 5 7 0 10-7 10-15Z"/><path d="M4 21c3-5 7-8 12-11"/></svg>'
+    : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21V10l6 3V9l6 4V5h6v16H3Z"/></svg>'
   const html = `
-    <div class="cg-marker-container" style="opacity:${isDimmed ? 0.35 : 1};">
-      <div class="${pinClass} ${selectedClass}" style="width:${pinSize}px;height:${pinSize}px;background:${color};border-radius:50%;">
-        ${pulseHtml}
-        ${iconSvg}
+    <div class="cg-marker-target" style="opacity:${isDimmed ? 0.45 : 1};">
+      <div class="cg-marker-dot ${isFpo ? "cg-marker-dot--fpo" : "cg-marker-dot--apu"} ${isHighlighted ? "cg-marker-dot--highlighted" : ""} ${cropMatch ? "cg-marker-dot--crop-highlighted" : ""}" style="background:${color};">
+        ${isHighlighted ? glyph : ""}
       </div>
-      ${labelTagHtml}
     </div>
   `
 
   return L.divIcon({
     html,
     className: "cg-marker-wrapper",
-    iconSize: [labelTagHtml ? 180 : pinSize, pinSize],
-    iconAnchor: [pinSize / 2, pinSize / 2],
+    iconSize: [26, 26],
+    iconAnchor: [13, 13],
   })
 }
 
@@ -291,6 +279,7 @@ interface LeafletMapProps {
   roadRoute: RoadRoute | null
   highlightDistrict: string
   highlightState?: string
+  highlightCommodity?: string | null
   osmScope?: "cg" | "india"
   layers?: Array<{ name: string; active: boolean; available?: boolean }>
   onSelect: (id: number) => void
@@ -309,6 +298,7 @@ export default function LeafletMap({
   roadRoute,
   highlightDistrict,
   highlightState,
+  highlightCommodity = null,
   osmScope = "cg",
   layers,
   onSelect,
@@ -378,68 +368,45 @@ export default function LeafletMap({
 
     markerLayer.clearLayers()
 
-    // Always render the full marker registry. UI filters only affect the directory;
-    // geographic selections control boundaries and map framing, never marker visibility.
-    // 1. Resolve coordinates: Primary = Latitude/Longitude, Fallback = PIN Code
+    // Render true or explicitly approximate known points; unresolved records
+    // stay available in the registry without receiving fabricated coordinates.
     const resolvedList = allMarkers.map((m) => {
-      const fullAddr = m.fpoAddress || m.address || (m as any).registeredAddress
-      const pin = m.pincode || extractPincode(fullAddr)
-      const coords = resolveMarkerCoordinates({
-        x: m.x,
-        y: m.y,
-        pincode: pin || undefined,
-        address: fullAddr,
-        fpoAddress: m.fpoAddress,
-        village: m.village,
-        locality: m.locality,
-        block: m.block,
-        city: m.city,
-        district: m.district,
-        state: m.state,
-      })
+      const coords = resolveMarkerCoordinates(m)
       return {
         marker: m,
         lat: coords.lat,
         lng: coords.lng,
         source: coords.source,
+        accuracy: coords.label,
+        locationVerified: coords.verified,
       }
     })
 
-    // 2. Spiderfy markers sharing identical or near-identical coordinates
-    const coordClashMap = new Map<string, number>()
-    resolvedList.forEach(({ lat, lng }) => {
-      const key = `${lat.toFixed(3)},${lng.toFixed(3)}`
-      coordClashMap.set(key, (coordClashMap.get(key) || 0) + 1)
-    })
-
-    const coordOffsetIndex = new Map<string, number>()
-
-    // 3. Render clean individual FPO & APU circular markers
-    resolvedList.forEach(({ marker: m, lat: origLat, lng: origLng }) => {
-      let lat = origLat
-      let lng = origLng
-      const key = `${origLat.toFixed(3)},${origLng.toFixed(3)}`
-      const clashCount = coordClashMap.get(key) || 1
-
-      if (clashCount > 1) {
-        const idx = coordOffsetIndex.get(key) || 0
-        coordOffsetIndex.set(key, idx + 1)
-        const angle = (idx / clashCount) * 2 * Math.PI
-        const radius = 0.0035 // ~380 meters displacement
-        lat += Math.sin(angle) * radius
-        lng += Math.cos(angle) * radius
-      }
+    // Do not spiderfy by shifting pins: that would render invented positions.
+    resolvedList.filter(({ lat, lng }) => lat !== null && lng !== null).forEach(({ marker: m, lat, lng, source, accuracy, locationVerified }) => {
 
       let iconState: "default" | "selected" | "partner" | "dimmed" = "default"
       if (m.id === selectedId) iconState = "selected"
       else if (m.id === partnerId) iconState = "partner"
-      else if (selectedId !== null || partnerId !== null) iconState = "dimmed"
+      else if (highlightCommodity) {
+        const targetCrop = highlightCommodity.trim().toLocaleLowerCase()
+        const crops = [
+          ...(m.crops || []),
+          ...(m.commodities || []),
+          m.cropName || "",
+          ...(m.cropDetails || []).map((row) => row.crop || ""),
+        ]
+        const matchesCrop = crops.some((crop) =>
+          crop.split(/[;,/|]/).some((value) => value.trim().toLocaleLowerCase() === targetCrop),
+        )
+        if (!matchesCrop) iconState = "dimmed"
+      }
 
-      const icon = buildMarkerIcon(m, iconState)
-      const marker = L.marker([lat, lng], {
+      const icon = buildMarkerIcon(m, iconState, highlightCommodity)
+      const marker = L.marker([lat as number, lng as number], {
         icon,
         pane: "markersPane", // Ensures markers are strictly on top of all boundary lines
-        zIndexOffset: iconState === "selected" ? 1000 : iconState === "partner" ? 900 : 0,
+        zIndexOffset: iconState === "selected" ? 1000 : iconState === "partner" ? 900 : m.type === "apu" ? 100 : 0,
       })
 
       // Compact hover tooltip (Clean Google Maps style)
@@ -456,6 +423,7 @@ export default function LeafletMap({
           <div style="color:#64748b;font-size:10px;margin-top:2px;">
             ${isFpo ? "🌾 FPO (Farmer Collective)" : "🏭 APU (Processing Unit)"}${locationText ? ` · ${locationText}` : ""}
           </div>
+          <div style="color:#64748b;font-size:9px;margin-top:2px;">Location: ${accuracy} · ${locationVerified ? "GPS verified" : "not GPS verified"}</div>
         </div>`,
         {
           direction: "top",
@@ -472,7 +440,7 @@ export default function LeafletMap({
       marker.addTo(markerLayer)
 
     })
-  }, [allMarkers, selectedId, partnerId])
+  }, [allMarkers, selectedId, partnerId, highlightCommodity])
   const renderMapEntitiesRef = useRef(renderMapEntities)
   renderMapEntitiesRef.current = renderMapEntities
 
@@ -668,6 +636,7 @@ export default function LeafletMap({
     const m = allMarkers.find((x) => x.id === selectedId)
     if (m) {
       const coords = resolveMarkerCoordinates(m)
+      if (coords.lat === null || coords.lng === null) return
       mapRef.current.setView(
         [coords.lat, coords.lng],
         Math.max(mapRef.current.getZoom(), 10),
@@ -689,6 +658,17 @@ export default function LeafletMap({
 
     if (!roadRoute || roadRoute.coordinates.length < 2) return
 
+    roadRoute.alternatives.forEach((alternative) => {
+      const alternativeLatLngs = alternative.coordinates.map(([lng, lat]) => [lat, lng] as L.LatLngExpression)
+      L.polyline(alternativeLatLngs, {
+        color: "#64748b",
+        weight: 4,
+        opacity: 0.45,
+        dashArray: "7 8",
+        pane: "routesPane",
+      }).addTo(layer)
+    })
+
     const routeLatLngs = roadRoute.coordinates.map(([lng, lat]) => [lat, lng] as L.LatLngExpression)
     L.polyline(routeLatLngs, {
       color: "#ffffff",
@@ -700,6 +680,7 @@ export default function LeafletMap({
       color: "#1d4ed8",
       weight: 5,
       opacity: 1,
+      dashArray: roadRoute.estimated ? "10 6" : undefined,
       pane: "routesPane",
     }).addTo(layer)
     const midpoint = routeLatLngs[Math.floor(routeLatLngs.length / 2)]
@@ -707,10 +688,10 @@ export default function LeafletMap({
     L.marker(midpoint, {
       pane: "routeDistancePane",
       icon: L.divIcon({
-        html: `<div class="road-distance-label"><span>~${formatKm(roadRoute.distanceKm)}</span></div>`,
+        html: `<div class="road-distance-label"><span>${roadRoute.estimated ? "Estimated Route · " : "Verified Route · "}${formatKm(roadRoute.distanceKm)}</span></div>`,
         className: "road-distance-marker",
-        iconSize: [100, 34],
-        iconAnchor: [50, 17],
+        iconSize: [148, 34],
+        iconAnchor: [74, 17],
       }),
     }).addTo(layer)
 
@@ -720,6 +701,7 @@ export default function LeafletMap({
       // endpoints visible.
       const start = resolveMarkerCoordinates(A)
       const end = resolveMarkerCoordinates(B)
+      if (start.lat === null || start.lng === null || end.lat === null || end.lng === null) return
       const bounds = routeLine.getBounds()
         .extend([start.lat, start.lng])
         .extend([end.lat, end.lng])
@@ -769,7 +751,7 @@ export default function LeafletMap({
       ;(layer as L.Path).setStyle(BOUNDARY_STYLES.district(selected, !selected))
       if (selected) selectedBounds = (layer as L.Polygon).getBounds()
     })
-    if (selectedBounds?.isValid()) {
+    if (selectedBounds && (selectedBounds as L.LatLngBounds).isValid()) {
       map.fitBounds(selectedBounds, { padding: [38, 38], maxZoom: 9.8, animate: true, duration: 0.65 })
     }
   }, [highlightDistrict, boundaryLevel, boundaryRevision])
@@ -852,7 +834,7 @@ export default function LeafletMap({
       }
       layer.on("click", (event: L.LeafletMouseEvent) => {
         L.DomEvent.stopPropagation(event)
-        L.DomEvent.preventDefault(event)
+        if (event.originalEvent) L.DomEvent.preventDefault(event.originalEvent)
         if (districtClicksDisabledRef.current) return
         onClick(event)
       })
@@ -889,7 +871,7 @@ export default function LeafletMap({
       },
     )
 
-    const blockData = showBlocks && selectedDistrictCode
+    const blockData: AdminCollection | null = (showBlocks || (boundaryLevel === "tehsils" && Boolean(selectedBlockFeature))) && selectedDistrictCode
       ? (
         boundaryLevel === "tehsils" && selectedBlockFeature
           ? { type: "FeatureCollection", features: [selectedBlockFeature] }

@@ -20,7 +20,7 @@ class UserCreate(BaseModel):
     full_name: str
     email: str
     password: str
-    role: str = "viewer"
+    role: str = "fpo_user"
 
 
 class UserUpdate(BaseModel):
@@ -34,6 +34,10 @@ class PasswordReset(BaseModel):
     password: str
 
 
+class AccountStatusUpdate(BaseModel):
+    status: str
+
+
 def _user_out(u: User) -> dict:
     return {
         "id": u.id,
@@ -41,6 +45,9 @@ def _user_out(u: User) -> dict:
         "fullName": u.full_name,
         "email": u.email,
         "role": u.role,
+        "accountStatus": u.account_status,
+        "organizationId": u.organization_id,
+        "organizationType": u.organization_type,
         "isActive": u.is_active,
         "lastLogin": u.last_login.isoformat() if u.last_login else None,
         "createdAt": u.created_at.isoformat(),
@@ -71,6 +78,10 @@ async def create_user(
     current_user: User = Depends(require_super_admin),
     db: AsyncSession = Depends(get_db),
 ):
+    if data.role not in ("admin", "fpo_user", "apu_user"):
+        raise HTTPException(status_code=422, detail="Role must be admin, fpo_user, or apu_user")
+    if data.role != "admin":
+        raise HTTPException(status_code=422, detail="FPO/APU users must register and be linked to an organization before approval")
     existing = (await db.execute(select(User).where(User.username == data.username))).scalar_one_or_none()
     if existing:
         raise HTTPException(status_code=400, detail="Username already exists")
@@ -107,6 +118,13 @@ async def update_user(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
+    if data.role is not None and data.role not in ("admin", "fpo_user", "apu_user"):
+        raise HTTPException(status_code=422, detail="Role must be admin, fpo_user, or apu_user")
+    if data.role in ("fpo_user", "apu_user") and not user.organization_id:
+        raise HTTPException(status_code=422, detail="FPO/APU roles require an approved organization link")
+    if user_id == current_user.id and (data.is_active is False or data.role not in (None, "admin")):
+        raise HTTPException(status_code=400, detail="Administrators cannot deactivate or demote their own account")
+
     for field, val in data.model_dump(exclude_unset=True).items():
         setattr(user, field, val)
 
@@ -126,7 +144,7 @@ async def delete_user(
     db: AsyncSession = Depends(get_db),
 ):
     if user_id == current_user.id:
-        raise HTTPException(status_code=400, detail="Cannot delete your own account")
+        raise HTTPException(status_code=400, detail="Administrators cannot deactivate their own account")
     user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -157,4 +175,22 @@ async def reset_password(
     db.add(AuditLog(user=current_user.username, action="PASSWORD_RESET", entity_type="User", entity_id=user.id, entity_name=user.username, details="Password reset by administrator"))
     await db.commit()
     return {"message": "Password reset successfully"}
+
+
+@router.patch("/{user_id}/status")
+async def update_account_status(user_id: str, data: AccountStatusUpdate,
+        current_user: User = Depends(require_super_admin), db: AsyncSession = Depends(get_db)):
+    if data.status not in ("approved", "suspended", "deactivated"):
+        raise HTTPException(status_code=422, detail="Status must be approved, suspended, or deactivated")
+    if user_id == current_user.id and data.status != "approved":
+        raise HTTPException(status_code=400, detail="Administrators cannot suspend or deactivate their own account")
+    target = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found")
+    target.account_status = data.status
+    target.is_active = data.status != "deactivated"
+    log = AuditLog(user=current_user.username, action="ACCOUNT_STATUS", entity_type="User", entity_id=target.id,
+        entity_name=target.username, details=f"Account status changed to {data.status}")
+    db.add(log); await db.commit()
+    return _user_out(target)
 

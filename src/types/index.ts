@@ -47,14 +47,19 @@ export type CgDivision =
   | "Bastar Division"
 
 export interface MarkerItem {
+  cropDetails?: import("../admin/adminTypes").CropProductDetail[]
+  externalFpoId?: string
+  mergedFpoIds?: string[]
   id: number
   apiId?: string
   name: string
   type: "fpo" | "apu"
   /** longitude */
-  x: number
+  x: number | null
   /** latitude */
-  y: number
+  y: number | null
+  locationVerified?: boolean
+  locationSource?: string
   crops: string[]
   score?: number
   division?: CgDivision | string
@@ -68,9 +73,9 @@ export interface MarkerItem {
   procurementQuantity?: string
   rawMaterialRequirements?: string
   turnover?: string
-  /** FPO: seasonal production volume (MT) */
+  /** FPO: seasonal production volume (KG) */
   production?: number
-  /** APU: processing capacity (MT/season) */
+  /** APU: processing capacity (KG) */
   capacity?: number
   lifecycle?: string
   availability?: string
@@ -162,6 +167,7 @@ export interface AppFilters {
   division: string
   district: string
   block?: string
+  tehsil?: string
   crops: string[]
   healthMin: number
   healthMax: number
@@ -172,5 +178,5 @@ export interface AppFilters {
   processingFacility?: "all" | "yes" | "no"
   willingContractFarming?: "all" | "yes" | "no"
   promotingAgency?: string
-  dataSource?: "all" | "official" | "sample"
+  dataSource?: "all" | "master" | "official" | "sample"
 }

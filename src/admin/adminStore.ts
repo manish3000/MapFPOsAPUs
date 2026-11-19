@@ -1,3 +1,5 @@
+import { weightKg } from "../utils/weight"
+import { projectFpoDetails } from "../utils/cropDetails"
 // ── Admin Data Store ─────────────────────────────────────────────────
 // Client state is hydrated from the FastAPI database APIs.
 
@@ -14,7 +16,7 @@ import type { MarkerItem } from "../types"
 import { getAuthState } from "./authStore"
 import { resolveMarkerCoordinates, extractPincode } from "../utils/geolocation"
 import { getBlocksForDistrict, PINCODE_DIRECTORY } from "./components/geoData"
-import { BILINGUAL_FPO_HEADERS } from "./csvParser"
+import { BILINGUAL_FPO_HEADERS, fpoImportKey } from "./csvParser"
 import { fpoApi, apuApi, settingsApi, auditApi, usersApi, bulkApi } from "../lib/apiClient"
 
 export class AuthorizationError extends Error {
@@ -35,7 +37,7 @@ export function requireAdminAuth(actionName: string): void {
     throw new AuthorizationError(401, `401 Unauthorized: Valid Admin session required to perform ${actionName}`)
   }
   const role = auth.currentUser.role
-  if (role !== "admin" && role !== "super_admin") {
+  if (role !== "admin") {
     console.error(`[API 403 Forbidden] Attempted action: ${actionName} by role: ${role}`)
     throw new AuthorizationError(403, `403 Forbidden: Admin privileges required to perform ${actionName}`)
   }
@@ -330,12 +332,13 @@ let state: AdminState = {
   currentUser: "CG Agriculture Admin",
 }
 
-const fromApi = (row: Record<string, unknown>) => Object.fromEntries(
-  Object.entries(row).map(([key, value]) => [key.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase()), value]),
+export const fromApi = (row: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(
+  Object.entries(row).map(([key, value]) => [key.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase()).replace(/Fy([123])/g, "FY$1"), key === "crop_details" && Array.isArray(value) ? value.map(item => fromApi(item)) : value]),
 )
-const toApi = (record: Record<string, unknown>) => Object.fromEntries(
-  Object.entries(record).filter(([key]) => !["id", "createdAt", "updatedAt", "createdBy"].includes(key))
-    .map(([key, value]) => [key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`), Array.isArray(value) ? value.join(";") : value]),
+export const toApi = (record: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(
+  Object.entries(record).filter(([key]) => !["id", "fpoId", "mergedFpoIds", "createdAt", "updatedAt", "createdBy"].includes(key))
+    .filter(([key]) => !(Array.isArray(record.cropDetails) && record.cropDetails.length && ["produceQuantity", "availableQuantityForSale", "produceQuantityKg", "availableQuantityForSaleKg", "cropName", "majorCrops", "workingProductName", "brandName"].includes(key)))
+    .map(([key, value]) => [key.replace(/FY([123])/g, "Fy$1").replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`), key === "cropDetails" && Array.isArray(value) ? value.map(item => toApi(item)) : Array.isArray(value) ? value.join(";") : value]),
 )
 
 let hydration: Promise<void> | null = null
@@ -344,12 +347,13 @@ let registryHydrated = false
 // records another user created after this browser's last refresh.
 const knownFpoIds = new Set<string>()
 const knownApuIds = new Set<string>()
+const registrySnapshots = new Map<string, Record<string, unknown>>()
 async function listAll<T>(list: (params: { page: number; page_size: number }) => Promise<{ items: T[]; pages: number }>): Promise<T[]> {
   const first = await list({ page: 1, page_size: 500 })
   const rest = await Promise.all(Array.from({ length: Math.max(0, first.pages - 1) }, (_, index) => list({ page: index + 2, page_size: 500 })))
   return [...first.items, ...rest.flatMap((page) => page.items)]
 }
-export function refreshAdminRecords(force = false): Promise<void> {
+export function refreshAdminRecords(force = false, options: { broadcast?: boolean; throwOnError?: boolean } = {}): Promise<void> {
   if (force) { hydration = null; registryHydrated = false }
   if (hydration) return hydration
   hydration = Promise.all([listAll(fpoApi.list), listAll(apuApi.list)])
@@ -357,6 +361,7 @@ export function refreshAdminRecords(force = false): Promise<void> {
       const fpos = fpoItems.map((item) => {
         const raw = fromApi(item as Record<string, unknown>)
         const row = raw as unknown as FPORecord
+        row.block = row.block ?? ""
         const sourceCropName = typeof raw.cropName === "string" ? raw.cropName.trim() : ""
         const sourceCropValues = sourceCropName ? sourceCropName.split(/[;,/|]/).map((crop) => crop.trim()).filter(Boolean) : []
         row.majorCrops = sourceCropValues.length > 0
@@ -365,7 +370,7 @@ export function refreshAdminRecords(force = false): Promise<void> {
         row.commodities = sourceCropValues.length > 0
           ? sourceCropValues
           : typeof raw.commodities === "string" ? raw.commodities.split(/[;,/|]/).map((crop) => crop.trim()).filter(Boolean) : []
-        return row
+        return projectFpoDetails(row)
       })
       const apus = apuItems.map((item) => {
         const raw = fromApi(item as Record<string, unknown>)
@@ -379,13 +384,54 @@ export function refreshAdminRecords(force = false): Promise<void> {
       knownApuIds.clear()
       fpos.forEach((row) => knownFpoIds.add(row.id))
       apus.forEach((row) => knownApuIds.add(row.id))
+      for (const row of [...fpos, ...apus]) registrySnapshots.set(row.id, toApi(row as unknown as Record<string, unknown>))
       registryHydrated = true
       emit()
+      if (force && options.broadcast !== false) {
+        try { localStorage.setItem("cg-registry-updated", `${Date.now()}-${Math.random()}`) } catch { /* Registry stays usable when storage is unavailable. */ }
+      }
     }).catch((error) => {
       hydration = null
       console.error("Could not hydrate FPO/APU records from the API", error)
+      if (options.throwOnError) throw error
     })
   return hydration
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", event => {
+    if (event.key === "cg-registry-updated") void refreshAdminRecords(true, { broadcast: false })
+  })
+}
+
+export async function refreshOrganizationRecord(type: "FPO" | "APU", id: string): Promise<void> {
+  const item = type === "FPO" ? await fpoApi.get(id) : await apuApi.get(id)
+  const raw = fromApi(item)
+  const row = raw as unknown as FPORecord | APURecord
+  if (type === "FPO") Object.assign(row, projectFpoDetails(row as FPORecord))
+  const cropSource = typeof raw.cropName === "string" ? raw.cropName : typeof raw.majorCrops === "string" ? raw.majorCrops : ""
+  const cropValues = cropSource.split(/[;,/|]/).map((crop) => crop.trim()).filter(Boolean)
+  row.majorCrops = cropValues
+  row.commodities = typeof raw.commodities === "string"
+    ? raw.commodities.split(/[;,/|]/).map((crop) => crop.trim()).filter(Boolean)
+    : cropValues
+  if (type === "FPO") {
+    const existingIndex = state.fpos.findIndex((record) => record.id === id)
+    const fpos = [...state.fpos]
+    if (existingIndex < 0) fpos.push(row as FPORecord)
+    else fpos[existingIndex] = row as FPORecord
+    state = { ...state, fpos }
+    knownFpoIds.add(id)
+  } else {
+    const existingIndex = state.apus.findIndex((record) => record.id === id)
+    const apus = [...state.apus]
+    if (existingIndex < 0) apus.push(row as APURecord)
+    else apus[existingIndex] = row as APURecord
+    state = { ...state, apus }
+    knownApuIds.add(id)
+  }
+  registrySnapshots.set(id, toApi(row as unknown as Record<string, unknown>))
+  emit()
 }
 
 export async function seedServerRegistryIfEmpty(): Promise<void> {
@@ -440,7 +486,10 @@ async function syncRegistry() {
       for (const record of records) {
         const payload = toApi(record as unknown as Record<string, unknown>)
         if (existing.has(record.id)) {
-          await api.update(record.id, payload)
+          const previous = registrySnapshots.get(record.id)
+          const changes = previous ? Object.fromEntries(Object.entries(payload).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(previous[key]))) : payload
+          if (Object.keys(changes).length) await api.update(record.id, changes)
+          registrySnapshots.set(record.id, payload)
           existing.delete(record.id)
         } else {
           const created = await api.create(payload) as Record<string, unknown>
@@ -448,6 +497,7 @@ async function syncRegistry() {
           const updated = local.map((item) => item === record ? { ...item, id: String(created.id) } : item)
           state = kind === "FPO" ? { ...state, fpos: updated as FPORecord[] } : { ...state, apus: updated as APURecord[] }
           knownIds.add(String(created.id))
+          registrySnapshots.set(String(created.id), payload)
           emit()
         }
       }
@@ -498,31 +548,31 @@ function addAuditLog(
 }
 
 // ── FPO CRUD ────────────────────────────────────────────────────────
+export async function saveFPOToServer(data: Partial<FPORecord>, id?: string): Promise<void> {
+  requireAdminAuth("saveFPO")
+  const previous = id ? state.fpos.find(record => record.id === id) : undefined
+  const changed = previous ? Object.fromEntries(Object.entries(data).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(previous[key as keyof FPORecord]))) : data
+  const payload = toApi(changed as Record<string, unknown>)
+  if (id) await fpoApi.update(id, payload)
+  else await fpoApi.create(payload)
+  await refreshAdminRecords(true)
+}
+
 export function createFPO(data: Omit<FPORecord, "id" | "createdAt" | "updatedAt" | "createdBy">): FPORecord {
   requireAdminAuth("createFPO")
 
   const pin = data.pincode || extractPincode(data.fpoAddress) || undefined
-  let lat = data.latitude
-  let lng = data.longitude
-  if (!lat || !lng || isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) {
-    const resolved = resolveMarkerCoordinates({
-      x: lng,
-      y: lat,
-      pincode: pin,
-      address: data.fpoAddress,
-      village: data.village,
-      block: data.block,
-      district: data.district,
-      state: data.stateName || "Chhattisgarh",
-    })
-    lat = resolved.lat
-    lng = resolved.lng
-  }
+  const resolved = resolveMarkerCoordinates({
+    x: data.longitude, y: data.latitude, locationVerified: data.locationVerified, locationSource: data.locationSource,
+    pincode: pin, address: data.fpoAddress, village: data.village, block: data.block, district: data.district, state: data.stateName || "Chhattisgarh",
+  })
 
   const record: FPORecord = {
     ...data,
-    latitude: lat,
-    longitude: lng,
+    latitude: resolved.lat,
+    longitude: resolved.lng,
+    locationSource: resolved.source,
+    locationVerified: resolved.verified,
     pincode: pin || data.pincode,
     id: generateId(),
     createdAt: now(),
@@ -543,25 +593,17 @@ export function updateFPO(id: string, updates: Partial<FPORecord>): FPORecord | 
 
   const old = state.fpos[idx]
 
-  let lat = updates.latitude !== undefined ? updates.latitude : old.latitude
-  let lng = updates.longitude !== undefined ? updates.longitude : old.longitude
+  const lat = updates.latitude !== undefined ? updates.latitude : old.latitude
+  const lng = updates.longitude !== undefined ? updates.longitude : old.longitude
   const addr = updates.fpoAddress !== undefined ? updates.fpoAddress : old.fpoAddress
   const pin = updates.pincode || extractPincode(addr) || old.pincode
 
-  if ((!lat || !lng || isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) && (pin || addr || updates.district)) {
-    const resolved = resolveMarkerCoordinates({
-      x: lng,
-      y: lat,
-      pincode: pin,
-      address: addr,
-      village: updates.village || old.village,
-      block: updates.block || old.block,
-      district: updates.district || old.district,
-      state: updates.stateName || old.stateName || "Chhattisgarh",
-    })
-    lat = resolved.lat
-    lng = resolved.lng
-  }
+  const resolved = resolveMarkerCoordinates({
+    x: lng, y: lat, locationVerified: updates.locationVerified ?? old.locationVerified,
+    locationSource: updates.locationSource ?? old.locationSource, pincode: pin, address: addr,
+    village: updates.village || old.village, block: updates.block || old.block,
+    district: updates.district || old.district, state: updates.stateName || old.stateName || "Chhattisgarh",
+  })
 
   const changes: Record<string, { before: string; after: string }> = {}
   for (const key of Object.keys(updates) as (keyof FPORecord)[]) {
@@ -575,8 +617,10 @@ export function updateFPO(id: string, updates: Partial<FPORecord>): FPORecord | 
   const updated: FPORecord = {
     ...old,
     ...updates,
-    latitude: lat,
-    longitude: lng,
+    latitude: resolved.lat,
+    longitude: resolved.lng,
+    locationSource: resolved.source,
+    locationVerified: resolved.verified,
     pincode: pin,
     updatedAt: now(),
   }
@@ -589,24 +633,20 @@ export function updateFPO(id: string, updates: Partial<FPORecord>): FPORecord | 
   return updated
 }
 
-export function deleteFPO(id: string): boolean {
+export async function deleteFPO(id: string): Promise<boolean> {
   requireAdminAuth("deleteFPO")
   const record = state.fpos.find((f) => f.id === id)
   if (!record) return false
-  state = { ...state, fpos: state.fpos.filter((f) => f.id !== id) }
-  addAuditLog("DELETE", "FPO", id, record.fpoName, `Deleted FPO: ${record.fpoName}`)
-  persist()
-  emit()
+  await fpoApi.delete(id)
+  await refreshAdminRecords(true)
   return true
 }
 
-export function verifyFPO(id: string, verified: boolean): FPORecord | null {
+export async function verifyFPO(id: string, verified: boolean): Promise<void> {
   requireAdminAuth("verifyFPO")
-  const result = updateFPO(id, { verified })
-  if (result) {
-    addAuditLog("VERIFY", "FPO", id, result.fpoName, `${verified ? "Verified" : "Unverified"} FPO: ${result.fpoName}`)
-  }
-  return result
+  const current = await fpoApi.get(id)
+  if (Boolean(current.verified) !== verified) await fpoApi.verify(id)
+  await refreshAdminRecords(true)
 }
 
 export function bulkDeleteFPOs(ids: string[]): number {
@@ -656,27 +696,18 @@ export function bulkVerifyFPOs(ids: string[], verified: boolean): number {
 export function createAPU(data: Omit<APURecord, "id" | "createdAt" | "updatedAt" | "createdBy">): APURecord {
   requireAdminAuth("createAPU")
   const pin = data.pincode || extractPincode(data.address) || undefined
-  let lat = data.latitude
-  let lng = data.longitude
-  if (!lat || !lng || isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) {
-    const resolved = resolveMarkerCoordinates({
-      x: lng,
-      y: lat,
-      pincode: pin,
-      address: data.address,
-      locality: data.address?.split(",")[0]?.trim(),
-      district: data.district,
-      state: data.state || "Chhattisgarh",
-    })
-    lat = resolved.lat
-    lng = resolved.lng
-  }
+  const resolved = resolveMarkerCoordinates({
+    x: data.longitude, y: data.latitude, locationVerified: data.locationVerified, locationSource: data.locationSource,
+    pincode: pin, address: data.address, locality: data.address?.split(",")[0]?.trim(), district: data.district, state: data.state || "Chhattisgarh",
+  })
   const record: APURecord = {
     ...data,
     isSample: data.isSample ?? false,
     recordSource: data.recordSource || (data.isSample ? "sample" : "manual"),
-    latitude: lat,
-    longitude: lng,
+    latitude: resolved.lat,
+    longitude: resolved.lng,
+    locationSource: resolved.source,
+    locationVerified: resolved.verified,
     pincode: pin || data.pincode,
     id: generateId(),
     createdAt: now(),
@@ -696,24 +727,16 @@ export function updateAPU(id: string, updates: Partial<APURecord>): APURecord | 
   if (idx === -1) return null
 
   const old = state.apus[idx]
-  let lat = updates.latitude !== undefined ? updates.latitude : old.latitude
-  let lng = updates.longitude !== undefined ? updates.longitude : old.longitude
+  const lat = updates.latitude !== undefined ? updates.latitude : old.latitude
+  const lng = updates.longitude !== undefined ? updates.longitude : old.longitude
   const addr = updates.address !== undefined ? updates.address : old.address
   const pin = updates.pincode || extractPincode(addr) || old.pincode
 
-  if ((!lat || !lng || isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) && (pin || addr || updates.district)) {
-    const resolved = resolveMarkerCoordinates({
-      x: lng,
-      y: lat,
-      pincode: pin,
-      address: addr,
-      locality: addr?.split(",")[0]?.trim(),
-      district: updates.district || old.district,
-      state: updates.state || old.state || "Chhattisgarh",
-    })
-    lat = resolved.lat
-    lng = resolved.lng
-  }
+  const resolved = resolveMarkerCoordinates({
+    x: lng, y: lat, locationVerified: updates.locationVerified ?? old.locationVerified,
+    locationSource: updates.locationSource ?? old.locationSource, pincode: pin, address: addr,
+    locality: addr?.split(",")[0]?.trim(), district: updates.district || old.district, state: updates.state || old.state || "Chhattisgarh",
+  })
 
   const changes: Record<string, { before: string; after: string }> = {}
   for (const key of Object.keys(updates) as (keyof APURecord)[]) {
@@ -727,8 +750,10 @@ export function updateAPU(id: string, updates: Partial<APURecord>): APURecord | 
   const updated = {
     ...old,
     ...updates,
-    latitude: lat,
-    longitude: lng,
+    latitude: resolved.lat,
+    longitude: resolved.lng,
+    locationSource: resolved.source,
+    locationVerified: resolved.verified,
     pincode: pin || old.pincode,
     updatedAt: now(),
   }
@@ -817,18 +842,8 @@ export function bulkImportFPOs(
   const currentFpos = [...state.fpos]
 
   records.forEach((r) => {
-    const regNo = (r.registrationNumber || "").toLowerCase().trim()
-    const name = (r.fpoName || "").toLowerCase().trim()
-
-    const existingIdx = currentFpos.findIndex((f) => {
-      if (regNo && f.registrationNumber && f.registrationNumber.toLowerCase().trim() === regNo) {
-        return true
-      }
-      if (name && f.fpoName.toLowerCase().trim() === name) {
-        return true
-      }
-      return false
-    })
+    const identity = fpoImportKey(r as unknown as Record<string, unknown>)
+    const existingIdx = currentFpos.findIndex(f => fpoImportKey(f as unknown as Record<string, unknown>) === identity)
 
     if (existingIdx !== -1) {
       if (mode === "update_existing") {
@@ -954,8 +969,8 @@ export function updateSettings(updates: Partial<DashboardSettings>): void {
 // ── Export functionality ────────────────────────────────────────────
 export function exportFPOsCSV(recordsToExport?: FPORecord[]): string {
   const records = recordsToExport || state.fpos
-  const titleRow = "FPO Details - District Wise (जिलावार कृषक उत्पादक संगठन (FPO) का विवरण)" + ",".repeat(37)
-  const headers = BILINGUAL_FPO_HEADERS.join(",")
+  const titleRow = "FPO Details - District Wise (जिलावार कृषक उत्पादक संगठन (FPO) का विवरण)" + ",".repeat(42)
+  const headers = [...BILINGUAL_FPO_HEADERS, "Available Quantity (KG)", "Produce Quantity (KG)", "Processing Capacity (KG)", "Procurement Quantity (KG)", "Demand (KG)"].join(",")
 
   const rows = records.map((f, idx) => [
     String(f.sNo ?? idx + 1),
@@ -996,6 +1011,7 @@ export function exportFPOsCSV(recordsToExport?: FPORecord[]): string {
     String(f.netProfitLossFY3 || ""),
     String(f.turnoverGrowthPercent || ""),
     f.remarks || "",
+    ...["availableQuantityForSale", "produceQuantity", "processingCapacity", "procurementQuantity", "rawMaterialRequirements"].map(field => String(weightKg((f as any)[field], (f as any)[field + "Unit"]) ?? "")),
   ])
 
   addAuditLog("EXPORT", "FPO", undefined, undefined, `Exported ${records.length} FPO records in 38-column bilingual schema`)
@@ -1010,22 +1026,22 @@ export function exportAPUsCSV(): string {
   const headers = [
     "ID", "APU Name", "State", "District", "Address", "Contact Details",
     "Industry Type", "Major Crops", "Raw Material Requirements",
-    "Processing Capacity", "Procurement Quantity", "Latitude", "Longitude",
+    "Processing Capacity (KG)", "Procurement Quantity (KG)", "Latitude", "Longitude",
     "Verified", "Turnover", "Health Score", "Lifecycle", "Availability",
-    "Officer", "Phone", "Created At", "Updated At",
+    "Officer", "Phone", "Created At", "Updated At", "Processing Capacity Original", "Procurement Quantity Original", "Demand (KG)",
   ]
 
   const rows = state.apus.map((a) => [
     a.id, a.apuName, a.state, a.district, a.address, a.contactDetails,
     a.industryType, a.majorCrops.join("; "), a.rawMaterialRequirements,
-    a.processingCapacity, a.procurementQuantity, String(a.latitude),
+    String(weightKg(a.processingCapacity, (a as any).processingCapacityUnit) ?? ""), String(weightKg(a.procurementQuantity, (a as any).procurementQuantityUnit) ?? ""), String(a.latitude),
     String(a.longitude), String(a.verified), a.turnover || "",
     String(a.healthScore || ""), a.lifecycle || "", a.availability || "",
-    a.officer || "", a.phone || "", a.createdAt, a.updatedAt,
+    a.officer || "", a.phone || "", a.createdAt, a.updatedAt, a.processingCapacity, a.procurementQuantity, String(weightKg(a.rawMaterialRequirements) ?? ""),
   ])
 
   addAuditLog("EXPORT", "APU", undefined, undefined, `Exported ${state.apus.length} APU records`)
-  return [headers.join(","), ...rows.map((r) => r.map((c) => `"${c}"`).join(","))].join("\n")
+  return [headers.join(","), ...rows.map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(","))].join("\n")
 }
 
 export function exportAuditLogsCSV(): string {
@@ -1034,7 +1050,7 @@ export function exportAuditLogsCSV(): string {
     l.id, l.timestamp, l.user, l.action, l.entityType,
     l.entityId || "", l.entityName || "", l.details,
   ])
-  return [headers.join(","), ...rows.map((r) => r.map((c) => `"${c}"`).join(","))].join("\n")
+  return [headers.join(","), ...rows.map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(","))].join("\n")
 }
 
 // ── Convert admin records to public markers for map integration ─────
@@ -1062,15 +1078,22 @@ export function getIntegratedMarkers(): MarkerItem[] {
       block: f.block,
       district: f.district,
       state: f.stateName,
+      locationVerified: f.locationVerified,
+      locationSource: f.locationSource,
     })
 
     return {
       id: 10000 + i,
       apiId: f.id,
+      cropDetails: f.cropDetails,
+      externalFpoId: f.externalFpoId,
+      mergedFpoIds: f.mergedFpoIds,
       name: f.fpoName.trim(),
       type: "fpo" as const,
       x: coords.lng,
       y: coords.lat,
+      locationVerified: coords.verified,
+      locationSource: coords.source,
       crops: cropValues,
       score: f.healthScore,
       division: f.programmeName,
@@ -1078,10 +1101,7 @@ export function getIntegratedMarkers(): MarkerItem[] {
       state: f.stateName,
       members: f.members,
       turnover: f.turnover,
-      production: (() => {
-        const value = Number(String(f.produceQuantity || "").replace(/,/g, "").match(/\d+(?:\.\d+)?/)?.[0])
-        return Number.isFinite(value) && value > 0 ? value : undefined
-      })(),
+      production: weightKg(f.produceQuantity, (f as any).produceQuantityUnit) ?? undefined,
       lifecycle: f.lifecycle,
       availability: f.availability,
       verified: f.verified,
@@ -1112,10 +1132,10 @@ export function getIntegratedMarkers(): MarkerItem[] {
       womenMembers: f.womenMembers,
       licenses: f.licenses,
       cropName: f.cropName,
-      availableQuantityForSale: f.availableQuantityForSale,
+      availableQuantityForSale: weightKg(f.availableQuantityForSale, (f as any).availableQuantityForSaleUnit) === null ? f.availableQuantityForSale : `${weightKg(f.availableQuantityForSale, (f as any).availableQuantityForSaleUnit)} KG`,
       brandName: f.brandName,
       workingProductName: f.workingProductName,
-      produceQuantity: f.produceQuantity,
+      produceQuantity: weightKg(f.produceQuantity, (f as any).produceQuantityUnit) === null ? f.produceQuantity : `${weightKg(f.produceQuantity, (f as any).produceQuantityUnit)} KG`,
       hasProcessingFacility: f.hasProcessingFacility,
       willingForContractFarming: f.willingForContractFarming,
       mainMarkets: f.mainMarkets,
@@ -1156,7 +1176,6 @@ export function getIntegratedMarkers(): MarkerItem[] {
   })
 
   const fromApus: MarkerItem[] = state.apus.map((a, i) => {
-    const incDate = a.dateOfIncorporation || "2019-06-20"
     const turnLakhs = a.lastYearTurnoverLakhs || (a.turnover ? (a.turnover.includes("Cr") ? `₹${Math.round(parseFloat(a.turnover.replace(/[^0-9.]/g, "") || "1") * 100)} Lakhs` : a.turnover) : undefined)
     const extractedPin = a.pincode || extractPincode(a.address) || undefined
     const coords = resolveMarkerCoordinates({
@@ -1167,6 +1186,8 @@ export function getIntegratedMarkers(): MarkerItem[] {
       locality: a.address?.split(",")[0]?.trim(),
       district: a.district,
       state: a.state,
+      locationVerified: a.locationVerified,
+      locationSource: a.locationSource,
     })
 
     return {
@@ -1176,23 +1197,22 @@ export function getIntegratedMarkers(): MarkerItem[] {
       type: "apu" as const,
       x: coords.lng,
       y: coords.lat,
+      locationVerified: coords.verified,
+      locationSource: coords.source,
       crops: a.majorCrops || [],
-      score: a.healthScore || 70,
+      score: a.healthScore,
       district: a.district,
       state: a.state,
       members: a.members,
       turnover: a.turnover,
-      capacity: (() => {
-        const value = Number(String(a.processingCapacity || "").replace(/,/g, "").match(/\d+(?:\.\d+)?/)?.[0])
-        return Number.isFinite(value) && value > 0 ? value : undefined
-      })(),
-      processingCapacity: a.processingCapacity,
-      procurementQuantity: a.procurementQuantity,
-      rawMaterialRequirements: a.rawMaterialRequirements,
+      capacity: weightKg(a.processingCapacity, (a as any).processingCapacityUnit) ?? undefined,
+      processingCapacity: weightKg(a.processingCapacity, (a as any).processingCapacityUnit) === null ? a.processingCapacity : `${weightKg(a.processingCapacity, (a as any).processingCapacityUnit)} KG`,
+      procurementQuantity: weightKg(a.procurementQuantity, (a as any).procurementQuantityUnit) === null ? a.procurementQuantity : `${weightKg(a.procurementQuantity, (a as any).procurementQuantityUnit)} KG`,
+      rawMaterialRequirements: weightKg(a.rawMaterialRequirements, (a as any).rawMaterialRequirementsUnit) === null ? a.rawMaterialRequirements : `${weightKg(a.rawMaterialRequirements, (a as any).rawMaterialRequirementsUnit)} KG`,
       isSample: a.isSample,
       recordSource: a.recordSource,
-      lifecycle: (a.lifecycle as MarkerItem["lifecycle"]) || "Active",
-      availability: (a.availability as MarkerItem["availability"]) || "Available",
+      lifecycle: a.lifecycle as MarkerItem["lifecycle"],
+      availability: a.availability as MarkerItem["availability"],
       verified: a.verified,
       officer: a.officer,
       phone: a.phone,
@@ -1201,28 +1221,28 @@ export function getIntegratedMarkers(): MarkerItem[] {
       address: a.address,
 
       // MCA & Agricultural Registry Details
-      activityOrProductFocus: a.activityOrProductFocus || a.industryType || "Commercial Agro Processing & Value Addition",
-      authorizedCapital: a.authorizedCapital || "₹50.00 Lakhs",
-      cin: a.cin || `U15100CT2019PTC020${String(2000 + i).slice(-3)}`,
-      companyStatus: a.companyStatus || (a.verified ? "Active" : "Under Verification"),
-      dateOfIncorporation: incDate,
-      emailAddress: a.emailAddress || `${a.apuName.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 16)}@agrihub.cg.gov.in`,
-      fpoAge: a.fpoAge || computeAge(incDate),
-      registeredAddress: a.registeredAddress || a.address || `${a.district}, ${a.state}`,
-      paidUpCapital: a.paidUpCapital || "₹35.00 Lakhs",
-      roc: a.roc || (a.state === "Chhattisgarh" ? "RoC-Chhattisgarh" : `RoC-${a.state}`),
+      activityOrProductFocus: a.activityOrProductFocus || a.industryType,
+      authorizedCapital: a.authorizedCapital,
+      cin: a.cin,
+      companyStatus: a.companyStatus,
+      dateOfIncorporation: a.dateOfIncorporation,
+      emailAddress: a.emailAddress,
+      fpoAge: a.fpoAge,
+      registeredAddress: a.registeredAddress || a.address,
+      paidUpCapital: a.paidUpCapital,
+      roc: a.roc,
       stateName: a.state,
       lastYearTurnoverLakhs: turnLakhs,
-      ceoName: a.ceoName || a.officer || "Sunil Agrawal",
-      ceoPhone: a.ceoPhone || a.phone || "+91-94252-00000",
+      ceoName: a.ceoName || a.officer,
+      ceoPhone: a.ceoPhone || a.phone,
       districtName: a.district,
-      contactNumber: a.contactNumber || a.phone || "+91-94252-00000",
-      officeAddress: a.officeAddress || a.address || `Agro Processing Growth Center, ${a.district}, ${a.state}`,
-      involvedInInputs: a.involvedInInputs !== undefined ? a.involvedInInputs : "Yes (By-product cattle feed, bran cake, de-oiled rice bran)",
-      womenMembers: a.womenMembers !== undefined ? a.womenMembers : 10,
-      otherBusinessActivities: a.otherBusinessActivities || "Warehousing, Cold Chain Storage & Commercial Value Addition",
-      supportingAgencies: a.supportingAgencies || "Dept. of Commerce & Industry / PM-FME / NABARD",
-      totalLandCoverage: a.totalLandCoverage || "12 Acres Facility",
+      contactNumber: a.contactNumber || a.phone,
+      officeAddress: a.officeAddress || a.address,
+      involvedInInputs: a.involvedInInputs,
+      womenMembers: a.womenMembers,
+      otherBusinessActivities: a.otherBusinessActivities,
+      supportingAgencies: a.supportingAgencies,
+      totalLandCoverage: a.totalLandCoverage,
       commodities: a.commodities && a.commodities.length > 0 ? a.commodities : a.majorCrops,
     }
   })

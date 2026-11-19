@@ -3,9 +3,10 @@
 // logout, and all management tabs.
 
 import { useState, useMemo, useCallback, useEffect } from "react"
+import { useLocation, useNavigate } from "react-router-dom"
 import type { AdminTab } from "./adminTypes"
 import { useAdminStore } from "./adminStore"
-import { analyticsApi } from "../lib/apiClient"
+import { analyticsApi, rbacApi, masterApi } from "../lib/apiClient"
 import { useAuthStore, logout, hasPermission } from "./authStore"
 import { ROLE_LABELS } from "./authTypes"
 import FPOManagement from "./tabs/FPOManagement"
@@ -16,6 +17,8 @@ import BulkUpload from "./tabs/BulkUpload"
 import DashboardSettingsTab from "./tabs/DashboardSettingsTab"
 import AuditLogs from "./tabs/AuditLogs"
 import SessionTimeoutWarning from "./SessionTimeoutWarning"
+import AccessReview from "./tabs/AccessReview"
+import { ADMIN_TAB_ROUTES, adminTabForPath } from "../utils/appRoutes"
 
 interface AdminDashboardProps {
   onClose: () => void
@@ -29,19 +32,25 @@ interface TabConfig {
 }
 
 const ALL_TABS: TabConfig[] = [
+  { key: "reports", label: "Reports", icon: "↗", permissionKey: "canExport" },
   { key: "analytics", label: "Analytics & KPIs", icon: "📊" },
-  { key: "fpos", label: "FPOs (38-Col)", icon: "🌿" },
+  { key: "fpos", label: "FPOs & Products", icon: "🌿" },
   { key: "apus", label: "APUs", icon: "🏭" },
   { key: "users", label: "Users", icon: "👥", permissionKey: "canManageUsers" },
   { key: "bulk-upload", label: "Bulk Upload", icon: "📤", permissionKey: "canBulkUpload" },
   { key: "settings", label: "Settings", icon: "⚙️", permissionKey: "canManageSettings" },
   { key: "audit-logs", label: "Audit Logs", icon: "📋", permissionKey: "canViewAuditLogs" },
+  { key: "registrations", label: "Registrations", icon: "✓", permissionKey: "canManageUsers" },
+  { key: "alerts", label: "Abnormalities", icon: "⚠", permissionKey: "canManageUsers" },
 ]
 
 export default function AdminDashboard({ onClose }: AdminDashboardProps) {
+  const location = useLocation()
+  const navigate = useNavigate()
   const store = useAdminStore()
   const auth = useAuthStore()
   const [serverKpi, setServerKpi] = useState<Record<string, number> | null>(null)
+  const [reviewCounts, setReviewCounts] = useState({ registrations: 0, alerts: 0 })
 
   useEffect(() => {
     let active = true
@@ -49,6 +58,14 @@ export default function AdminDashboard({ onClose }: AdminDashboardProps) {
       .catch((error) => console.error("Dashboard KPI request failed", error))
     return () => { active = false }
   }, [store.fpos.length, store.apus.length, store.users.length])
+
+  useEffect(() => {
+    let active = true
+    Promise.all([rbacApi.registrations(), rbacApi.alerts(), masterApi.quality()]).then(([registrations, alerts, quality]) => {
+      if (active) setReviewCounts({ registrations: registrations.items.length, alerts: alerts.items.filter((row) => ["pending_review", "flagged"].includes(String(row.status))).length + quality.items.filter(row => row.status === "pending").length })
+    }).catch((error) => console.error("Admin review counts request failed", error))
+    return () => { active = false }
+  }, [])
 
   // Filter tabs based on user permissions
   const visibleTabs = useMemo(() => {
@@ -58,7 +75,7 @@ export default function AdminDashboard({ onClose }: AdminDashboardProps) {
     })
   }, [auth.currentUser])
 
-  const [activeTab, setActiveTab] = useState<AdminTab>(visibleTabs[0]?.key || "fpos")
+  const activeTab: AdminTab = adminTabForPath(location.pathname)
 
   const stats = useMemo(
     () => ({
@@ -81,6 +98,8 @@ export default function AdminDashboard({ onClose }: AdminDashboardProps) {
     switch (activeTab) {
       case "analytics":
         return <FPOAnalytics />
+      case "reports":
+        return <FPOAnalytics />
       case "fpos":
         return <FPOManagement />
       case "apus":
@@ -93,6 +112,10 @@ export default function AdminDashboard({ onClose }: AdminDashboardProps) {
         return hasPermission("canManageSettings") ? <DashboardSettingsTab /> : <NoAccess />
       case "audit-logs":
         return hasPermission("canViewAuditLogs") ? <AuditLogs /> : <NoAccess />
+      case "registrations":
+        return hasPermission("canManageUsers") ? <AccessReview mode="registrations" /> : <NoAccess />
+      case "alerts":
+        return hasPermission("canManageUsers") ? <AccessReview mode="alerts" /> : <NoAccess />
       default:
         return null
     }
@@ -180,13 +203,14 @@ export default function AdminDashboard({ onClose }: AdminDashboardProps) {
           </button>
         </header>
 
-        {/* Tab Navigation — only shows tabs user has permission for */}
-        <nav className="admin-tabs">
+        <div className="admin-workspace">
+        {/* Side navigation — only shows sections the user can access */}
+        <nav className="admin-tabs admin-sidebar" aria-label="Admin sections">
           {visibleTabs.map((tab) => (
             <button
               key={tab.key}
               className={`admin-tab ${activeTab === tab.key ? "admin-tab--active" : ""}`}
-              onClick={() => setActiveTab(tab.key)}
+              onClick={() => navigate(ADMIN_TAB_ROUTES[tab.key])}
             >
               <span className="admin-tab__icon">{tab.icon}</span>
               <span className="admin-tab__label">{tab.label}</span>
@@ -201,9 +225,12 @@ export default function AdminDashboard({ onClose }: AdminDashboardProps) {
                   {stats.recentLogs > 99 ? "99+" : stats.recentLogs}
                 </span>
               )}
+              {tab.key === "registrations" && reviewCounts.registrations > 0 && <span className="admin-tab__badge">{reviewCounts.registrations > 99 ? "99+" : reviewCounts.registrations}</span>}
+              {tab.key === "alerts" && reviewCounts.alerts > 0 && <span className="admin-tab__badge">{reviewCounts.alerts > 99 ? "99+" : reviewCounts.alerts}</span>}
             </button>
           ))}
         </nav>
+        <div className="admin-main">
 
         {/* Recent auth activity banner (for Super Admin) */}
         {hasPermission("canViewAuditLogs") && auth.auditLogs.length > 0 && (
@@ -224,6 +251,8 @@ export default function AdminDashboard({ onClose }: AdminDashboardProps) {
 
         {/* Tab Content */}
         <div className="admin-content">{renderTab()}</div>
+        </div>
+        </div>
       </div>
 
       {/* Session Timeout Warning */}

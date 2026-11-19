@@ -1,0 +1,11 @@
+﻿field,status,records
+Available Quantity for sale purpose,converted,97
+Available Quantity for sale purpose,invalid,42
+Available Quantity for sale purpose,missing,422
+Available Quantity for sale purpose,missing_unit,23
+Available Quantity for sale purpose,unknown_unit,11
+Produce Quantity,converted,81
+Produce Quantity,invalid,42
+Produce Quantity,missing,423
+Produce Quantity,missing_unit,35
+Produce Quantity,unknown_unit,14

@@ -1,6 +1,8 @@
+import { formatWeight } from "../../utils/weight"
 import { useState } from "react"
 import type { MarkerItem } from "../../types"
 import CropIcon from "../common/CropIcon"
+import { detailText } from "../../utils/detailDisplay"
 
 interface OfficialRegistryDetailsProps {
   marker: MarkerItem
@@ -11,8 +13,7 @@ interface OfficialRegistryDetailsProps {
 function hasValue(val: unknown): boolean {
   if (val === undefined || val === null) return false
   if (typeof val === "string") {
-    const trimmed = val.trim()
-    return trimmed.length > 0
+    return Boolean(detailText(val, ""))
   }
   if (typeof val === "number") return Number.isFinite(val)
   if (Array.isArray(val)) return val.some((v) => hasValue(v))
@@ -161,13 +162,13 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
   const ceoName = marker.ceoName || marker.officer
 
   // 14. CEO Phone Number
-  const ceoPhone = marker.ceoPhone || (isFpo ? marker.phone : undefined)
+  const ceoPhone = marker.ceoPhone || marker.ceoContact || marker.phone
 
   // 15. District Name
   const districtName = marker.districtName || marker.district
 
   // 16. FPO Contact Number
-  const fpoContactNumber = marker.contactNumber || marker.phone
+  const fpoContactNumber = marker.contactNumber || marker.ceoContact || marker.ceoPhone || marker.phone
 
   // 17. FPO Office Address
   const fpoOfficeAddress = marker.fpoOfficeAddress || marker.officeAddress
@@ -412,8 +413,8 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
             <DetailRow label="Brand Name" value={marker.brandName} />
             <DetailRow label="Working Products" value={marker.workingProductName} />
             <DetailRow label="Licenses Held" value={marker.licenses} />
-            <DetailRow label="Available Quantity for Sale" value={marker.availableQuantityForSale} />
-            <DetailRow label="Produce Quantity" value={marker.produceQuantity} />
+            <DetailRow label="Available Quantity for Sale" value={formatWeight(marker.availableQuantityForSale)} />
+            <DetailRow label="Produce Quantity" value={formatWeight(marker.produceQuantity)} />
             <DetailRow label="Annual Turnover FY1" value={marker.turnoverFY1} />
             <DetailRow label="Annual Turnover FY2" value={marker.turnoverFY2} />
             <DetailRow label="Annual Turnover FY3" value={marker.turnoverFY3} />

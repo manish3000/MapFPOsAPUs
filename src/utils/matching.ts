@@ -17,8 +17,9 @@ export function matchScore(primary: MarkerItem, candidate: MarkerItem): number {
       : 0
 
   // 2. Proximity (35%) — decays over 300 km
-  const dist = haversineKm(primary.y, primary.x, candidate.y, candidate.x)
-  const distScore = Math.max(0, 100 - (dist / 300) * 100)
+  const hasCoordinates = typeof primary.y === "number" && typeof primary.x === "number" && typeof candidate.y === "number" && typeof candidate.x === "number"
+  const dist = hasCoordinates ? haversineKm(primary.y as number, primary.x as number, candidate.y as number, candidate.x as number) : null
+  const distScore = dist === null ? 0 : Math.max(0, 100 - (dist / 300) * 100)
 
   // 3. Supply–demand capacity match (20%)
   const supply =
@@ -47,7 +48,9 @@ export function findMatches(
     .map((m) => ({
       marker: m,
       score: matchScore(primary, m),
-      distanceKm: haversineKm(primary.y, primary.x, m.y, m.x),
+      distanceKm: typeof primary.y === "number" && typeof primary.x === "number" && typeof m.y === "number" && typeof m.x === "number"
+        ? haversineKm(primary.y, primary.x, m.y, m.x)
+        : Number.POSITIVE_INFINITY,
       sharedCrops: sharedCrops(primary, m),
     }))
     .sort((a, b) => {
