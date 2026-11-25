@@ -1,5 +1,6 @@
 """Crop and district analytics from normalized confirmed quantities."""
 from collections import defaultdict
+import re
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from app.core.database import get_db
@@ -9,8 +10,33 @@ from app.models.apu import APU
 from app.models.crop_detail import CropProductDetail, FPOIdentityAlias
 from app.schemas.crop_detail import confirmed_quantity
 from app.utils.weights import parse_weight
+from app.utils.commodities import canonical_commodity
 
 router = APIRouter()
+
+
+def apu_demand_source(apu):
+    source_data = apu.source_data if isinstance(apu.source_data, dict) else {}
+    raw_material = next((
+        str(value).strip()
+        for key, value in source_data.items()
+        if "raw material" in key.casefold() and "mou" in key.casefold() and value not in (None, "")
+    ), "")
+    if not raw_material or raw_material.casefold() in {"n/a", "na", "not recorded", "-"}:
+        raw_material = apu.major_crops or ""
+    names = list(dict.fromkeys(
+        canonical_commodity(name)
+        for name in re.split(r"[;,/|]+", raw_material)
+        if canonical_commodity(name)
+    ))
+    unit = apu.raw_material_requirements_unit
+    if not unit:
+        for key in source_data:
+            normalized = key.casefold()
+            if "yearly need of raw material for production" in normalized and "quintal" in normalized:
+                unit = "quintal"
+                break
+    return names, unit
 
 
 @router.get("/supply")
@@ -28,7 +54,7 @@ async def supply(district: str | None = None, crop: str | None = None, user=Depe
     by_crop, by_district = {}, {}
     fpo_ids, master_ids, excluded = set(), set(), 0
     for fpo in fpos:
-        details = [d for d in fpo.crop_details if d.is_active and (not crop or (d.crop or "").casefold() == crop.casefold())]
+        details = [d for d in fpo.crop_details if d.is_active and (not crop or canonical_commodity(d.crop) == canonical_commodity(crop))]
         if crop and not details:
             continue
         fpo_ids.add(fpo.id)
@@ -37,8 +63,9 @@ async def supply(district: str | None = None, crop: str | None = None, user=Depe
         district_row = by_district.setdefault(fpo.district, {"district": fpo.district, "fpo_ids": set(), "production_kg": 0, "available_kg": 0})
         district_row["fpo_ids"].add(fpo.id)
         for detail in details:
-            name = detail.crop or detail.working_product_name or "Unspecified"
-            target = by_crop.setdefault(name, {"crop": name, "fpo_ids": set(), "production_kg": 0, "available_kg": 0, "demand_kg": 0})
+            raw_name = detail.crop or detail.working_product_name or "Unspecified"
+            key = canonical_commodity(raw_name)
+            target = by_crop.setdefault(key, {"crop": raw_name, "fpo_ids": set(), "production_kg": 0, "available_kg": 0, "demand_kg": 0, "reported_demand_kg": 0, "estimated_demand_kg": 0})
             target["fpo_ids"].add(fpo.id)
             for field, output in (("available", "available_kg"), ("produce", "production_kg")):
                 value = confirmed_quantity(detail, field)
@@ -49,15 +76,30 @@ async def supply(district: str | None = None, crop: str | None = None, user=Depe
                     target[output] += value
                     district_row[output] += value
     for apu in apus:
-        names = [name.strip() for name in (apu.major_crops or "").split(";") if name.strip()]
-        # A total covering several crops has no safe crop allocation.
-        if len(names) != 1 or (crop and names[0].casefold() != crop.casefold()):
+        names, demand_unit = apu_demand_source(apu)
+        if not names:
             continue
-        name = names[0]
-        target = by_crop.setdefault(name, {"crop": name, "fpo_ids": set(), "production_kg": 0, "available_kg": 0, "demand_kg": 0})
-        weight = parse_weight(apu.procurement_quantity, apu.procurement_quantity_unit)
-        if weight["kg"] is not None:
-            target["demand_kg"] += float(weight["kg"])
+        if crop and canonical_commodity(crop) not in names:
+            continue
+        # Prefer stated raw-material demand. Procurement and processing capacity
+        # are fallbacks and remain explicitly estimated in the response.
+        weight = parse_weight(apu.raw_material_requirements, demand_unit)
+        demand_status = "reported"
+        if weight["kg"] is None:
+            weight = parse_weight(apu.procurement_quantity, apu.procurement_quantity_unit)
+            demand_status = "estimated"
+        if weight["kg"] is None:
+            weight = parse_weight(apu.processing_capacity, apu.processing_capacity_unit)
+            demand_status = "estimated"
+        if weight["kg"] is None:
+            continue
+        amount_per_commodity = float(weight["kg"]) / len(names)
+        if len(names) > 1:
+            demand_status = "estimated"
+        for name in names:
+            target = by_crop.setdefault(name, {"crop": name.replace("_", " ").title(), "fpo_ids": set(), "production_kg": 0, "available_kg": 0, "demand_kg": 0, "reported_demand_kg": 0, "estimated_demand_kg": 0})
+            target["demand_kg"] += amount_per_commodity
+            target[f"{demand_status}_demand_kg"] += amount_per_commodity
     def export(row):
         return {**{key: value for key, value in row.items() if key != "fpo_ids"}, "fpo_count": len(row["fpo_ids"])}
     crops = [{**export(row), "shortage_kg": max(0, row["demand_kg"] - row["available_kg"])} for row in by_crop.values()]

@@ -95,6 +95,9 @@ class APU(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     fpo_age: Mapped[str] = mapped_column(String(50), nullable=True)
     involved_in_inputs: Mapped[str] = mapped_column(String(10), nullable=True)
+    # Retain the complete original workbook row for fields that do not have
+    # dedicated columns in the operational schema.
+    source_data: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)

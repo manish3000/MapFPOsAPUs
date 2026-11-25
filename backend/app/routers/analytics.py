@@ -12,14 +12,24 @@ from app.models.crop_detail import FPOIdentityAlias
 from app.models.apu import APU
 from app.models.user import User
 from app.core.deps import get_optional_user
+from app.utils.commodities import canonical_commodities, canonical_commodity
 
 router = APIRouter()
 
 
 def crop_names(record):
     if isinstance(record, FPO) and (record.crop_details or record.external_fpo_id):
-        return [row.crop for row in record.crop_details if row.is_active and row.crop]
-    return [item.strip() for item in (record.major_crops or "").replace(",", ";").split(";") if item.strip()]
+        return canonical_commodities(row.crop for row in record.crop_details if row.is_active and row.crop)
+    if isinstance(record, APU) and isinstance(record.source_data, dict):
+        raw_materials = [
+            value for label, value in record.source_data.items()
+            if re.search(r"raw\s*material|input\s*commodity", str(label), re.I)
+            and not re.search(r"need|requirement|quantity|procured|procurred|quintal|tonne|\bkg\b", str(label), re.I)
+            and isinstance(value, str)
+        ]
+        if raw_materials:
+            return canonical_commodities(raw_materials)
+    return canonical_commodities((record.major_crops or "").replace(",", ";").split(";"))
 
 
 
@@ -152,11 +162,9 @@ async def get_matching(
         return {"error": "Source organization not found", "matches": []}
     if source.latitude is None or source.longitude is None:
         return {"source_id": source.id, "matches": [], "message": "No Road Route Available: source coordinates are missing."}
-    if not source.location_verified:
-        return {"source_id": source.id, "matches": [], "message": "Location must be verified before calculating road routes."}
     source_is_fpo = fpo_id is not None
     target = APU if source_is_fpo else FPO
-    source_crops = {value.casefold(): value for value in crop_names(source)}
+    source_crops = set(crop_names(source))
     query = select(target).where(target.is_active == True)
     if target is FPO:
         query = query.where(~FPO.id.in_(select(FPOIdentityAlias.existing_id)))
@@ -164,37 +172,91 @@ async def get_matching(
         query = query.where(target.district.ilike(f"%{district}%"))
     if verified is not None:
         query = query.where(target.verified == verified)
-    query = query.where(target.latitude.is_not(None), target.longitude.is_not(None), target.location_verified == True)
+    query = query.where(target.latitude.is_not(None), target.longitude.is_not(None))
     if db.bind.dialect.name == "postgresql":
         source_point = func.ST_SetSRID(func.ST_MakePoint(source.longitude, source.latitude), 4326)
         distance_expr = func.ST_DistanceSphere(target.location, source_point)
         query = query.where(func.ST_DWithin(cast(target.location, Geography(srid=4326)), cast(source_point, Geography(srid=4326)), max_distance_km * 1000)).order_by(distance_expr)
-        rows = (await db.execute(query.add_columns(distance_expr.label("distance_m")).limit(limit))).all()
+        rows = (await db.execute(query.add_columns(distance_expr.label("distance_m")))).all()
         candidates = [(row[0], row[1] / 1000) for row in rows]
     else:
-        targets = (await db.execute(query.limit(limit))).scalars().all()
+        targets = (await db.execute(query)).scalars().all()
         candidates = [(candidate, _haversine(source.latitude, source.longitude, candidate.latitude, candidate.longitude)) for candidate in targets]
 
     matches = []
     from app.utils.weights import parse_weight
-    def numeric(value):
-        return parse_weight(value)["kg"] or 0.0
+    def numeric(value, unit=None):
+        return parse_weight(value, unit)["kg"] or 0.0
     for candidate, dist in candidates:
         if dist > max_distance_km:
             continue
-        candidate_crops = {item.casefold(): item for item in crop_names(candidate)}
-        common = [source_crops[key] for key in source_crops.keys() & candidate_crops.keys()]
+        candidate_crops = set(crop_names(candidate))
+        common = sorted(source_crops & candidate_crops)
+        if not common:
+            continue
         crop_score = (len(common) / max(len(source_crops), len(candidate_crops)) * 100) if common else 0
         distance_score = max(0, 100 - dist / 300 * 100)
         from app.services.crop_details import detail_totals
+        from app.schemas.crop_detail import confirmed_quantity
         supplier = source if source_is_fpo else candidate
-        supply = detail_totals(supplier)["available"] if supplier.crop_details or supplier.external_fpo_id else numeric(supplier.available_quantity_for_sale)
-        demand = numeric(candidate.processing_capacity) if source_is_fpo else numeric(source.processing_capacity)
-        capacity_score = min(100, min(supply, demand) / max(supply, demand) * 100) if supply > 0 and demand > 0 else 50
+        buyer = candidate if source_is_fpo else source
+        supply = detail_totals(supplier)["available"] if supplier.crop_details or supplier.external_fpo_id else numeric(supplier.available_quantity_for_sale, supplier.available_quantity_for_sale_unit)
+        if supply <= 0 and not (supplier.crop_details or supplier.external_fpo_id):
+            supply = numeric(supplier.produce_quantity, supplier.produce_quantity_unit)
+        demand_unit = buyer.raw_material_requirements_unit
+        if not demand_unit and isinstance(buyer.source_data, dict):
+            demand_unit = next((
+                "quintal"
+                for label in buyer.source_data
+                if "yearly need of raw material for production" in str(label).casefold()
+                and "quintal" in str(label).casefold()
+            ), None)
+        demand_measure = parse_weight(buyer.raw_material_requirements, demand_unit)
+        demand_status = "reported"
+        if demand_measure["kg"] is None:
+            demand_measure = parse_weight(buyer.procurement_quantity, buyer.procurement_quantity_unit)
+            demand_status = "estimated"
+        if demand_measure["kg"] is None:
+            demand_measure = parse_weight(buyer.processing_capacity, buyer.processing_capacity_unit)
+            demand_status = "estimated"
+        demand_value = demand_measure["kg"]
+        demand = demand_value if demand_value is not None else 0.0
+        commodity_demand = demand_value / len(common) if demand_value is not None and len(common) > 1 else demand_value
+        balance_demand_status = "missing" if demand_value is None else ("estimated" if len(common) > 1 else demand_status)
+        balances = []
+        for commodity in common:
+            rows = [row for row in getattr(supplier, "crop_details", []) if row.is_active and canonical_commodity(row.crop) == commodity]
+            confirmed = [confirmed_quantity(row, "available") for row in rows]
+            confirmed = [value for value in confirmed if value is not None]
+            estimated = []
+            if not confirmed:
+                for row in rows:
+                    measured = parse_weight(row.available_quantity_original)
+                    amount = measured["kg"] if measured["kg"] is not None else row.available_quantity_kg
+                    if amount is not None and float(amount) >= 0:
+                        estimated.append(float(amount))
+            if confirmed:
+                commodity_supply = sum(confirmed)
+                commodity_status = "confirmed"
+            elif estimated:
+                commodity_supply = sum(estimated)
+                commodity_status = "estimated"
+            elif rows or supplier.crop_details or supplier.external_fpo_id:
+                commodity_supply = None
+                commodity_status = "missing"
+            else:
+                commodity_supply = supply if len(common) == 1 else None
+                commodity_status = "estimated" if commodity_supply is not None else "missing"
+            balances.append({"commodity": commodity, "supply_kg": commodity_supply, "supply_status": commodity_status,
+                             "demand_kg": commodity_demand, "demand_status": balance_demand_status,
+                             "gap_kg": commodity_demand - commodity_supply if commodity_demand is not None and commodity_supply is not None else None})
+        measured = [(item["supply_kg"], item["demand_kg"]) for item in balances if item["supply_kg"] is not None and item["demand_kg"] is not None]
+        capacity_score = sum(min(100, supply_value / demand_value * 100) if demand_value > 0 else 0 for supply_value, demand_value in measured) / len(measured) if measured else 25
         score = round(crop_score * .45 + distance_score * .35 + capacity_score * .2)
-        matches.append({"id": candidate.id, "name": candidate.apu_name if source_is_fpo else candidate.fpo_name, "type": "apu" if source_is_fpo else "fpo", "district": candidate.district, "distance_km": round(dist, 2), "latitude": candidate.latitude, "longitude": candidate.longitude, "shared_crops": common, "score": score, "verified": candidate.verified})
+        matches.append({"id": candidate.id, "name": candidate.apu_name if source_is_fpo else candidate.fpo_name, "type": "apu" if source_is_fpo else "fpo", "district": candidate.district, "distance_km": round(dist, 2), "latitude": candidate.latitude, "longitude": candidate.longitude, "shared_crops": common, "commodity_balances": balances, "score": score, "verified": candidate.verified, "location_verified": candidate.location_verified, "location_estimated": not candidate.location_verified})
     if crop:
-        matches = [match for match in matches if any(value.casefold() == crop.casefold() for value in match["shared_crops"])]
+        canonical_filter = canonical_commodity(crop)
+        matches = [match for match in matches if canonical_filter in match["shared_crops"]]
     matches.sort(key=lambda item: item["distance_km"])
-    return {"source_id": source.id, "source_name": source.fpo_name if source_is_fpo else source.apu_name, "matches": matches}
+    return {"source_id": source.id, "source_name": source.fpo_name if source_is_fpo else source.apu_name, "matches": matches[:limit]}
 

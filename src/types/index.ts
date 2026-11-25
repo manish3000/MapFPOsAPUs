@@ -123,7 +123,7 @@ export interface MarkerItem {
   turnoverGrowthPercent?: string | number
   remarks?: string
   isSample?: boolean
-  recordSource?: "official" | "sample" | "imported" | "manual"
+  recordSource?: "official" | "sample" | "synthetic" | "imported" | "manual"
 
   // Official MCA & Registry Fields
   activityOrProductFocus?: string
@@ -149,16 +149,28 @@ export interface MarkerItem {
   supportingAgencies?: string
   totalLandCoverage?: string
   commodities?: string[]
+  /** Original workbook fields retained for complete source transparency. */
+  sourceData?: Record<string, string | number | boolean | null>
 }
 
 export type ButtonKind = "primary" | "secondary" | "ghost" | "icon"
 export type TagTone = "neutral" | "green" | "blue" | "orange" | "red" | "purple"
+
+export interface CommodityBalance {
+  commodity: string
+  supplyKg: number | null
+  supplyStatus: "confirmed" | "estimated" | "missing"
+  demandKg: number | null
+  demandStatus: "reported" | "estimated" | "missing"
+  gapKg: number | null
+}
 
 export interface MatchResult {
   marker: MarkerItem
   score: number
   distanceKm: number
   sharedCrops: string[]
+  commodityBalances?: CommodityBalance[]
 }
 
 export interface AppFilters {

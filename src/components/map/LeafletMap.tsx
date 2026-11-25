@@ -382,7 +382,7 @@ export default function LeafletMap({
       }
     })
 
-    // Do not spiderfy by shifting pins: that would render invented positions.
+    // Render individual FPO and APU pins at their resolved coordinates.
     resolvedList.filter(({ lat, lng }) => lat !== null && lng !== null).forEach(({ marker: m, lat, lng, source, accuracy, locationVerified }) => {
 
       let iconState: "default" | "selected" | "partner" | "dimmed" = "default"
@@ -440,6 +440,7 @@ export default function LeafletMap({
       marker.addTo(markerLayer)
 
     })
+
   }, [allMarkers, selectedId, partnerId, highlightCommodity])
   const renderMapEntitiesRef = useRef(renderMapEntities)
   renderMapEntitiesRef.current = renderMapEntities

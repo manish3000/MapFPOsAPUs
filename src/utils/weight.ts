@@ -7,6 +7,30 @@ const units: Record<string, number> = {
   "metric ton": 1000, "metric tons": 1000, "metric tonne": 1000, "metric tonnes": 1000,
 }
 export const weightFields = ["produceQuantity", "availableQuantityForSale", "procurementQuantity", "processingCapacity", "rawMaterialRequirements"]
+
+export function sourceWeightUnit(sourceData: unknown, field: string): string | undefined {
+  if (!sourceData || typeof sourceData !== "object") return undefined
+  const fieldPatterns: Record<string, RegExp> = {
+    rawMaterialRequirements: /yearly\s*need.*raw\s*material|raw\s*material\s*requirements?/i,
+    procurementQuantity: /raw\s*material\s*procur?red\s*from\s*c\.?g\.?|procurement\s*quantity/i,
+    processingCapacity: /production\s*capacity|processing\s*capacity/i,
+    produceQuantity: /annual\s*production\s*quantity|produce\s*quantity/i,
+    availableQuantityForSale: /available\s*quantity\s*for\s*sale/i,
+  }
+  const pattern = fieldPatterns[field]
+  if (!pattern) return undefined
+  for (const key of Object.keys(sourceData)) {
+    const match = key.match(/\(\s*(?:in\s+)?(kg|kgs|grams?|g|quintals?|qtls?|qntls?|tonnes?|tons?|mts?)\s*\)/i)
+    if (pattern.test(key) && match) return match[1]
+  }
+  return undefined
+}
+
+export function recordWeightKg(record: Record<string, unknown>, field: string): number | null {
+  const explicitUnit = record[`${field}Unit`] as string | undefined
+  if (explicitUnit) return weightKg(record[field], explicitUnit)
+  return weightKg(record[field]) ?? weightKg(record[field], sourceWeightUnit(record.sourceData, field))
+}
 export function weightKg(value: unknown, separateUnit?: string): number | null {
   const match = String(value ?? "").trim().match(/^((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)\s*([a-z]+(?:\s+[a-z]+)*\.?)?$/i)
   if (!match) return null
@@ -33,7 +57,7 @@ export function weightRecordKg(record: Record<string, unknown>, field: string): 
 export function kgView<T>(record: T): T {
   const result = { ...record } as Record<string, unknown>
   for (const field of weightFields) {
-    const kg = weightKg(result[field], result[field + "Unit"] as string | undefined)
+    const kg = recordWeightKg(result, field)
     result[field] = kg === null ? "Unit/value needs review" : `${kg} KG`
   }
   return result as T

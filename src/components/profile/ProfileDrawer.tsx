@@ -1,7 +1,6 @@
 import CropProductTable from "../../admin/components/CropProductTable"
 import { confirmedDetailKg } from "../../utils/cropDetails"
-import { formatWeight } from "../../utils/weight"
-import { weightKg } from "../../utils/weight"
+import { formatWeight, recordWeightKg } from "../../utils/weight"
 import { useState, useMemo, useEffect, useRef, type ReactNode } from "react"
 import Icon from "../common/Icon"
 import Tag from "../common/Tag"
@@ -13,7 +12,8 @@ import { formatKm } from "../../utils/distance"
 import OfficialRegistryDetails from "./OfficialRegistryDetails"
 import CropIcon from "../common/CropIcon"
 import { formatOrganizationLocation } from "../../utils/organizationLocation"
-import { findMatches } from "../../utils/matching"
+import { commodityBalances, findMatches } from "../../utils/matching"
+import { commodityLabel, normalizeCommodity } from "../../utils/commodities"
 import { contactPhones, detailText, detailFlag, recordSourceLabel } from "../../utils/detailDisplay"
 import "./profileDetails.css"
 
@@ -86,13 +86,14 @@ export default function ProfileDrawer({
   const bodyRef = useRef<HTMLDivElement>(null)
   const compatibleMatches = useMemo(() => matches.filter((match) => {
     if (matchDistrictFilter !== "all" && match.marker.district !== matchDistrictFilter) return false
-    if (matchCropFilter !== "all" && !match.sharedCrops.some((crop) => crop.toLowerCase() === matchCropFilter.toLowerCase())) return false
+    if (matchCropFilter !== "all" && !match.sharedCrops.some((crop) => normalizeCommodity(crop) === normalizeCommodity(matchCropFilter))) return false
     if (match.distanceKm > matchMaxDistance) return false
     const fpo = marker.type === "fpo" ? marker : match.marker
     const apu = marker.type === "apu" ? marker : match.marker
-    const confirmedSupply = (fpo.cropDetails || []).map((row) => confirmedDetailKg(row, "available")).filter((value): value is number => value !== null)
-    const supply = confirmedSupply.length ? confirmedSupply.reduce((sum, value) => sum + value, 0) : weightKg(fpo.availableQuantityForSale) ?? weightKg(fpo.produceQuantity) ?? 0
-    const demand = weightKg(apu.rawMaterialRequirements) ?? weightKg(apu.procurementQuantity) ?? weightKg(apu.processingCapacity) ?? 0
+    const balances = match.commodityBalances || commodityBalances(fpo, apu, match.sharedCrops)
+    const relevantBalances = matchCropFilter === "all" ? balances : balances.filter((balance) => normalizeCommodity(balance.commodity) === normalizeCommodity(matchCropFilter))
+    const supply = Math.max(0, ...relevantBalances.map((balance) => balance.supplyKg ?? 0))
+    const demand = Math.max(0, ...relevantBalances.map((balance) => balance.demandKg ?? 0))
     return supply >= matchMinSupply && demand >= matchMinDemand
   }), [matches, matchDistrictFilter, matchCropFilter, matchMaxDistance, matchMinSupply, matchMinDemand, marker])
   const sortedMatches = useMemo(() => [...compatibleMatches].sort((a, b) => sortBy === "name" ? a.marker.name.localeCompare(b.marker.name) : a.distanceKm - b.distanceKm), [compatibleMatches, sortBy])
@@ -119,10 +120,13 @@ export default function ProfileDrawer({
         if (!active) return
         const results = records.flatMap((record) => {
           const candidate = allMarkers.find((item) => item.apiId === record.id || String(item.id) === record.id)
-          return candidate ? [{ marker: candidate, score: record.score, distanceKm: record.distance_km, sharedCrops: record.shared_crops }] : []
+              if (!candidate) return []
+              const fpo = marker.type === "fpo" ? marker : candidate
+              const apu = marker.type === "apu" ? marker : candidate
+              return [{ marker: candidate, score: record.score, distanceKm: record.distance_km, sharedCrops: record.shared_crops, commodityBalances: commodityBalances(fpo, apu, record.shared_crops) }]
         })
-        setMatches(results)
-      }).catch((error) => { if (active) { setMatchesError(true); console.error("Server partner lookup failed", error) } })
+        setMatches(results.length ? results : findMatches(marker, allMarkers, "distance").filter((match) => match.sharedCrops.length > 0 && Number.isFinite(match.distanceKm)))
+      }).catch((error) => { if (active) { setMatches(findMatches(marker, allMarkers, "distance").filter((match) => match.sharedCrops.length > 0 && Number.isFinite(match.distanceKm))); setMatchesError(false); console.error("Server partner lookup failed; using registry-based matches", error) } })
       .finally(() => { if (active) setMatchesLoading(false) })
     return () => { active = false }
   }, [marker.apiId, marker.type, allMarkers, matchAttempt])
@@ -141,13 +145,17 @@ export default function ProfileDrawer({
   const registeredLocation = hasOfficialData ? formatOrganizationLocation(marker) : "Location not provided in database"
   const members = hasOfficialData ? marker.members : undefined
   const confirmedProduction = (marker.cropDetails || []).map(row => confirmedDetailKg(row, "produce")).filter((value): value is number => value !== null)
+  const apuRequirementKg = !isFpo ? recordWeightKg(marker as unknown as Record<string, unknown>, "rawMaterialRequirements") : null
+  const apuProcurementKg = !isFpo ? recordWeightKg(marker as unknown as Record<string, unknown>, "procurementQuantity") : null
+  const apuCapacityKg = !isFpo ? recordWeightKg(marker as unknown as Record<string, unknown>, "processingCapacity") : null
+  const confirmedSupply = isFpo ? (marker.cropDetails || []).map(row => confirmedDetailKg(row, "available")).filter((value): value is number => value !== null) : []
   const volume = !hasOfficialData ? undefined : !isFpo ? marker.processingCapacity : marker.cropDetails?.length
     ? confirmedProduction.length ? `${confirmedProduction.reduce((sum, value) => sum + value, 0)} KG` : undefined
     : marker.produceQuantity
   const annualProductionForCrop = (crop: string) => {
     if (!hasOfficialData) return undefined
     if (marker.cropDetails?.length) {
-      const values = marker.cropDetails.filter(row => row.crop?.trim().toLowerCase() === crop.trim().toLowerCase()).map(row => confirmedDetailKg(row, "produce")).filter((value): value is number => value !== null)
+      const values = marker.cropDetails.filter(row => normalizeCommodity(row.crop) === normalizeCommodity(crop)).map(row => confirmedDetailKg(row, "produce")).filter((value): value is number => value !== null)
       return values.length ? `${values.reduce((sum, value) => sum + value, 0).toLocaleString("en-IN")} KG` : undefined
     }
     if (!marker.produceQuantity) return undefined
@@ -181,8 +189,8 @@ export default function ProfileDrawer({
   ]
   const locationDetails: [string, unknown][] = [
     ["Registered address", registeredOffice],
-    ["Village / locality", marker.village || marker.locality],
-    ["Block / tehsil", marker.block],
+    ["Village / locality", marker.village || marker.locality || marker.sourceData?.Village],
+    ["Block / tehsil", marker.block || marker.sourceData?.Block],
     ["District", marker.districtName || marker.district],
     ["State", marker.stateName || marker.state],
     ["PIN code", marker.pincode],
@@ -383,6 +391,10 @@ export default function ProfileDrawer({
         {tab === "MCA & Registry" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <OfficialRegistryDetails marker={marker} fullView />
+            {!isFpo && marker.sourceData && <section className="drawer-detail-section">
+              <div className="drawer-detail-section__heading"><Icon name="building" size={18} /><div><h3>Original APU workbook fields</h3><p>Values retained from the supplied source workbook.</p></div></div>
+              <DetailFields rows={Object.entries(marker.sourceData).filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== "")} />
+            </section>}
           </div>
         )}
 
@@ -402,6 +414,17 @@ export default function ProfileDrawer({
               </div>
             </div>
 
+            <div className="detail-quantity-kpis">
+              {isFpo ? <>
+                <article><small>Confirmed production</small><strong>{confirmedProduction.length ? `${confirmedProduction.reduce((sum, value) => sum + value, 0).toLocaleString("en-IN")} KG` : "Unavailable"}</strong><span>Reviewed crop rows</span></article>
+                <article><small>Available supply</small><strong>{confirmedSupply.length ? `${confirmedSupply.reduce((sum, value) => sum + value, 0).toLocaleString("en-IN")} KG` : "Unavailable"}</strong><span>Reviewed crop rows</span></article>
+              </> : <>
+                <article><small>Raw-material demand</small><strong>{apuRequirementKg == null ? "Unit or value unavailable" : `${apuRequirementKg.toLocaleString("en-IN")} KG`}</strong><span>Source quantity converted to KG</span></article>
+                <article><small>Procurement recorded</small><strong>{apuProcurementKg == null ? "Unit or value unavailable" : `${apuProcurementKg.toLocaleString("en-IN")} KG`}</strong><span>Procured input quantity</span></article>
+                <article><small>Processing capacity</small><strong>{apuCapacityKg == null ? "Unit or value unavailable" : `${apuCapacityKg.toLocaleString("en-IN")} KG`}</strong><span>Reported capacity</span></article>
+              </>}
+            </div>
+
             <div className="crop-capsules-grid">
               {marker.crops.map((crop) => (
                 <div key={crop} className="crop-card">
@@ -418,6 +441,10 @@ export default function ProfileDrawer({
                         <strong>{annualProductionForCrop(crop) || "N/A"}</strong>
                       </div>
                   </div>}
+                  {!isFpo && <div className="crop-card__metrics">
+                    <div><span>Estimated demand allocation</span><strong>{apuRequirementKg == null ? "Unavailable" : `${(apuRequirementKg / Math.max(marker.crops.length, 1)).toLocaleString("en-IN")} KG`}</strong></div>
+                    {marker.crops.length > 1 && <small>Even share across {marker.crops.length} commodities</small>}
+                  </div>}
                 </div>
               ))}
             </div>
@@ -425,13 +452,9 @@ export default function ProfileDrawer({
 
             {!isFpo && (
               <div className="capacity-summary-card">
-                <div className="capacity-summary-row">
-                  <span>Processing Capacity</span>
-                  <strong>{formatWeight(volume)}</strong>
-                </div>
-                <div className="capacity-summary-row"><span>Procurement quantity</span><strong>{formatWeight(marker.procurementQuantity)}</strong></div>
-                <div className="capacity-summary-row"><span>Raw material requirement</span><strong>{formatWeight(marker.rawMaterialRequirements)}</strong></div>
-                <p className="profile-quantity-note">Organization totals. Quantities are not allocated to individual commodities.</p>
+                <div className="capacity-summary-row"><span>Commodity demand coverage</span><strong>{apuRequirementKg == null ? "Unavailable" : apuProcurementKg == null ? "Procurement quantity unavailable" : `${Math.round(Math.min(100, apuProcurementKg / Math.max(apuRequirementKg, 1) * 100))}% procured`}</strong></div>
+                <div className="capacity-summary-row"><span>Unprocured requirement</span><strong>{apuRequirementKg == null || apuProcurementKg == null ? "Gap unavailable" : `${Math.max(0, apuRequirementKg - apuProcurementKg).toLocaleString("en-IN")} KG`}</strong></div>
+                <p className="profile-quantity-note">This is the APU&rsquo;s procurement gap. FPO supply and route-specific gaps are shown in Partner Matches. Multi-commodity demand allocations are estimates.</p>
               </div>
             )}
           </div>}
@@ -461,7 +484,7 @@ export default function ProfileDrawer({
 
             <div className="route-match-filters" aria-label="Filter compatible organizations">
               <label>District<select value={matchDistrictFilter} onChange={(event) => setMatchDistrictFilter(event.target.value)}><option value="all">All districts</option>{Array.from(new Set(matches.map((match) => match.marker.district).filter(Boolean))).sort().map((district) => <option key={district} value={district}>{district}</option>)}</select></label>
-              <label>Crop<select value={matchCropFilter} onChange={(event) => setMatchCropFilter(event.target.value)}><option value="all">All crops</option>{Array.from(new Set(matches.flatMap((match) => match.sharedCrops))).sort().map((crop) => <option key={crop} value={crop}>{crop}</option>)}</select></label>
+              <label>Commodity<select value={matchCropFilter} onChange={(event) => setMatchCropFilter(event.target.value)}><option value="all">All commodities</option>{Array.from(new Set(matches.flatMap((match) => match.sharedCrops))).sort().map((crop) => <option key={crop} value={crop}>{commodityLabel(crop)}</option>)}</select></label>
               <label>Max distance (KM)<input type="number" min="0" value={matchMaxDistance} onChange={(event) => setMatchMaxDistance(Number(event.target.value) || 0)} /></label>
               <label>Min available supply (KG)<input type="number" min="0" value={matchMinSupply} onChange={(event) => setMatchMinSupply(Number(event.target.value) || 0)} /></label>
               <label>Min APU demand (KG)<input type="number" min="0" value={matchMinDemand} onChange={(event) => setMatchMinDemand(Number(event.target.value) || 0)} /></label>
@@ -474,11 +497,6 @@ export default function ProfileDrawer({
               {!matchesLoading && !matchesError && matches.length > 0 && compatibleMatches.length === 0 && <div className="profile-empty"><strong>No organizations match these filters</strong><p>Adjust the district, crop, distance, or quantity thresholds.</p></div>}
               {sortedMatches.map((m) => {
                 const isSelectedPartner = currentPartnerId === m.marker.id
-                const partnerHasOfficialData = m.marker.isSample !== true &&
-                  (m.marker.recordSource === "official" || m.marker.recordSource === "imported" || m.marker.recordSource === "manual")
-                const partnerVolume = partnerHasOfficialData
-                  ? (isFpo ? m.marker.processingCapacity : m.marker.produceQuantity)
-                  : undefined
                 return (
                   <div
                     key={m.marker.id}
@@ -511,7 +529,7 @@ export default function ProfileDrawer({
                         m.sharedCrops.map((c) => (
                           <span key={c} className="shared-crop-pill">
                             <CropIcon crop={c} size={13} />
-                            {c}
+                            {commodityLabel(c)}
                           </span>
                         ))
                       ) : (
@@ -523,11 +541,14 @@ export default function ProfileDrawer({
                       <div>
                         <small>Distance</small><strong>{formatKm(m.distanceKm)}</strong>
                       </div>
-                      <div>
-                        <small>{isFpo ? "Their Processing Demand" : "Their Farm Supply"}</small>
-                        <strong>
-                          {formatWeight(partnerVolume)}
-                        </strong>
+                      <div className="match-balance-block">
+                        <small>Supply and demand by commodity</small>
+                        {m.commodityBalances?.length ? <div className="match-balance-grid">{m.commodityBalances.map((balance) => <article key={balance.commodity}>
+                          <b>{commodityLabel(balance.commodity)}</b>
+                          <span>FPO supply<strong>{balance.supplyKg == null ? "Missing" : `${balance.supplyKg.toLocaleString("en-IN")} KG`}</strong>{balance.supplyStatus === "estimated" && <em>Estimated</em>}</span>
+                          <span>APU demand<strong>{balance.demandKg == null ? "Missing" : `${balance.demandKg.toLocaleString("en-IN")} KG`}</strong>{balance.demandStatus === "estimated" && <em>Estimated</em>}</span>
+                          <span className={`match-balance-gap ${balance.gapKg == null ? "is-missing" : balance.gapKg > 0 ? "is-short" : "is-covered"}`}>Gap<strong>{balance.gapKg == null ? "Unavailable" : `${Math.abs(balance.gapKg).toLocaleString("en-IN")} KG ${balance.gapKg > 0 ? "shortage" : balance.gapKg < 0 ? "surplus" : "balanced"}`}</strong></span>
+                        </article>)}</div> : <strong>Quantity details unavailable</strong>}
                       </div>
                     </div>
                   </div>

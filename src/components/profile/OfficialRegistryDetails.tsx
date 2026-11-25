@@ -3,6 +3,7 @@ import { useState } from "react"
 import type { MarkerItem } from "../../types"
 import CropIcon from "../common/CropIcon"
 import { detailText } from "../../utils/detailDisplay"
+import { APU_SOURCE_COLUMNS } from "../../admin/apuImportColumns"
 
 interface OfficialRegistryDetailsProps {
   marker: MarkerItem
@@ -129,6 +130,34 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
         : marker.recordSource === "manual" ? "Manual Record" : "N/A"
   const verificationLabel = marker.verified === undefined ? "N/A" : marker.verified ? "Verified" : "Unverified"
   const operationalLabel = marker.lifecycle?.trim() || "N/A"
+  const apuSource = marker.type === "apu" ? marker.sourceData || {} : {}
+  const apuFieldFallbacks: Record<string, unknown> = {
+    "Agro Processing Unit Name": marker.name,
+    "District": marker.district,
+    "Ownership Type": marker.legalForm,
+    "Registration No. (CIN No.)": marker.registrationNumber || marker.cin,
+    "Address of APU (add pin-code) (एफपीओ का पूर्ण पता (पिन कोड सहित))": marker.address || marker.registeredAddress,
+    "Pin Code": marker.pincode,
+    "Contact Person's Name": marker.ceoName || marker.officer,
+    "Contact No.": marker.contactNumber || marker.phone,
+    "Email ID": marker.emailAddress,
+    "No. of Employees": marker.members,
+    "No. of Women Employees": marker.womenMembers,
+    "Products Being Produced": marker.crops,
+    "Product Category": marker.activityOrProductFocus,
+    "Annual Production Quantity": marker.produceQuantity,
+    "Yearly Need of raw material for production (In quintal)": marker.rawMaterialRequirements,
+    "APU Category": marker.activityOrProductFocus,
+    "Industry Classification": marker.otherBusinessActivities,
+    "Latitude": marker.y,
+    "Longitude": marker.x,
+    "Location precision": marker.locationSource,
+    "Remarks": marker.remarks,
+  }
+  const apuFields = APU_SOURCE_COLUMNS.map((label) => ({
+    label,
+    value: apuSource[label] ?? apuFieldFallbacks[label],
+  }))
 
   // ── 1. Extract and Resolve All 24 Requested Fields ───────────────────
   // 1. Activity/ Product Focus
@@ -238,7 +267,7 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
     fpoOfficeAddress,
   ].some(hasValue) || isFpo
 
-  // If literally no data is available across all 24 fields, render nothing
+  // If literally no data is available across all fields, render nothing
   if (!hasCorporate && !hasLeadership && !hasActivity && !hasLocation) {
     return null
   }
@@ -424,6 +453,37 @@ export default function OfficialRegistryDetails({ marker, fullView = false }: Of
             <DetailRow label="Willing for Contract Farming" value={marker.willingForContractFarming === true ? "Yes" : marker.willingForContractFarming === false ? "No" : marker.willingForContractFarming} />
             <DetailRow label="Main Target Markets" value={marker.mainMarkets} />
             <DetailRow label="Remarks" value={marker.remarks} />
+          </div>
+        </details>
+      )}
+
+      {!isFpo && (
+        <details className="registry-card registry-card--collapsible" open={fullView}>
+          <summary className="registry-card__head">
+            <div className="registry-card__title">
+              <span>🏭</span>
+              <span>APU Source Register</span>
+            </div>
+          </summary>
+          <div className="registry-grid">
+            {apuFields.map(({ label, value }) => (
+              <DetailRow
+                key={label}
+                label={label}
+                value={
+                  value == null
+                    ? undefined
+                    : Array.isArray(value)
+                      ? value.map(String)
+                      : typeof value === "string" || typeof value === "number" || typeof value === "boolean"
+                        ? value
+                        : String(value)
+                }
+                isPhone={/contact no\.?|telephone/i.test(label)}
+                isEmail={/^email id$/i.test(label)}
+                isCrops={/products being produced|raw material \(mou\)/i.test(label)}
+              />
+            ))}
           </div>
         </details>
       )}

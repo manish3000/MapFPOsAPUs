@@ -60,6 +60,7 @@ class APUBase(BaseModel):
     remarks: Optional[str] = None
     fpo_age: Optional[str] = None
     involved_in_inputs: Optional[str] = None
+    source_data: Optional[dict] = None
 
     @field_validator("latitude")
     @classmethod

@@ -1,5 +1,6 @@
 import type { CropProductDetail, FPORecord } from "../admin/adminTypes"
 import { weightKg } from "./weight"
+import { normalizeCommodity } from "./commodities"
 
 const confirmedStatuses = new Set(["Converted", "Converted from explicit unit", "Zero", "Confirmed"])
 export function confirmedDetailKg(row: CropProductDetail, field: "available" | "produce"): number | null {
@@ -9,9 +10,9 @@ export function confirmedDetailKg(row: CropProductDetail, field: "available" | "
   return confirmedStatuses.has(status) && value !== null && value !== undefined && Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : null
 }
 export function fpoQuantity(fpo: Partial<FPORecord>, field: "available" | "produce", crop?: string): number {
-  if (fpo.cropDetails?.length || fpo.externalFpoId) return (fpo.cropDetails || []).reduce((sum, row) => sum + (!crop || row.crop?.toLowerCase() === crop.toLowerCase() ? confirmedDetailKg(row, field) ?? 0 : 0), 0)
+  if (fpo.cropDetails?.length || fpo.externalFpoId) return (fpo.cropDetails || []).reduce((sum, row) => sum + (!crop || normalizeCommodity(row.crop) === normalizeCommodity(crop) ? confirmedDetailKg(row, field) ?? 0 : 0), 0)
   const crops = fpo.majorCrops || []
-  if (crop && (crops.length !== 1 || crops[0].toLowerCase() !== crop.toLowerCase())) return 0
+  if (crop && (crops.length !== 1 || normalizeCommodity(crops[0]) !== normalizeCommodity(crop))) return 0
   return weightKg(field === "available" ? fpo.availableQuantityForSale : fpo.produceQuantity) ?? 0
 }
 export function projectFpoDetails<T extends Partial<FPORecord>>(fpo: T): T {

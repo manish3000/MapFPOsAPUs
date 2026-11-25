@@ -6,6 +6,8 @@ import { formatKm } from "../../utils/distance"
 import CropIcon from "../common/CropIcon"
 import { analyticsApi } from "../../lib/apiClient"
 import { formatOrganizationLocation } from "../../utils/organizationLocation"
+import { commodityBalances, findMatches } from "../../utils/matching"
+import { commodityLabel, normalizeCommodity } from "../../utils/commodities"
 
 interface MatchingModalProps {
   isOpen: boolean
@@ -43,6 +45,23 @@ export default function MatchingModal({
   useEffect(() => {
     if (!isOpen || !selectedEntity?.apiId) { setMatches([]); return }
     let active = true
+    const localMatches = () => findMatches(selectedEntity, allMarkers, "distance").filter((match) =>
+      match.sharedCrops.length > 0
+      && match.distanceKm <= maxDistance
+      && (selectedCrop === "all" || match.sharedCrops.includes(normalizeCommodity(selectedCrop)))
+      && (selectedDistrict === "all" || match.marker.district === selectedDistrict)
+      && (verification === "all" || match.marker.verified === (verification === "verified")),
+    )
+    const rankMatches = (items: MatchResult[]) => {
+      const coverage = (match: MatchResult) => {
+        const balances = match.commodityBalances || []
+        const comparable = balances.filter((balance) => balance.supplyKg !== null && balance.demandKg !== null)
+        return comparable.length ? comparable.reduce((sum, balance) => sum + (balance.demandKg! > 0 ? Math.min(1, balance.supplyKg! / balance.demandKg!) : 0), 0) / comparable.length : 0
+      }
+      return items.sort((a, b) => sortBy === "capacity"
+        ? coverage(b) - coverage(a) || a.distanceKm - b.distanceKm
+        : a.distanceKm - b.distanceKm)
+    }
     analyticsApi.matching({
       [selectedEntity.type === "fpo" ? "fpo_id" : "apu_id"]: selectedEntity.apiId,
       max_distance_km: maxDistance,
@@ -54,12 +73,13 @@ export default function MatchingModal({
       if (!active) return
       const mapped = records.flatMap((record) => {
         const marker = allMarkers.find((item) => item.apiId === record.id)
-        return marker ? [{ marker, score: record.score, distanceKm: record.distance_km, sharedCrops: record.shared_crops }] : []
+        if (!marker) return []
+        const fpo = selectedEntity.type === "fpo" ? selectedEntity : marker
+        const apu = selectedEntity.type === "apu" ? selectedEntity : marker
+        return [{ marker, score: record.score, distanceKm: record.distance_km, sharedCrops: record.shared_crops, commodityBalances: commodityBalances(fpo, apu, record.shared_crops) }]
       })
-      setMatches(mapped.sort((a, b) => sortBy === "capacity"
-        ? (b.marker.capacity ?? b.marker.production ?? 0) - (a.marker.capacity ?? a.marker.production ?? 0)
-        : a.distanceKm - b.distanceKm))
-    }).catch((error) => { if (active) { setMatches([]); console.error("Server matching request failed", error) } })
+      setMatches(rankMatches(mapped.length ? mapped : localMatches()))
+    }).catch((error) => { if (active) { setMatches(rankMatches(localMatches())); console.error("Server matching request failed; showing registry-based candidates", error) } })
     return () => { active = false }
   }, [isOpen, selectedEntity, allMarkers, maxDistance, selectedCrop, selectedDistrict, verification, sortBy])
 
@@ -157,8 +177,8 @@ export default function MatchingModal({
               className="filter-select-sm"
             >
               <option value="all">All Commodities</option>
-              {Array.from(new Set(selectedEntity.crops)).sort().map((c) => (
-                <option key={c} value={c}>{c}</option>
+              {Array.from(new Set(selectedEntity.crops.map(normalizeCommodity).filter(Boolean))).sort().map((c) => (
+                <option key={c} value={c}>{commodityLabel(c)}</option>
               ))}
             </select>
           </div>
@@ -204,7 +224,7 @@ export default function MatchingModal({
               className="filter-select-sm"
             >
               <option value="distance">Shortest Distance</option>
-              <option value="capacity">Highest Capacity / Yield</option>
+              <option value="capacity">Best supply coverage</option>
             </select>
           </div>
 
@@ -343,7 +363,7 @@ export default function MatchingModal({
               <button type="button" className="filter-btn filter-btn--ghost" onClick={destinationSearch ? () => setDestinationSearch("") : clearFilters}>{destinationSearch ? "Clear search" : "Clear all filters"}</button>
             </div>
           ) : (
-            visibleMatches.map(({ marker: partner, score, distanceKm, sharedCrops }) => {
+            visibleMatches.map(({ marker: partner, score, distanceKm, sharedCrops, commodityBalances: balances = [] }) => {
               const fpo = isFpo ? selectedEntity : partner
               const apu = isFpo ? partner : selectedEntity
               return (
@@ -386,13 +406,13 @@ export default function MatchingModal({
 
                   <div className="match-result-card__details">
                     <div className="shared-crops-row">
-                      <span className="label">Shared Crops:</span>
+                      <span className="label">Matched commodities:</span>
                       <div className="crop-pills-list">
                         {sharedCrops.length > 0 ? (
                           sharedCrops.map((c) => (
                             <span key={c} className="crop-tag crop-tag--matched">
                               <CropIcon crop={c} size={13} />
-                              ✓ {c}
+                              ✓ {commodityLabel(c)}
                             </span>
                           ))
                         ) : (
@@ -401,11 +421,15 @@ export default function MatchingModal({
                       </div>
                     </div>
 
-                    <div className="metrics-row">
-                      <div>
-                        <span>Processing Capacity</span>
-                        <strong>{apu.capacity === undefined ? "—" : `${apu.capacity.toLocaleString()} KG`}</strong>
-                      </div>
+                    <div className="commodity-balance-list" aria-label="Commodity supply and demand in kilograms">
+                      {balances.length ? balances.map((balance) => (
+                        <div className="commodity-balance-row" key={balance.commodity}>
+                          <strong>{commodityLabel(balance.commodity)}</strong>
+                          <span>Supply: {balance.supplyKg == null ? <em>Missing</em> : `${balance.supplyKg.toLocaleString()} KG`}{balance.supplyStatus === "estimated" && <em> Estimated</em>}</span>
+                          <span>Demand: {balance.demandKg == null ? <em>Missing</em> : `${balance.demandKg.toLocaleString()} KG`}{balance.demandStatus === "estimated" && <em> Estimated</em>}</span>
+                          <span>Gap: {balance.gapKg == null ? <em>Unavailable</em> : `${Math.abs(balance.gapKg).toLocaleString()} KG ${balance.gapKg > 0 ? "shortage" : balance.gapKg < 0 ? "surplus" : "balanced"}`}</span>
+                        </div>
+                      )) : <div className="commodity-balance-row"><strong>Quantity status</strong><span>Supply: <em>Missing commodity quantity</em></span><span>Demand: <em>Missing commodity quantity</em></span><span>Gap: <em>Unavailable</em></span></div>}
                     </div>
                   </div>
 

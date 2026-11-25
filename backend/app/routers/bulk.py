@@ -1,5 +1,6 @@
 """Bulk CSV/Excel import router using Pandas."""
 import io
+import json
 import math
 import re
 from functools import wraps
@@ -141,12 +142,13 @@ async def initial_seed(
 
 @router.delete("/seed-data")
 async def delete_seed_data(
+    entity_type: Optional[str] = Query(None, pattern="^(fpo|apu)$"),
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Soft-delete all sample FPO and APU records in one database transaction."""
-    fpos = (await db.execute(select(FPO).where(FPO.is_sample.is_(True), FPO.is_active.is_(True)))).scalars().all()
-    apus = (await db.execute(select(APU).where(APU.is_sample.is_(True), APU.is_active.is_(True)))).scalars().all()
+    """Soft-delete sample FPOs, APUs, or both in one database transaction."""
+    fpos = (await db.execute(select(FPO).where(FPO.is_sample.is_(True), FPO.is_active.is_(True)))).scalars().all() if entity_type in (None, "fpo") else []
+    apus = (await db.execute(select(APU).where(APU.is_sample.is_(True), APU.is_active.is_(True)))).scalars().all() if entity_type in (None, "apu") else []
     for record in [*fpos, *apus]:
         record.is_active = False
     db.add(AuditLog(
@@ -182,6 +184,19 @@ async def add_seed_data(
                 setattr(record, key, value)
             counts[added_key if was_inactive else updated_key] += 1
 
+    # The imported Top 30 APU workbook is part of demo seed data. Keep its
+    # stable source rows in the database and let Delete Seed Data soft-delete
+    # them with the other sample records.
+    workbook_apus = (await db.execute(
+        select(APU).where(APU.created_by == "top_30_apu_workbook_import")
+    )).scalars().all()
+    for record in workbook_apus:
+        was_inactive = not record.is_active
+        record.is_sample = True
+        record.record_source = "synthetic"
+        record.is_active = True
+        counts["added_apus" if was_inactive else "updated_apus"] += 1
+
     db.add(AuditLog(
         user=current_user.username,
         action="BULK_IMPORT",
@@ -198,12 +213,13 @@ async def add_seed_data(
 # ── Column name normaliser ────────────────────────────────────────────
 @router.delete("/original-data")
 async def delete_original_data(
+    entity_type: Optional[str] = Query(None, pattern="^(fpo|apu)$"),
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Soft-delete all original FPO and APU records in one transaction."""
-    fpos = (await db.execute(select(FPO).where(FPO.is_sample.is_(False), FPO.is_active.is_(True)))).scalars().all()
-    apus = (await db.execute(select(APU).where(APU.is_sample.is_(False), APU.is_active.is_(True)))).scalars().all()
+    """Soft-delete original FPOs, APUs, or both in one transaction."""
+    fpos = (await db.execute(select(FPO).where(FPO.is_sample.is_(False), FPO.is_active.is_(True)))).scalars().all() if entity_type in (None, "fpo") else []
+    apus = (await db.execute(select(APU).where(APU.is_sample.is_(False), APU.is_active.is_(True)))).scalars().all() if entity_type in (None, "apu") else []
     for record in [*fpos, *apus]:
         record.is_active = False
     db.add(AuditLog(
@@ -469,6 +485,58 @@ def _cell_text(value) -> str:
     return "" if missing(value) else str(value).strip()
 
 
+def _apu_source_data(value) -> dict:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        try:
+            decoded = json.loads(value)
+            return decoded if isinstance(decoded, dict) else {}
+        except (TypeError, ValueError):
+            return {}
+    return {}
+
+
+def _resolve_duplicate_apu(matches: list[APU], incoming: dict) -> APU | None:
+    """Disambiguate same-name APUs with source-row and location evidence."""
+    source = _apu_source_data(incoming.get("source_data"))
+    source_file = _cell_text(source.get("Source File"))
+    source_row = _cell_text(source.get("Source Row No."))
+    if source_file and source_row:
+        same_source = [
+            item for item in matches
+            if _cell_text(_apu_source_data(item.source_data).get("Source File")) == source_file
+            and _cell_text(_apu_source_data(item.source_data).get("Source Row No.")) == source_row
+        ]
+        if len(same_source) == 1:
+            return same_source[0]
+
+    evidence = (
+        ("Registration No. (CIN No.)", "registration_number", 4),
+        ("Address of APU (add pin-code) (एफपीओ का पूर्ण पता (पिन कोड सहित))", "address", 4),
+        ("Pin Code", "pincode", 2),
+        ("Block", None, 1),
+        ("Village", None, 1),
+    )
+    scored: list[tuple[int, APU]] = []
+    for item in matches:
+        existing_source = _apu_source_data(item.source_data)
+        score = 0
+        for source_key, model_key, points in evidence:
+            expected = _cell_text(source.get(source_key))
+            if not expected:
+                continue
+            actual = _cell_text(getattr(item, model_key)) if model_key else _cell_text(existing_source.get(source_key))
+            if actual and normalize_identity(actual) == normalize_identity(expected):
+                score += points
+        scored.append((score, item))
+    best_score = max((score for score, _ in scored), default=0)
+    best = [item for score, item in scored if score == best_score]
+    if best_score >= 2 and len(best) == 1:
+        return best[0]
+    return None
+
+
 def _normalise_yes_no_value(value):
     """Map verbose spreadsheet flags to the model's compact Yes/No/N/A values."""
     if value is None or pd.isna(value):
@@ -504,7 +572,7 @@ def _coerce_model_values(model, values: dict, row_number: int) -> dict:
                 converted[name] = _normalise_yes_no_value(value)
             elif name in ("company_status", "lifecycle"):
                 converted[name] = active_status(value)
-            elif name == "import_source_data":
+            elif name in ("import_source_data", "source_data"):
                 import json
                 converted[name] = json.loads(value) if isinstance(value, str) else value
             elif isinstance(column.type, Boolean):
@@ -820,9 +888,13 @@ async def bulk_import_apus(
 
         matches = [item for item in apu_registry if normalize_identity(item.apu_name) == normalize_identity(apu_name) and normalize_identity(item.district) == normalize_identity(district)]
         if len(matches) > 1:
-            errors.append({"row": int(idx) + 2, "error": "Multiple existing APUs match this name and district; resolve the duplicate before importing"})
-            continue
-        existing = matches[0] if matches else None
+            incoming = row.to_dict()
+            existing = _resolve_duplicate_apu(matches, incoming)
+            if existing is None:
+                errors.append({"row": int(idx) + 2, "error": "Multiple APUs match this name and district, and the source row has no unique location or source-file match. Add a PIN, address, block, village, or source-row identifier."})
+                continue
+        else:
+            existing = matches[0] if matches else None
 
         apu_data = {column.name: row.get(column.name) for column in APU.__table__.columns if not column.computed and column.name in df.columns and pd.notna(row.get(column.name))}
         latitude, longitude, location_source, location_verified = _resolve_import_coordinates(
@@ -859,6 +931,9 @@ async def bulk_import_apus(
                             if getattr(existing, k) != v:
                                 fields_changed[k] = {"existing": getattr(existing, k), "incoming": v}
                             setattr(existing, k, v)
+                    if not existing.is_active:
+                        fields_changed["is_active"] = {"existing": False, "incoming": True}
+                        existing.is_active = True
                     if fields_changed:
                         changes.append({"entity": "APU", "id": existing.id, "fields": fields_changed})
                     await db.flush()

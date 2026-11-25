@@ -71,7 +71,7 @@ export interface FPORecord {
 
   // ── System Metadata & Sample/Actual Segregation ──
   isSample?: boolean
-  recordSource?: "official" | "sample" | "imported" | "manual"
+  recordSource?: "official" | "sample" | "synthetic" | "imported" | "manual"
   stateName: string
   programmeName: string
   pincode?: string
@@ -116,7 +116,7 @@ export interface FPORecord {
 export interface APURecord {
   id: string
   isSample?: boolean
-  recordSource?: "official" | "sample" | "imported" | "manual"
+  recordSource?: "official" | "sample" | "synthetic" | "imported" | "manual"
   apuName: string
   state: string
   district: string
@@ -169,6 +169,7 @@ export interface APURecord {
   contactNumber?: string
   officeAddress?: string
   involvedInInputs?: string | boolean
+  sourceData?: Record<string, string | number | boolean | null>
   members?: number
   womenMembers?: number
   otherBusinessActivities?: string

@@ -8,6 +8,7 @@ import { resolveMarkerCoordinates, extractPincode } from "../utils/geolocation"
 import { matchDistrictName } from "../data/districtNames"
 import { ALL_DISTRICTS } from "../data/markers"
 import { fpoIdentityKey } from "../utils/fpoIdentity"
+import { APU_SOURCE_COLUMNS } from "./apuImportColumns"
 
 // ── 38 Authoritative CSV Headers (Bilingual English + Hindi) ────────
 export const BILINGUAL_FPO_HEADERS = [
@@ -284,11 +285,16 @@ const FPO_FIELD_PATTERNS: { field: string; pattern: RegExp }[] = [
 ]
 
 const APU_FIELD_PATTERNS: { field: string; pattern: RegExp }[] = [
+  { field: "sourceSerialNo", pattern: /^serial\s*(?:no\.?|number)$/i },
+  { field: "sourceBlock", pattern: /^block(?:\s*\/\s*tehsil)?$/i },
+  { field: "sourceVillage", pattern: /^village(?:\s*\/\s*locality)?$/i },
+  { field: "sourceRegistrationDate", pattern: /^reg(?:istration|isteration)\s*date$/i },
+  { field: "sourceAlternativeContact", pattern: /^alternative\s*contact\s*(?:person|no\.?|number)?$/i },
   { field: "produceQuantityUnit", pattern: /annual[\s_]*production[\s_]*quantity[\s_]*unit/i },
   { field: "processingCapacityUnit", pattern: /processing[\s_]*capacity[\s_]*unit/i },
   { field: "procurementQuantityUnit", pattern: /procurement[\s_]*quantity[\s_]*unit/i },
   { field: "rawMaterialRequirementsUnit", pattern: /raw[\s_]*material[\s_]*requirements?[\s_]*unit/i },
-  { field: "apuName", pattern: /agro\s*processing\s*unit\s*name|apu\s*name|unit\s*name|organization/i },
+  { field: "apuName", pattern: /agro\s*processing\s*unit\s*name|\bapu\s*name\b|\bname\s*of\s*(?:the\s*)?(?:apu|agro\s*processing\s*unit)\b|\bunit\s*name\b|\borganization\b/i },
   { field: "state", pattern: /^state/i },
   { field: "district", pattern: /district|ज़िला|जिला/i },
   { field: "legalForm", pattern: /ownership\s*type|legal\s*form/i },
@@ -302,7 +308,9 @@ const APU_FIELD_PATTERNS: { field: string; pattern: RegExp }[] = [
   { field: "members", pattern: /no\.?\s*of\s*members|number\s*of\s*members/i },
   { field: "womenMembers", pattern: /women\s*members|female\s*members/i },
   { field: "majorCrops", pattern: /products?\s*being\s*produced|products?\s*produced/i },
-  { field: "companyStatus", pattern: /^industry\s*type\s*\(new\s*\/\s*existing\)$|^mou\s*\/\s*project\s*status$/i },
+  // Industry lifecycle and project status are source classifications, not the
+  // Active/Inactive company status accepted by the API; keep them in sourceData.
+  { field: "companyStatus", pattern: /^company\s*status$/i },
   { field: "industryType", pattern: /^product\s*category$|^industry\s*classification$/i },
   { field: "majorCrops", pattern: /^major\s*crops?$|^crops?$/i },
   { field: "produceQuantity", pattern: /annual\s*production\s*quantity|produce\s*quantity/i },
@@ -334,15 +342,26 @@ export function autoMapColumns(headers: string[], type: "fpo" | "apu"): ColumnMa
     const raw = header.trim().replace(/_/g, " ")
     let matchedField = ""
 
+    const sourceColumn = type === "apu"
+      ? APU_SOURCE_COLUMNS.find((column) => column.trim().replace(/\s+/g, " ").toLocaleLowerCase() === raw.replace(/\s+/g, " ").toLocaleLowerCase())
+      : undefined
+    if (sourceColumn) matchedField = `source:${sourceColumn}`
+
     // 1. Try matching with specific regex patterns
-    for (const { field, pattern } of patterns) {
-      if (!usedFields.has(field) && pattern.test(raw)) {
-        matchedField = field
-        break
+    if (!matchedField) {
+      for (const { field, pattern } of patterns) {
+        if (!usedFields.has(field) && pattern.test(raw)) {
+          matchedField = field
+          break
+        }
       }
     }
 
-    if (matchedField) {
+    // APUs retain extra workbook fields as source data so their values remain
+    // available on the detail page even when there is no dedicated DB column.
+    if (!matchedField && type === "apu") matchedField = "sourceData"
+
+    if (matchedField && matchedField !== "sourceData" && !matchedField.startsWith("source:")) {
       usedFields.add(matchedField)
     }
 
@@ -607,15 +626,27 @@ export function processUploadData(
   const isWorkbookMissing = (value: string) => /^(?:n\/?a|na|not available|none|null|[-—–_]*)$/i.test(value.trim())
   const mappedRows: Record<string, string>[] = rawRows.map((row, rowIndex) => {
     const mapped: Record<string, string> = {}
+    const sourceData: Record<string, string> = {}
     columnMappings.forEach((cm, colIdx) => {
       if (cm.targetField && row[colIdx] !== undefined) {
-        mapped[cm.targetField] = row[colIdx]
+        if (type === "apu" && (cm.targetField === "sourceData" || cm.targetField.startsWith("source"))) {
+          sourceData[cm.sourceColumn] = row[colIdx]
+          const relevantField = APU_FIELD_PATTERNS.find(({ field, pattern }) => !field.startsWith("source") && pattern.test(cm.sourceColumn.trim()))?.field
+          if (relevantField && mapped[relevantField] === undefined) mapped[relevantField] = row[colIdx]
+          if (/^quantity\s*unit$/i.test(cm.sourceColumn.trim())) {
+            mapped.produceQuantityUnit = row[colIdx]
+            mapped.processingCapacityUnit = row[colIdx]
+          }
+        } else {
+          mapped[cm.targetField] = row[colIdx]
+        }
         if (["processingCapacity", "procurementQuantity", "rawMaterialRequirements", "produceQuantity", "cgProcurementQuantity", "outsideProcurementQuantity"].includes(cm.targetField)) {
           const unit = massUnitFromHeader(cm.sourceColumn)
           if (unit) mapped[`${cm.targetField}Unit`] = unit
         }
       }
     })
+    if (Object.keys(sourceData).length) mapped.sourceData = JSON.stringify(sourceData)
     Object.keys(mapped).forEach((field) => {
       if (isWorkbookMissing(mapped[field])) mapped[field] = ""
     })

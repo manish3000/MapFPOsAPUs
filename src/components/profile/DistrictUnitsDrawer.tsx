@@ -9,6 +9,7 @@ interface DistrictUnitsDrawerProps {
   districtName: string
   divisionName?: string
   markers: MarkerItem[]
+  entityType?: "all" | "fpo" | "apu"
   onSelectMarker: (markerId: number) => void
   onClose: () => void
 }
@@ -17,16 +18,24 @@ export default function DistrictUnitsDrawer({
   districtName,
   divisionName,
   markers,
+  entityType = "all",
   onSelectMarker,
   onClose,
 }: DistrictUnitsDrawerProps) {
   const [typeFilter, setTypeFilter] = useState<"all" | "fpo" | "apu">("all")
   const [search, setSearch] = useState("")
   const [selectedCrop, setSelectedCrop] = useState<string>("all")
+  const activeTypeFilter = entityType === "all" ? typeFilter : entityType
+
+  // Keep the directory in sync with the map's global type filter.
+  const scopedMarkers = useMemo(
+    () => entityType === "all" ? markers : markers.filter((marker) => marker.type === entityType),
+    [markers, entityType],
+  )
 
   // Counts
-  const fpos = useMemo(() => markers.filter((m) => m.type === "fpo"), [markers])
-  const apus = useMemo(() => markers.filter((m) => m.type === "apu"), [markers])
+  const fpos = useMemo(() => scopedMarkers.filter((m) => m.type === "fpo"), [scopedMarkers])
+  const apus = useMemo(() => scopedMarkers.filter((m) => m.type === "apu"), [scopedMarkers])
 
   const totalMembers = useMemo(
     () => fpos.reduce((acc, m) => acc + (m.members || 0), 0),
@@ -42,14 +51,14 @@ export default function DistrictUnitsDrawer({
   // Extract unique crops present in this district
   const districtCrops = useMemo(() => {
     const set = new Set<string>()
-    markers.forEach((m) => m.crops.forEach((c) => set.add(c)))
+    scopedMarkers.forEach((m) => m.crops.forEach((c) => set.add(c)))
     return Array.from(set).slice(0, 8)
-  }, [markers])
+  }, [scopedMarkers])
 
   // Filtered list
   const filteredMarkers = useMemo(() => {
-    return markers.filter((m) => {
-      if (typeFilter !== "all" && m.type !== typeFilter) return false
+    return scopedMarkers.filter((m) => {
+      if (entityType === "all" && typeFilter !== "all" && m.type !== typeFilter) return false
       if (selectedCrop !== "all" && !m.crops.includes(selectedCrop)) return false
       if (search.trim()) {
         const q = search.toLowerCase()
@@ -64,7 +73,7 @@ export default function DistrictUnitsDrawer({
       }
       return true
     })
-  }, [markers, typeFilter, search, selectedCrop])
+  }, [scopedMarkers, entityType, typeFilter, search, selectedCrop])
 
   return (
     <aside className="profile-drawer profile-drawer--district">
@@ -91,7 +100,7 @@ export default function DistrictUnitsDrawer({
             <Icon name="map" size={12} />
             <span>{divisionName ? `${divisionName} · ` : ""}Chhattisgarh</span>
             <span style={{ color: "#cbd5e1" }}>·</span>
-            <strong>{markers.length} Total Registered Units</strong>
+            <strong>{scopedMarkers.length} Total Registered Units</strong>
           </p>
         </div>
 
@@ -118,21 +127,24 @@ export default function DistrictUnitsDrawer({
         <div className="district-type-pills">
           <button
             type="button"
-            className={`district-type-pill ${typeFilter === "all" ? "district-type-pill--active" : ""}`}
+            className={`district-type-pill ${activeTypeFilter === "all" ? "district-type-pill--active" : ""}`}
+            disabled={entityType !== "all"}
             onClick={() => setTypeFilter("all")}
           >
-            All Units ({markers.length})
+            All Units ({scopedMarkers.length})
           </button>
           <button
             type="button"
-            className={`district-type-pill ${typeFilter === "fpo" ? "district-type-pill--active" : ""}`}
+            className={`district-type-pill ${activeTypeFilter === "fpo" ? "district-type-pill--active" : ""}`}
+            disabled={entityType !== "all"}
             onClick={() => setTypeFilter("fpo")}
           >
             🌾 FPOs ({fpos.length})
           </button>
           <button
             type="button"
-            className={`district-type-pill ${typeFilter === "apu" ? "district-type-pill--active" : ""}`}
+            className={`district-type-pill ${activeTypeFilter === "apu" ? "district-type-pill--active" : ""}`}
+            disabled={entityType !== "all"}
             onClick={() => setTypeFilter("apu")}
           >
             🏭 APUs ({apus.length})

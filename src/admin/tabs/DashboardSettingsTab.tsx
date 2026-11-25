@@ -1,6 +1,6 @@
 // ── Dashboard Settings Tab ──────────────────────────────────────────
 import { useState } from "react"
-import { useAdminStore, updateSettings, resetAllData, addSeedData, clearSeedData, clearOriginalData } from "../adminStore"
+import { useAdminStore, updateSettings, resetAllData, addSeedData, clearRegistryTypeData } from "../adminStore"
 import type { DashboardSettings } from "../adminTypes"
 
 export default function DashboardSettingsTab() {
@@ -8,7 +8,7 @@ export default function DashboardSettingsTab() {
   const [form, setForm] = useState<DashboardSettings>({ ...settings })
   const [saved, setSaved] = useState(false)
   const [resetConfirm, setResetConfirm] = useState(false)
-  const [dataAction, setDataAction] = useState<"add-seed" | "delete-seed" | "delete-original" | null>(null)
+  const [dataAction, setDataAction] = useState<"add-seed" | "delete-seed-fpo" | "delete-seed-apu" | "delete-original-fpo" | "delete-original-apu" | null>(null)
   const [dataActionMessage, setDataActionMessage] = useState("")
 
   const handleSave = () => {
@@ -28,15 +28,12 @@ export default function DashboardSettingsTab() {
     try {
       let seedCounts: { addedFpos: number; addedApus: number; updatedFpos: number; updatedApus: number } | undefined
       if (dataAction === "add-seed") seedCounts = await addSeedData()
-      let deletedSeedCounts: { deletedFpos: number; deletedApus: number } | undefined
-      if (dataAction === "delete-seed") deletedSeedCounts = await clearSeedData()
-      let deletedOriginalCounts: { deletedFpos: number; deletedApus: number } | undefined
-      if (dataAction === "delete-original") deletedOriginalCounts = await clearOriginalData()
-      setDataActionMessage(dataAction === "delete-seed"
-        ? `Deleted ${deletedSeedCounts?.deletedFpos ?? 0} seed FPOs and ${deletedSeedCounts?.deletedApus ?? 0} seed APUs.`
-        : dataAction === "delete-original"
-          ? `Deleted ${deletedOriginalCounts?.deletedFpos ?? 0} original FPOs and ${deletedOriginalCounts?.deletedApus ?? 0} original APUs.`
-          : `Added/restored ${seedCounts?.addedFpos ?? 0} FPOs and ${seedCounts?.addedApus ?? 0} APUs. Refreshed ${seedCounts?.updatedFpos ?? 0} FPOs and ${seedCounts?.updatedApus ?? 0} APUs.`)
+      const singleDelete = dataAction.match(/^delete-(seed|original)-(fpo|apu)$/)
+      let singleDeleteCount: number | undefined
+      if (singleDelete) singleDeleteCount = await clearRegistryTypeData(singleDelete[1] as "seed" | "original", singleDelete[2] as "fpo" | "apu")
+      setDataActionMessage(singleDelete
+            ? `Deleted ${singleDeleteCount ?? 0} ${singleDelete[1]} ${singleDelete[2].toUpperCase()} records.`
+            : `Added/restored ${seedCounts?.addedFpos ?? 0} FPOs and ${seedCounts?.addedApus ?? 0} APUs. Refreshed ${seedCounts?.updatedFpos ?? 0} FPOs and ${seedCounts?.updatedApus ?? 0} APUs.`)
       setDataAction(null)
     } catch (error) {
       setDataActionMessage(error instanceof Error ? error.message : "Could not update data. Please try again.")
@@ -45,8 +42,10 @@ export default function DashboardSettingsTab() {
 
   const actionCopy = {
     "add-seed": { title: "Add feature-test seed data?", body: "Add or restore synthetic FPO and APU records covering matching, missing values, edge coordinates, health and lifecycle variations, and districts in nearby states. Existing active seed records will be refreshed; original records will be kept." },
-    "delete-seed": { title: "Delete seed data?", body: "All demo FPO and APU records will be removed. Original records will be kept." },
-    "delete-original": { title: "Delete original data?", body: "All non-seed FPO and APU records will be removed. This cannot be undone." },
+    "delete-seed-fpo": { title: "Delete seed FPO data?", body: "All demo FPO records will be removed. Seed APUs and all original records will be kept." },
+    "delete-seed-apu": { title: "Delete seed APU data?", body: "All demo APU records will be removed. Seed FPOs and all original records will be kept." },
+    "delete-original-fpo": { title: "Delete original FPO data?", body: "All non-seed FPO records will be removed. APUs and seed FPOs will be kept." },
+    "delete-original-apu": { title: "Delete original APU data?", body: "All non-seed APU records will be removed. FPOs and seed APUs will be kept." },
   }
 
   return (
@@ -187,8 +186,12 @@ export default function DashboardSettingsTab() {
           <div className="admin-form-grid">
             <div className="admin-field admin-field--full" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
               <button className="admin-btn admin-btn--primary" onClick={() => setDataAction("add-seed")}>Add Seed Data</button>
-              <button className="admin-btn admin-btn--danger" onClick={() => setDataAction("delete-seed")}>Delete Seed Data</button>
-              <button className="admin-btn admin-btn--danger" onClick={() => setDataAction("delete-original")}>Delete Original Data</button>
+            </div>
+            <div className="admin-field admin-field--full" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <button className="admin-btn admin-btn--danger" onClick={() => setDataAction("delete-seed-fpo")}>Delete Seed FPOs</button>
+              <button className="admin-btn admin-btn--danger" onClick={() => setDataAction("delete-seed-apu")}>Delete Seed APUs</button>
+              <button className="admin-btn admin-btn--danger" onClick={() => setDataAction("delete-original-fpo")}>Delete Original FPOs</button>
+              <button className="admin-btn admin-btn--danger" onClick={() => setDataAction("delete-original-apu")}>Delete Original APUs</button>
             </div>
           </div>
           <p>Add original data through the FPO/APU management tabs or Bulk Upload. New records created or imported there are saved as original data.</p>

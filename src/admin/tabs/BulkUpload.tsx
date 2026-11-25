@@ -22,6 +22,7 @@ import {
 } from "../csvParser"
 import type { BulkUploadRow, ColumnMapping, ExtractionAudit } from "../adminTypes"
 import { resolveMarkerCoordinates } from "../../utils/geolocation"
+import { APU_SOURCE_COLUMNS } from "../apuImportColumns"
 
 type UploadStep = "upload" | "mapping" | "preview" | "confirm" | "done" | "workbook"
 
@@ -71,6 +72,8 @@ const FPO_FIELDS = [
 
 const APU_FIELDS = [
   { key: "", label: "— Skip Column —" },
+  ...APU_SOURCE_COLUMNS.map((column) => ({ key: `source:${column}`, label: column })),
+  { key: "sourceData", label: "Other Source Details (retained in details)" },
   { key: "apuName", label: "APU Name *" },
   { key: "state", label: "State" },
   { key: "district", label: "District *" },
@@ -195,7 +198,7 @@ export default function BulkUpload() {
       if (!h.length || !rows.length) {
         throw new Error("No records were found. Include a header row and at least one data row.")
       }
-      const detectedType = h.some((header) => /agro\s*processing\s*unit\s*name|^apu\s*name$/i.test(header.trim())) ? "apu" : uploadType
+      const detectedType = h.some((header) => /agro\s*processing\s*unit\s*name|\bapu\s*name\b|\bname\s*of\s*(?:the\s*)?(?:apu|agro\s*processing\s*unit)\b|\bprocessing\s*unit\s*name\b/i.test(header.trim())) ? "apu" : uploadType
       if (detectedType !== uploadType) setUploadType(detectedType)
       const headerKeys = h.map(header => header.toLowerCase().replace(/[\W_]+/g, ""))
       const hasDetailIds = (headerKeys.includes("fpoid") || headerKeys.includes("externalfpoid")) && headerKeys.includes("detailrowid")

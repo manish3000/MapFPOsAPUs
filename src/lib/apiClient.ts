@@ -257,11 +257,13 @@ export const bulkApi = {
   addSeedData() {
     return apiFetch<{ added_fpos: number; added_apus: number; updated_fpos: number; updated_apus: number }>("/api/bulk/seed-data", { method: "POST" })
   },
-  deleteSeedData() {
-    return apiFetch<{ deleted_fpos: number; deleted_apus: number }>("/api/bulk/seed-data", { method: "DELETE" })
+  deleteSeedData(entityType?: "fpo" | "apu") {
+    const query = entityType ? `?entity_type=${entityType}` : ""
+    return apiFetch<{ deleted_fpos: number; deleted_apus: number }>(`/api/bulk/seed-data${query}`, { method: "DELETE" })
   },
-  deleteOriginalData() {
-    return apiFetch<{ deleted_fpos: number; deleted_apus: number }>("/api/bulk/original-data", { method: "DELETE" })
+  deleteOriginalData(entityType?: "fpo" | "apu") {
+    const query = entityType ? `?entity_type=${entityType}` : ""
+    return apiFetch<{ deleted_fpos: number; deleted_apus: number }>(`/api/bulk/original-data${query}`, { method: "DELETE" })
   },
   async importFPOs(file: File, mode: "insert" | "update" | "upsert" = "insert", approval?: { dryRun: boolean; approved?: boolean; previewToken?: string }) {
     const form = new FormData()

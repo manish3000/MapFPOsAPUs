@@ -1,5 +1,6 @@
 import { confirmedDetailKg, fpoQuantity } from "../../utils/cropDetails"
-import { weightKg, kgView } from "../../utils/weight"
+import { weightKg, kgView, recordWeightKg } from "../../utils/weight"
+import { normalizeCommodity, commodityLabel } from "../../utils/commodities"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useAdminStore } from "../../admin/adminStore"
 
@@ -18,7 +19,36 @@ const sumComparable = (records: any[], field: string) => {
 }
 const measureLabel = (result: ReturnType<typeof sumComparable>) => result ? `${fmt(result.value)}${result.unit ? ` ${result.unit}` : ""}` : "Unavailable"
 const listText = (value: unknown) => Array.isArray(value) ? value.map(String) : String(value ?? "").split(/[;,/|]/).map(v => v.trim()).filter(Boolean)
-const cropMatches = (record: any, crop: string) => !crop || crop === "All crops" || listText(record.majorCrops ?? record.cropName ?? record.commodities).some(c => c.toLowerCase() === crop.toLowerCase())
+const apuCommodities = (record: any): string[] => {
+  const source = record.sourceData && typeof record.sourceData === "object" ? Object.entries(record.sourceData as Record<string, unknown>) : []
+  const raw = source.filter(([label, value]) => /raw\s*material|input\s*commodity/i.test(label) && !/need|requirement|quantity|procured|procurred|quintal|tonne|\bkg\b/i.test(label) && typeof value === "string").flatMap(([, value]) => listText(value).filter(item => !/^(not recorded|n\/?a|[-—])$/i.test(item)))
+  return [...new Set((raw.length ? raw : listText(record.majorCrops ?? record.commodities)).map((value: unknown) => normalizeCommodity(value)).filter(Boolean))]
+}
+const recordCommodities = (record: any, isApu: boolean): string[] => {
+  if (isApu) return apuCommodities(record)
+  const values: unknown[] = record.cropDetails?.length
+    ? record.cropDetails.filter((row: any) => row.isActive !== false).map((row: any) => row.crop)
+    : listText(record.majorCrops ?? record.cropName ?? record.commodities)
+  return Array.from(new Set<string>(values.map(value => normalizeCommodity(value)).filter(Boolean)))
+}
+const cropMatches = (record: any, crop: string, isApu = false) => !crop || crop === "All crops" || recordCommodities(record, isApu).includes(normalizeCommodity(crop))
+const demandForApu = (record: any) => {
+  const raw = recordWeightKg(record, "rawMaterialRequirements")
+  if (raw !== null) return { kg: raw, status: "reported" as const }
+  const procurement = recordWeightKg(record, "procurementQuantity")
+  if (procurement !== null) return { kg: procurement, status: "estimated" as const }
+  const capacity = recordWeightKg(record, "processingCapacity")
+  return capacity === null ? { kg: null, status: "missing" as const } : { kg: capacity, status: "estimated" as const }
+}
+const fpoSupplyForCrop = (record: any, crop: string) => {
+  const rows = (record.cropDetails || []).filter((row: any) => row.isActive !== false && normalizeCommodity(row.crop) === normalizeCommodity(crop))
+  if (rows.length || record.externalFpoId) {
+    const values = rows.map((row: any) => confirmedDetailKg(row, "available")).filter((value: number | null): value is number => value !== null)
+    return values.length ? values.reduce((sum: number, value: number) => sum + value, 0) : null
+  }
+  if (!recordCommodities(record, false).includes(normalizeCommodity(crop))) return null
+  return recordWeightKg(record, "availableQuantityForSale") ?? recordWeightKg(record, "produceQuantity")
+}
 
 function Card({ title, sub, children, className = "" }: { title: string; sub?: string; children: React.ReactNode; className?: string }) {
   return <section className={`an-card ${className}`}><div className="an-card-head"><div><h2>{title}</h2>{sub && <p>{sub}</p>}</div></div>{children}</section>
@@ -125,12 +155,12 @@ export default function AnalyticsDashboard({ onClose }: Props) {
     return Boolean(created && (!dateFrom || created >= dateFrom) && (!dateTo || created <= dateTo))
   }
   const selectedFpos = useMemo(() => dbFpos.filter((f: any) => (filters.state === "All states" || f.stateName === filters.state) && (filters.district === "All districts" || f.district === filters.district) && (filters.block === "All blocks" || f.block === filters.block) && (filters.fpo === "All FPOs" || String(f.fpoName).toLowerCase() === filters.fpo.toLowerCase()) && cropMatches(f, filters.crop) && recordInDateRange(f)), [dbFpos, filters, dateFrom, dateTo])
-  const selectedApus = useMemo(() => dbApus.filter((a: any) => (filters.state === "All states" || a.state === filters.state) && (filters.district === "All districts" || a.district === filters.district) && (filters.apu === "All APUs" || String(a.apuName).toLowerCase() === filters.apu.toLowerCase()) && cropMatches(a, filters.crop) && recordInDateRange(a)), [dbApus, filters, dateFrom, dateTo])
+  const selectedApus = useMemo(() => dbApus.filter((a: any) => (filters.state === "All states" || a.state === filters.state) && (filters.district === "All districts" || a.district === filters.district) && (filters.apu === "All APUs" || String(a.apuName).toLowerCase() === filters.apu.toLowerCase()) && cropMatches(a, filters.crop, true) && recordInDateRange(a)), [dbApus, filters, dateFrom, dateTo])
   const apuAnalyticsRecords = useMemo(() => selectedApus.filter((a: any) => {
     if (apuIndustry !== "All industry types" && a.industryType !== apuIndustry) return false
     return true
   }), [selectedApus, apuIndustry])
-  const apuIndustries = useMemo(() => Array.from(new Set(selectedApus.map((a: any) => a.industryType).filter(Boolean))).sort(), [selectedApus])
+  const apuIndustries = useMemo<string[]>(() => Array.from(new Set<string>(selectedApus.map((a: any) => a.industryType).filter(Boolean))).sort(), [selectedApus])
   const apuCapacityTotal = sumComparable(apuAnalyticsRecords, "processingCapacity")
   const apuProcurementTotal = sumComparable(apuAnalyticsRecords, "procurementQuantity")
   const apuRequirementTotal = sumComparable(apuAnalyticsRecords, "rawMaterialRequirements")
@@ -145,17 +175,31 @@ export default function AnalyticsDashboard({ onClose }: Props) {
     const bv = typeof b[field] === "object" ? b[field]?.value : b[field]
     return (bv ?? -Infinity) - (av ?? -Infinity)
   }), [apuAnalyticsRecords, apuSort])
-  const crops = useMemo(() => Array.from(new Set([...dbFpos.flatMap((f: any) => listText(f.majorCrops ?? f.cropName)), ...dbApus.flatMap((a: any) => listText(a.majorCrops ?? a.commodities))])).sort(), [dbFpos, dbApus])
+  const crops = useMemo<string[]>(() => Array.from(new Set<string>([...dbFpos.flatMap((f: any) => recordCommodities(f, false)), ...dbApus.flatMap((a: any) => apuCommodities(a))])).sort(), [dbFpos, dbApus])
   const apuCropRows = useMemo(() => crops.filter(crop => filters.crop === "All crops" || crop === filters.crop).map(crop => {
-    const records = apuAnalyticsRecords.filter((a: any) => cropMatches(a, crop))
-    return { crop, requirement: sumComparable(records, "rawMaterialRequirements"), procurement: sumComparable(records, "procurementQuantity"), records: records.length }
+    const records = apuAnalyticsRecords.filter((a: any) => cropMatches(a, crop, true))
+    const allocations = records.map((record: any) => {
+      const demand = demandForApu(record)
+      const commodities = apuCommodities(record)
+      return { kg: demand.kg === null ? null : demand.kg / Math.max(commodities.length, 1), estimated: demand.status === "estimated" || commodities.length > 1 }
+    }).filter((item): item is { kg: number; estimated: boolean } => item.kg !== null)
+    const procurement = records.map((record: any) => {
+      const value = recordWeightKg(record, "procurementQuantity")
+      return value === null ? null : value / Math.max(apuCommodities(record).length, 1)
+    }).filter((value: number | null): value is number => value !== null)
+    return { crop, requirement: allocations.length ? { value: allocations.reduce((sum, item) => sum + item.kg, 0), unit: "KG", count: allocations.length, estimated: allocations.some(item => item.estimated) } : null, procurement: procurement.length ? { value: procurement.reduce((sum: number, value: number) => sum + value, 0), unit: "KG", count: procurement.length } : null, records: records.length }
   }).filter(row => row.records), [apuAnalyticsRecords, crops, filters.crop])
-  const cropData = useMemo(() => {
+  const cropData = useMemo<Array<{ crop: string; demand: number; supply: number; demandCount: number; estimatedDemandCount: number; supplyCount: number; comparable: boolean }>>(() => {
     const names = filters.crop !== "All crops" ? [filters.crop] : crops
     return names.map(crop => {
-      const demandValues = selectedApus.filter((a: any) => cropMatches(a, crop) && listText(a.majorCrops).length === 1).map((a: any) => weightKg(a.procurementQuantity)).filter((v): v is number => v !== null)
-      const supplyValues = selectedFpos.filter((f: any) => cropMatches(f, crop)).map((f: any) => fpoQuantity(f, "available", crop))
-      return { crop, demand: demandValues.reduce((sum, v) => sum + v, 0), supply: supplyValues.reduce((sum, v) => sum + v, 0), comparable: demandValues.length > 0 || supplyValues.length > 0 }
+      const demandEntries = selectedApus.flatMap((apu: any) => {
+        const commodities = apuCommodities(apu)
+        if (!commodities.includes(normalizeCommodity(crop))) return []
+        const demand = demandForApu(apu)
+        return demand.kg === null ? [] : [{ value: demand.kg / commodities.length, status: commodities.length > 1 ? "estimated" : demand.status }]
+      })
+      const supplyEntries = selectedFpos.map((fpo: any) => fpoSupplyForCrop(fpo, crop)).filter((value: number | null): value is number => value !== null)
+      return { crop, demand: demandEntries.reduce((sum, entry) => sum + entry.value, 0), supply: supplyEntries.reduce((sum, value) => sum + value, 0), demandCount: demandEntries.length, estimatedDemandCount: demandEntries.filter(entry => entry.status === "estimated").length, supplyCount: supplyEntries.length, comparable: demandEntries.length > 0 || supplyEntries.length > 0 }
     }).filter(row => row.comparable)
   }, [selectedFpos, selectedApus, crops, filters.crop])
   const districts = useMemo(() => Array.from(new Set(selectedFpos.map((f: any) => f.district).filter(Boolean))).map(n => ({ n, v: selectedFpos.filter((f: any) => f.district === n).reduce((s: number, f: any) => s + fpoQuantity(f, "produce", filters.crop === "All crops" ? undefined : filters.crop), 0) })).sort((a,b) => b.v-a.v), [selectedFpos])
@@ -163,8 +207,11 @@ export default function AnalyticsDashboard({ onClose }: Props) {
   const apuCount = selectedApus.length
   const farmerCount = selectedFpos.reduce((s: number, f: any) => s + (Number(f.members) || 0), 0)
   const production = selectedFpos.reduce((s: number, f: any) => s + fpoQuantity(f, "produce", filters.crop === "All crops" ? undefined : filters.crop), 0)
-  const supply = selectedFpos.reduce((s: number, f: any) => s + fpoQuantity(f, "available", filters.crop === "All crops" ? undefined : filters.crop), 0)
-  const demand = selectedApus.filter((a: any) => filters.crop === "All crops" || listText(a.majorCrops).length === 1).reduce((s: number, a: any) => s + numeric(a.procurementQuantity ?? a.rawMaterialRequirements), 0)
+  const supply = cropData.reduce((sum, row) => sum + row.supply, 0)
+  const demand = cropData.reduce((sum, row) => sum + row.demand, 0)
+  const estimatedDemandRows = cropData.reduce((sum, row) => sum + row.estimatedDemandCount, 0)
+  const missingDemandRows = selectedApus.filter((apu: any) => demandForApu(apu).kg === null).length
+  const missingSupplyRows = cropData.filter(row => row.demandCount > 0 && row.supplyCount === 0).length
   const capacity = selectedApus.reduce((s: number, a: any) => s + numeric(a.processingCapacity), 0)
   const weightReviewCount = selectedFpos.reduce((count, fpo) => count + (fpo.cropDetails || []).filter(row => row.isActive !== false && (filters.crop === "All crops" || row.crop?.toLowerCase() === filters.crop.toLowerCase())).reduce((total, row) => total + (["available", "produce"] as const).filter(field => {
     const original = field === "available" ? row.availableQuantityOriginal : row.produceQuantityOriginal
@@ -188,9 +235,11 @@ export default function AnalyticsDashboard({ onClose }: Props) {
   }
   const rankedFpos = selectedFpos.filter((f: any) => numeric(f.produceQuantity || f.availableQuantityForSale) > 0).sort((a: any, b: any) => numeric(b.produceQuantity || b.availableQuantityForSale) - numeric(a.produceQuantity || a.availableQuantityForSale)).slice(0, 3)
   const topProduction = Math.max(...selectedFpos.map((f: any) => numeric(f.produceQuantity || f.availableQuantityForSale)), 1)
-  const opportunityRows = cropData.filter(row => row.demand > row.supply).sort((a, b) => (b.demand - b.supply) - (a.demand - a.supply))
+  const opportunityRows = cropData.filter(row => row.supplyCount > 0 && row.demand > row.supply).sort((a, b) => (b.demand - b.supply) - (a.demand - a.supply))
+  const comparableGap = cropData.filter(row => row.supplyCount > 0).reduce((sum, row) => sum + Math.max(0, row.demand - row.supply), 0)
+  const comparableGapRows = cropData.filter(row => row.supplyCount > 0 && row.demandCount > 0).length
   const selectedOpportunity = opportunityRows.find(row => row.crop === selectedOpportunityCrop) || opportunityRows[0]
-  const opportunityApus = selectedOpportunity ? selectedApus.filter((a: any) => cropMatches(a, selectedOpportunity.crop)).sort((a: any, b: any) => numeric(b.procurementQuantity || b.rawMaterialRequirements) - numeric(a.procurementQuantity || a.rawMaterialRequirements)) : []
+  const opportunityApus = selectedOpportunity ? selectedApus.filter((a: any) => cropMatches(a, selectedOpportunity.crop, true)).sort((a: any, b: any) => (demandForApu(b).kg ?? 0) - (demandForApu(a).kg ?? 0)) : []
   const opportunityFpos = selectedOpportunity ? selectedFpos.filter((f: any) => cropMatches(f, selectedOpportunity.crop)).sort((a: any, b: any) => numeric(b.availableQuantityForSale || b.produceQuantity) - numeric(a.availableQuantityForSale || a.produceQuantity)) : []
   const setFilter = (key: keyof typeof filters, value: string) => setFilters(prev => {
     const next = { ...prev, [key]: value }
@@ -223,7 +272,7 @@ export default function AnalyticsDashboard({ onClose }: Props) {
           <div className="an-filter-group an-filter-group--entities an-filter-section an-filter-section--entities"><button type="button" className="an-filter-group-toggle" aria-expanded={organizationFiltersOpen} onClick={() => setOrganizationFiltersOpen(open => !open)}><span className="an-filter-group-title">ORGANIZATIONS & CROPS</span><span className="an-filter-collapse-icon">{organizationFiltersOpen ? "−" : "+"}</span></button>{organizationFiltersOpen && <div className="an-filter-fields">
             <OrganizationFilter label="FPO" placeholder="All FPOs" value={filters.fpo} options={options.fpo.slice(1)} onChange={value => setFilter("fpo", value)} />
             <OrganizationFilter label="APU" placeholder="All APUs" value={filters.apu} options={options.apu.slice(1)} onChange={value => setFilter("apu", value)} />
-            <label><span>Crop</span><select value={filters.crop} onChange={e => setFilter("crop",e.target.value)}>{options.crop.map(o => <option key={o}>{o}</option>)}</select></label>
+            <label><span>Crop</span><select value={filters.crop} onChange={e => setFilter("crop",e.target.value)}>{options.crop.map(o => <option key={o} value={o}>{o === "All crops" ? o : commodityLabel(o)}</option>)}</select></label>
           </div>}</div>
         </div>
         <div className="an-date-filter-row"><span>Record creation date</span><label>From<input type="date" value={dateFrom} max={dateTo || undefined} onChange={event => setDateFrom(event.target.value)} /></label><label>To<input type="date" value={dateTo} min={dateFrom || undefined} onChange={event => setDateTo(event.target.value)} /></label><small>Date selection applies to FPO and APU records.</small></div>
@@ -231,8 +280,8 @@ export default function AnalyticsDashboard({ onClose }: Props) {
         <div className="an-filter-foot"><span>Block applies to FPOs only. Dates use record creation timestamps.</span><span>{selectedFpos.length} FPOs <i>&#183;</i> {selectedApus.length} APUs in view</span></div>
       </div>
       <div className="an-section-title"><div><span>NETWORK AT A GLANCE</span><h2>Executive overview</h2></div><span className="an-source">&#9679; &nbsp;Database records &middot; sample/demo records excluded</span></div>
-      <p role="status" style={{ padding: "8px 24px", color: "#64748b" }}>Mass quantities use KG. {weightReviewCount} source values need unit/value review and are excluded from totals. Crop comparisons exclude unallocated multi-crop quantities.</p><div className="an-kpis"><article><div className="an-kpi-icon green">&#9673;</div><span>FPO NETWORK</span><strong>{fmt(fpoCount)}</strong><small>Saved FPO records</small></article><article><div className="an-kpi-icon blue">&#8962;</div><span>PROCESSING UNITS</span><strong>{fmt(apuCount)}</strong><small>Saved APU records</small></article><article><div className="an-kpi-icon amber">&#9823;</div><span>FARMERS REACHED</span><strong>{fmt(farmerCount)}</strong><small>Membership recorded</small></article><article><div className="an-kpi-icon green">&#8599;</div><span>PRODUCTION REPORTED</span><strong>{production ? `${fmt(production)} KG` : "-"}</strong><small>KG - confirmed units only</small></article><article className="an-gap"><div className="an-kpi-icon red">!</div><span>PROCUREMENT GAP</span><strong>{demand > 0 ? `${fmt(Math.max(0,demand-supply))} KG` : "-"}</strong><small>KG - confirmed units only</small></article><article><div className="an-kpi-icon violet">&#9685;</div><span>PROCESSING CAPACITY</span><strong>{capacity ? `${fmt(capacity)} KG` : "-"}</strong><small>KG - confirmed mass totals only</small></article></div><div className="an-main-grid" id="analysis">
-        <Card title="Demand vs supply" sub="Confirmed KG only; multi-crop totals are excluded from crop allocation" className="an-demand">{cropData.length ? <><div className="an-legend"><span><i className="demand-dot"/>Demand</span><span><i className="supply-dot"/>Available supply</span><span><i className="gap-dot"/>Unmet demand</span></div><div className="an-bars">{cropData.map(row => <button className={`an-crop-row ${focusCrop === row.crop ? "selected" : ""}`} onClick={() => setFocusCrop(row.crop)} key={row.crop}><b>{row.crop}</b><div className="an-bar-area"><div className="an-bar demand-bar" style={{ width: `${(row.demand / Math.max(...cropData.map(c=>c.demand),1))*100}%` }} /><div className="an-bar supply-bar" style={{ width: `${Math.min(100,(row.supply / Math.max(...cropData.map(c=>c.demand),1))*100)}%` }} /></div><span>{row.supply < row.demand ? <em className="deficit">-{fmt(row.demand-row.supply)} KG</em> : <em className="surplus">+{fmt(row.supply-row.demand)} KG</em>}</span></button>)}</div><div className="an-insight"><span>&#10022;</span><div><b>{focusCrop || "Crop supply"} needs attention</b><p>Recorded FPO availability is compared with recorded APU procurement quantity. Only confirmed KG values are included. Period rates and ambiguous quantities are excluded.</p></div><button onClick={() => setSection("Demand & supply")}>Explore &rarr;</button></div></> : <div className="an-empty-state">No crop quantity records match these filters. Try another district, FPO or APU.</div>}</Card>
+      <p role="status" style={{ padding: "8px 24px", color: "#64748b" }}>All comparable quantities are shown in KG. Source-declared quintal values are converted. Multi-commodity APU demand is split evenly and marked estimated; missing supply stays out of the gap total. {weightReviewCount} source values need unit/value review.</p><div className="an-kpis an-kpis--supply"><article><div className="an-kpi-icon green">&#9673;</div><span>FPO NETWORK</span><strong>{fmt(fpoCount)}</strong><small>Saved FPO records</small></article><article><div className="an-kpi-icon blue">&#8962;</div><span>PROCESSING UNITS</span><strong>{fmt(apuCount)}</strong><small>Saved APU records</small></article><article><div className="an-kpi-icon amber">&#9823;</div><span>FARMERS REACHED</span><strong>{fmt(farmerCount)}</strong><small>Membership recorded</small></article><article><div className="an-kpi-icon green">&#8599;</div><span>FPO PRODUCTION</span><strong>{production ? `${fmt(production)} KG` : "-"}</strong><small>Confirmed production only</small></article><article><div className="an-kpi-icon green">&#8594;</div><span>AVAILABLE FPO SUPPLY</span><strong>{supply ? `${fmt(supply)} KG` : "-"}</strong><small>Confirmed supply only</small></article><article><div className="an-kpi-icon blue">&#8592;</div><span>APU RAW MATERIAL DEMAND</span><strong>{demand ? `${fmt(demand)} KG` : "-"}</strong><small>{estimatedDemandRows ? `${fmt(estimatedDemandRows)} estimated allocations` : "Reported quantities"} · {fmt(missingDemandRows)} APUs missing demand</small></article><article className="an-gap"><div className="an-kpi-icon red">!</div><span>COMPARABLE SUPPLY GAP</span><strong>{comparableGapRows ? `${fmt(comparableGap)} KG` : "Unavailable"}</strong><small>{missingSupplyRows ? `${fmt(missingSupplyRows)} demanded commodities have no FPO supply record` : "Measured supply compared with demand"}</small></article><article><div className="an-kpi-icon violet">&#9685;</div><span>PROCESSING CAPACITY</span><strong>{capacity ? `${fmt(capacity)} KG` : "-"}</strong><small>Reported capacity only</small></article></div><div className="an-main-grid" id="analysis">
+        <Card title="Demand vs supply" sub="FPO availability compared with APU raw-material demand by commodity" className="an-demand">{cropData.length ? <><div className="an-legend"><span><i className="demand-dot"/>APU demand</span><span><i className="supply-dot"/>FPO available</span><span><i className="gap-dot"/>Unmet demand</span></div><div className="an-bars">{cropData.map(row => <button className={`an-crop-row ${focusCrop === row.crop ? "selected" : ""}`} onClick={() => setFocusCrop(row.crop)} key={row.crop}><b>{commodityLabel(row.crop)}</b><div className="an-bar-area"><div className="an-bar demand-bar" style={{ width: `${(row.demand / Math.max(...cropData.map(c=>c.demand),1))*100}%` }} /><div className="an-bar supply-bar" style={{ width: `${Math.min(100,(row.supply / Math.max(...cropData.map(c=>c.demand),1))*100)}%` }} /></div><span>{row.demand > 0 && row.supplyCount === 0 ? <em className="unavailable">Supply missing</em> : row.supply < row.demand ? <em className="deficit">-{fmt(row.demand-row.supply)} KG</em> : <em className="surplus">+{fmt(row.supply-row.demand)} KG</em>}</span></button>)}</div><div className="an-insight"><span>&#10022;</span><div><b>{focusCrop ? commodityLabel(focusCrop) : "Commodity supply"} overview</b><p>Gap totals include commodities with measured FPO supply. Multi-commodity APU demand is allocated evenly and labeled estimated; quantities without a known unit are excluded.</p></div><button onClick={() => setSection("Demand & supply")}>Explore &rarr;</button></div></> : <div className="an-empty-state">No crop quantity records match these filters. Try another district, FPO or APU.</div>}</Card>
         <Card title="Production history" sub="Period-level production is not stored in the current database" className="an-trend"><div className="an-empty-state">No production time series is available yet. Add dated production entries to FPO records to see target versus actual trends.</div></Card>
         <Card title="District production ranking" sub="Reported FPO production by district" className="an-map-card"><div className="an-map-content"><div className="an-heatmap">{districts.slice(0,9).map((d,i)=><button key={d.n} onClick={()=>setFilter("district",d.n)} style={{backgroundColor:`rgba(22,132,90,${districts[0]?.v ? 0.12 + 0.65*d.v/districts[0].v : 0.12})`}}><b>{d.n}</b><span>{d.v ? `${fmt(d.v)} KG` : "No production recorded"}</span></button>)}</div><div className="an-district-list">{districts.slice(0,5).map((d,i)=><button onClick={()=>setFilter("district",d.n)} key={d.n}><span className={`district-chip c${i}`}>{String(i+1).padStart(2,"0")}</span><b>{d.n}</b><span>{fmt(d.v)} <small>KG</small></span></button>)}</div></div><button className="an-text-link" onClick={()=>setSection("Production")}>View all districts &rarr;</button></Card>
         <Card title="Processing performance" sub="KG - confirmed mass totals only" className="an-processing"><div className="an-util"><div className="an-util-stats"><span>Processing capacity reported<strong>{capacity ? `${fmt(capacity)} KG` : "No data"}</strong></span><span>APU records with capacity<strong>{selectedApus.filter((a:any)=>numeric(a.processingCapacity)>0).length} of {apuCount}</strong></span><span>Processed volume<strong>No data recorded</strong></span><span>Wastage<strong>No data recorded</strong></span></div></div><div className="an-empty-state">The database stores estimated APU capacity, but not actual receipts, processed volume or wastage.</div></Card>
@@ -249,8 +298,8 @@ export default function AnalyticsDashboard({ onClose }: Props) {
           <article><span>Procurement gap</span><strong>{apuRequirementTotal && apuProcurementTotal && apuRequirementTotal.unit === apuProcurementTotal.unit ? `${fmt(apuRequirementTotal.value - apuProcurementTotal.value)}${apuRequirementTotal.unit ? ` ${apuRequirementTotal.unit}` : ""}` : "Unavailable"}</strong><small>Requirements less procurement; comparable units only</small></article>
         </div>
         <div className="apu-grid">
-          <Card title="Demand & procurement by crop" sub="Numeric quantities are compared only when units match" className="apu-card apu-crops">
-            {apuCropRows.length ? <div className="apu-crop-list">{apuCropRows.map(row => <div className="apu-crop-row" key={row.crop}><b>{row.crop}</b><div><span>Requirement <strong>{row.requirement ? measureLabel(row.requirement) : "Unavailable"}</strong></span><span>Procurement <strong>{row.procurement ? measureLabel(row.procurement) : "Unavailable"}</strong></span></div>{row.requirement && row.procurement && row.requirement.unit === row.procurement.unit ? <em className={row.requirement.value > row.procurement.value ? "shortage" : "covered"}>{row.requirement.value > row.procurement.value ? `Gap ${fmt(row.requirement.value-row.procurement.value)}${row.requirement.unit ? ` ${row.requirement.unit}` : ""}` : "Procurement meets recorded need"}</em> : <em className="unavailable">Gap unavailable</em>}</div>)}</div> : <div className="apu-empty">No crop-linked APU records match the current filters.</div>}
+          <Card title="Demand & procurement by commodity" sub="Source quantities are converted to KG; shared totals are allocated evenly and marked estimated" className="apu-card apu-crops">
+            {apuCropRows.length ? <div className="apu-crop-list">{apuCropRows.map(row => <div className="apu-crop-row" key={row.crop}><b>{commodityLabel(row.crop)}</b><div><span>Raw-material demand <strong>{row.requirement ? measureLabel(row.requirement) : "Unavailable"}</strong>{row.requirement?.estimated && <em className="unavailable">Estimated allocation</em>}</span><span>Procurement input <strong>{row.procurement ? measureLabel(row.procurement) : "Unavailable"}</strong></span></div>{row.requirement && row.procurement && row.requirement.unit === row.procurement.unit ? <em className={row.requirement.value > row.procurement.value ? "shortage" : "covered"}>{row.requirement.value > row.procurement.value ? `Unprocured ${fmt(row.requirement.value-row.procurement.value)} KG` : "Procurement meets recorded need"}</em> : <em className="unavailable">Procurement gap unavailable</em>}</div>)}</div> : <div className="apu-empty">No commodity-linked APU records match the current filters.</div>}
           </Card>
           <Card title="Processing analytics" sub="Operational throughput fields are not stored in APU records" className="apu-card">
             <div className="apu-process-stats"><div><span>Capacity recorded</span><strong>{measureLabel(apuCapacityTotal)}</strong></div><div><span>Actual processed</span><strong>Unavailable</strong></div><div><span>Capacity utilization</span><strong>Unavailable</strong></div><div><span>Processing wastage</span><strong>Unavailable</strong></div></div>

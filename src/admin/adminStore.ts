@@ -1,4 +1,4 @@
-import { weightKg } from "../utils/weight"
+import { weightKg, recordWeightKg } from "../utils/weight"
 import { projectFpoDetails } from "../utils/cropDetails"
 // ── Admin Data Store ─────────────────────────────────────────────────
 // Client state is hydrated from the FastAPI database APIs.
@@ -375,8 +375,8 @@ export function refreshAdminRecords(force = false, options: { broadcast?: boolea
       const apus = apuItems.map((item) => {
         const raw = fromApi(item as Record<string, unknown>)
         const row = raw as unknown as APURecord
-        row.majorCrops = typeof raw.majorCrops === "string" ? raw.majorCrops.split(";").filter(Boolean) : []
-        row.commodities = typeof raw.commodities === "string" ? raw.commodities.split(";").filter(Boolean) : []
+        row.majorCrops = typeof raw.majorCrops === "string" ? raw.majorCrops.split(/[;,/|]/).map(value => value.trim()).filter(Boolean) : []
+        row.commodities = typeof raw.commodities === "string" ? raw.commodities.split(/[;,/|]/).map(value => value.trim()).filter(Boolean) : []
         return row
       })
       state = { ...state, fpos, apus }
@@ -1176,6 +1176,12 @@ export function getIntegratedMarkers(): MarkerItem[] {
   })
 
   const fromApus: MarkerItem[] = state.apus.map((a, i) => {
+    const sourceVillage = a.sourceData?.Village == null ? undefined : String(a.sourceData.Village)
+    const sourceBlock = a.sourceData?.Block == null ? undefined : String(a.sourceData.Block)
+    const rawMaterialCommodities = Object.entries(a.sourceData || {})
+      .filter(([label, value]) => /raw\s*material|input\s*commodity/i.test(label) && !/need|requirement|quantity|procured|procurred|quintal|tonne|\bkg\b/i.test(label) && typeof value === "string")
+      .flatMap(([, value]) => String(value).split(/[;,/|]/).map(item => item.trim()).filter(Boolean))
+    const apuMatchCommodities = rawMaterialCommodities.length ? rawMaterialCommodities : a.majorCrops || a.commodities || []
     const turnLakhs = a.lastYearTurnoverLakhs || (a.turnover ? (a.turnover.includes("Cr") ? `₹${Math.round(parseFloat(a.turnover.replace(/[^0-9.]/g, "") || "1") * 100)} Lakhs` : a.turnover) : undefined)
     const extractedPin = a.pincode || extractPincode(a.address) || undefined
     const coords = resolveMarkerCoordinates({
@@ -1183,7 +1189,8 @@ export function getIntegratedMarkers(): MarkerItem[] {
       y: a.latitude,
       pincode: extractedPin,
       address: a.address,
-      locality: a.address?.split(",")[0]?.trim(),
+      locality: sourceVillage || a.address?.split(",")[0]?.trim(),
+      block: sourceBlock,
       district: a.district,
       state: a.state,
       locationVerified: a.locationVerified,
@@ -1199,16 +1206,16 @@ export function getIntegratedMarkers(): MarkerItem[] {
       y: coords.lat,
       locationVerified: coords.verified,
       locationSource: coords.source,
-      crops: a.majorCrops || [],
+      crops: apuMatchCommodities,
       score: a.healthScore,
       district: a.district,
       state: a.state,
       members: a.members,
       turnover: a.turnover,
-      capacity: weightKg(a.processingCapacity, (a as any).processingCapacityUnit) ?? undefined,
-      processingCapacity: weightKg(a.processingCapacity, (a as any).processingCapacityUnit) === null ? a.processingCapacity : `${weightKg(a.processingCapacity, (a as any).processingCapacityUnit)} KG`,
-      procurementQuantity: weightKg(a.procurementQuantity, (a as any).procurementQuantityUnit) === null ? a.procurementQuantity : `${weightKg(a.procurementQuantity, (a as any).procurementQuantityUnit)} KG`,
-      rawMaterialRequirements: weightKg(a.rawMaterialRequirements, (a as any).rawMaterialRequirementsUnit) === null ? a.rawMaterialRequirements : `${weightKg(a.rawMaterialRequirements, (a as any).rawMaterialRequirementsUnit)} KG`,
+      capacity: recordWeightKg(a as unknown as Record<string, unknown>, "processingCapacity") ?? undefined,
+      processingCapacity: recordWeightKg(a as unknown as Record<string, unknown>, "processingCapacity") === null ? a.processingCapacity : `${recordWeightKg(a as unknown as Record<string, unknown>, "processingCapacity")} KG`,
+      procurementQuantity: recordWeightKg(a as unknown as Record<string, unknown>, "procurementQuantity") === null ? a.procurementQuantity : `${recordWeightKg(a as unknown as Record<string, unknown>, "procurementQuantity")} KG`,
+      rawMaterialRequirements: recordWeightKg(a as unknown as Record<string, unknown>, "rawMaterialRequirements") === null ? a.rawMaterialRequirements : `${recordWeightKg(a as unknown as Record<string, unknown>, "rawMaterialRequirements")} KG`,
       isSample: a.isSample,
       recordSource: a.recordSource,
       lifecycle: a.lifecycle as MarkerItem["lifecycle"],
@@ -1219,6 +1226,9 @@ export function getIntegratedMarkers(): MarkerItem[] {
       border: a.state !== "Chhattisgarh",
       pincode: a.pincode,
       address: a.address,
+      block: sourceBlock,
+      village: sourceVillage,
+      locality: sourceVillage,
 
       // MCA & Agricultural Registry Details
       activityOrProductFocus: a.activityOrProductFocus || a.industryType,
@@ -1244,6 +1254,7 @@ export function getIntegratedMarkers(): MarkerItem[] {
       supportingAgencies: a.supportingAgencies,
       totalLandCoverage: a.totalLandCoverage,
       commodities: a.commodities && a.commodities.length > 0 ? a.commodities : a.majorCrops,
+      sourceData: a.sourceData,
     }
   })
 
@@ -1301,6 +1312,32 @@ export async function clearOriginalData(): Promise<{ deletedFpos: number; delete
   persist()
   emit()
   return { deletedFpos: result.deleted_fpos, deletedApus: result.deleted_apus }
+}
+
+export async function clearRegistryTypeData(
+  source: "seed" | "original",
+  entityType: "fpo" | "apu",
+): Promise<number> {
+  requireAdminAuth(`clear${source}${entityType}`)
+  const result = source === "seed"
+    ? await bulkApi.deleteSeedData(entityType)
+    : await bulkApi.deleteOriginalData(entityType)
+  const removed = entityType === "fpo" ? result.deleted_fpos : result.deleted_apus
+  if (entityType === "fpo") {
+    const fpos = state.fpos.filter((record) => source === "seed" ? !record.isSample : record.isSample)
+    state = { ...state, fpos }
+    knownFpoIds.clear()
+    fpos.forEach((record) => knownFpoIds.add(record.id))
+  } else {
+    const apus = state.apus.filter((record) => source === "seed" ? !record.isSample : record.isSample)
+    state = { ...state, apus }
+    knownApuIds.clear()
+    apus.forEach((record) => knownApuIds.add(record.id))
+  }
+  addAuditLog("DELETE", entityType.toUpperCase() as "FPO" | "APU", undefined, undefined, `Deleted ${removed} ${source} ${entityType.toUpperCase()} records`)
+  persist()
+  emit()
+  return removed
 }
 
 export function clearSampleData(): void {

@@ -28,11 +28,11 @@ import { ALL_DISTRICTS } from "./data/markers"
 import { findCanonicalDistrict, matchDistrictName } from "./data/districtNames"
 import type { AppFilters, MarkerItem } from "./types"
 import { formatKm } from "./utils/distance"
-import { sharedCrops } from "./utils/matching"
+import { commodityBalances, sharedCrops } from "./utils/matching"
+import { normalizeCommodity } from "./utils/commodities"
 import { resolveMarkerCoordinates, resolveRoutableCoordinates } from "./utils/geolocation"
 import { fetchRoadDistanceTable, fetchRoadRoute } from "./utils/roadRouting"
-import { weightKg } from "./utils/weight"
-import { confirmedDetailKg } from "./utils/cropDetails"
+import { commodityLabel } from "./utils/commodities"
 import type { RoadRoute } from "./utils/roadRouting"
 import { dashboardPathForRole } from "./utils/appRoutes"
 import { pointToLineDistance, polygonToLine } from "@turf/turf"
@@ -375,7 +375,7 @@ export default function App() {
           ...(marker.cropDetails || []).map((row) => row.crop || ""),
         ]
         const matchesCommodity = commodityValues.some((value) =>
-          value.split(/[;,/|]/).some((item) => item.trim().toLocaleLowerCase() === normalizedCommodity),
+          value.split(/[;,/|]/).some((item) => normalizeCommodity(item) === normalizeCommodity(normalizedCommodity)),
         )
         if (matchesCommodity) markers.set(marker.id, marker)
       }
@@ -451,20 +451,11 @@ export default function App() {
     if (!selected || !partner) return null
     const road = roadRoute?.key === routeKey ? roadRoute : null
     const common = sharedCrops(selected, partner)
-    return { dist: road?.distanceKm ?? null, common, hours: road ? road.durationHours.toFixed(1) : null, isRoadRoute: Boolean(road), estimated: road?.estimated ?? false, locationAccuracy: road?.locationAccuracy || "", alternatives: road?.alternatives || [] }
+    const fpo = selected.type === "fpo" ? selected : partner
+    const apu = selected.type === "apu" ? selected : partner
+    const balances = commodityBalances(fpo, apu, common)
+    return { dist: road?.distanceKm ?? null, common, balances, hours: road ? road.durationHours.toFixed(1) : null, isRoadRoute: Boolean(road), estimated: road?.estimated ?? false, locationAccuracy: road?.locationAccuracy || "", alternatives: road?.alternatives || [] }
   }, [selected, partner, roadRoute, routeKey])
-
-  const fpoQuantityKg = (fpo: MarkerItem) => {
-    const detailValues = (fpo.cropDetails || []).map((row) => confirmedDetailKg(row, "available")).filter((value): value is number => value !== null)
-    if (detailValues.length) return detailValues.reduce((sum, value) => sum + value, 0)
-    return weightKg(fpo.availableQuantityForSale) ?? weightKg(fpo.produceQuantity)
-  }
-  const routeSupplyKg = selected?.type === "fpo"
-    ? fpoQuantityKg(selected)
-    : partner?.type === "fpo" ? fpoQuantityKg(partner) : null
-  const routeDemandKg = selected?.type === "apu"
-    ? weightKg(selected.rawMaterialRequirements) ?? weightKg(selected.procurementQuantity) ?? weightKg(selected.processingCapacity)
-    : partner?.type === "apu" ? weightKg(partner.rawMaterialRequirements) ?? weightKg(partner.procurementQuantity) ?? weightKg(partner.processingCapacity) : null
 
   // ── OpenStreetMap India Dynamic Camera Target ─────────────────────
   const mapUrl = useMemo(() => {
@@ -523,10 +514,7 @@ export default function App() {
     const hasRelevantQuantity = (candidate: typeof possible[number]) => {
       const fpo = selected.type === "fpo" ? selected : candidate.marker
       const apu = selected.type === "apu" ? selected : candidate.marker
-      const confirmedSupply = (fpo.cropDetails || []).map((row) => confirmedDetailKg(row, "available")).filter((value): value is number => value !== null)
-      const supply = confirmedSupply.length ? confirmedSupply.reduce((sum, value) => sum + value, 0) : weightKg(fpo.availableQuantityForSale) ?? weightKg(fpo.produceQuantity) ?? 0
-      const demand = weightKg(apu.rawMaterialRequirements) ?? weightKg(apu.procurementQuantity) ?? weightKg(apu.processingCapacity) ?? 0
-      return supply > 0 && demand > 0
+      return commodityBalances(fpo, apu, candidate.crops).some((balance) => (balance.supplyKg ?? 0) > 0 && (balance.demandKg ?? 0) > 0)
     }
     const cropAndQuantity = cropCompatible.filter(hasRelevantQuantity)
     const groups = [
@@ -1126,9 +1114,15 @@ export default function App() {
                   </div>
                 </div>
                 <div className="route-corridor-panel__nodes">
-                  <div className="capacity-summary-row"><span>Matched crops</span><strong>{routeStats.common.join(", ") || "No shared crop recorded"}</strong></div>
-                  <div className="capacity-summary-row"><span>Available FPO supply</span><strong>{routeSupplyKg === null ? "N/A" : `${routeSupplyKg.toLocaleString("en-IN")} KG`}</strong></div>
-                  <div className="capacity-summary-row"><span>APU raw-material demand</span><strong>{routeDemandKg === null ? "N/A" : `${routeDemandKg.toLocaleString("en-IN")} KG`}</strong></div>
+                  <div className="route-commodity-heading"><span>Matched commodities</span><div>{routeStats.common.length ? routeStats.common.map((commodity) => <span className="route-commodity-chip" key={commodity}>{commodityLabel(commodity)}</span>) : <em>No shared commodity recorded</em>}</div></div>
+                  {routeStats.balances.map((balance) => <article className="route-balance-card" key={balance.commodity}>
+                    <h3>{commodityLabel(balance.commodity)}</h3>
+                    <div className="route-balance-metrics">
+                      <div className="route-balance-metric route-balance-metric--supply"><span>FPO Supply</span><strong>{balance.supplyKg === null ? "Missing" : `${balance.supplyKg.toLocaleString("en-IN")} KG`}</strong>{balance.supplyStatus === "estimated" && <small>Estimated</small>}</div>
+                      <div className="route-balance-metric route-balance-metric--demand"><span>APU Demand</span><strong>{balance.demandKg === null ? "Missing" : `${balance.demandKg.toLocaleString("en-IN")} KG`}</strong>{balance.demandStatus === "estimated" && <small>Estimated</small>}</div>
+                      <div className={`route-balance-metric route-balance-metric--gap ${balance.gapKg === null ? "is-missing" : balance.gapKg > 0 ? "is-shortage" : "is-covered"}`}><span>{balance.gapKg === null ? "Gap" : balance.gapKg > 0 ? "Shortage" : balance.gapKg < 0 ? "Surplus" : "Gap"}</span><strong>{balance.gapKg === null ? "Unavailable" : `${Math.abs(balance.gapKg).toLocaleString("en-IN")} KG`}</strong>{balance.gapKg === 0 && <small>Balanced</small>}</div>
+                    </div>
+                  </article>)}
                   {routeStats.alternatives.length > 0 && <div className="capacity-summary-row"><span>Other road alternatives</span><strong>{routeStats.alternatives.map((alternative) => `${formatKm(alternative.distanceKm)} · ${alternative.durationHours.toFixed(1)} hrs`).join("; ")}</strong></div>}
                 </div>
                 {roadDestinationOptions.length > 1 && <div className="road-destination-alternatives" aria-label="Reachable destination alternatives">
@@ -1152,6 +1146,7 @@ export default function App() {
             districtName={activeDistrict}
             divisionName={districtMarkers[0]?.division}
             markers={districtMarkers}
+            entityType={filters.type}
             onSelectMarker={(id) => {
               setSelectedId(id)
               setPartnerId(null)
