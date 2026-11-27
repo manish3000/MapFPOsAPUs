@@ -12,6 +12,7 @@ import AdminDashboard from "./admin/AdminDashboard"
 import AdminLoginPage from "./admin/AdminLoginPage"
 import OrganizationDashboard from "./admin/OrganizationDashboard"
 import AnalyticsDashboard from "./components/analytics/AnalyticsDashboard"
+import SupplyDemandDashboard from "./components/analytics/SupplyDemandDashboard"
 import ViewerIPLimitModal from "./admin/ViewerIPLimitModal"
 import {
   subscribeViewerIP,
@@ -283,7 +284,7 @@ export default function App() {
         const matchesName = m.name.toLowerCase().includes(q)
         const matchesDistrict = m.district.toLowerCase().includes(q)
         const matchesBlock = m.block ? m.block.toLowerCase().includes(q) : false
-        const matchesCrop = m.crops.some((c) => c.toLowerCase().includes(q)) || (m.cropName ? m.cropName.toLowerCase().includes(q) : false)
+        const matchesCrop = m.crops.some((c) => c.toLowerCase().includes(q) || normalizeCommodity(c) === normalizeCommodity(q)) || (m.cropName ? m.cropName.toLowerCase().includes(q) : false)
         const matchesOfficer = m.officer?.toLowerCase().includes(q) || (m.ceoName ? m.ceoName.toLowerCase().includes(q) : false)
         const matchesPincode = m.pincode?.includes(q)
         const matchesAddress = m.address?.toLowerCase().includes(q)
@@ -316,7 +317,7 @@ export default function App() {
 
       // Crops multi-select filter
       if (filters.crops.length > 0) {
-        const hasMatchingCrop = filters.crops.some((c) => m.crops.includes(c))
+        const hasMatchingCrop = filters.crops.some((c) => m.crops.some((crop) => normalizeCommodity(crop) === normalizeCommodity(c)))
         if (!hasMatchingCrop) return false
       }
 
@@ -617,6 +618,8 @@ export default function App() {
 
   if (location.pathname !== routePath) return <Navigate to={{ pathname: routePath, search: location.search, hash: location.hash }} replace />
 
+  if (routePath === "/supply-matching") return <SupplyDemandDashboard />
+
   if (routePath === "/login") {
     if (!auth.initialized) return <RouteLoading />
     if (auth.currentUser) return <Navigate to={dashboardPathForRole(auth.currentUser.role)} replace />
@@ -736,6 +739,10 @@ export default function App() {
 
           <button type="button" className="nav-btn nav-btn--dashboard" onClick={() => navigate("/analytics")} title="Open FPO & APU analytics">
             <span>Analytics</span>
+          </button>
+
+          <button type="button" className="nav-btn nav-btn--dashboard" onClick={() => navigate("/supply-matching")} title="Open crop supply matching">
+            <span>Supply matching</span>
           </button>
 
           {auth.currentUser ? (

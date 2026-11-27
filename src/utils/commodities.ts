@@ -1,81 +1,91 @@
-const commodityAliases: Record<string, string[]> = {
-  rice: ["rice", "rice paddy", "paddy", "paddy rice", "dhan", "dhaan", "धान", "धान चावल", "चावल"],
-  wheat: ["wheat", "gehun", "gehu", "गेहूं", "गेंहू", "गहूँ"],
-  maize: ["maize", "corn", "makka", "makai", "मक्का", "भुट्टा"],
-  chickpea: ["chickpea", "chick peas", "chana", "gram", "bengal gram", "desi chana", "चना", "चना दाल"],
-  pigeon_pea: ["pigeon pea", "pigeonpeas", "arhar", "arahar", "toor", "tur", "तुअर", "तूर", "अरहर"],
-  lentil: ["lentil", "masoor", "red lentil", "मसूर", "मसूर दाल"],
-  green_gram: ["green gram", "mung", "moong", "mung bean", "मूंग", "मूंग दाल"],
-  black_gram: ["black gram", "urad", "urid", "उड़द", "उरद"],
-  mustard: ["mustard", "sarson", "rai", "राई", "सरसों"],
-  soybean: ["soybean", "soyabean", "soya bean", "soy", "सोयाबीन"],
-  groundnut: ["groundnut", "peanut", "मूंगफली"],
-  finger_millet: ["finger millet", "ragi", "mandua", "nachni", "मंडुआ", "रागी"],
-  pearl_millet: ["pearl millet", "bajra", "बाजरा"],
-  sorghum: ["sorghum", "jowar", "ज्वार"],
-  kodo_millet: ["kodo", "kodo millet", "कोदो"],
-  little_millet: ["little millet", "kutki", "कुटकी"],
-  foxtail_millet: ["foxtail millet", "kangni", "कंगनी"],
-  potato: ["potato", "aloo", "आलू"],
-  tomato: ["tomato", "tamatar", "टमाटर"],
-  onion: ["onion", "pyaz", "pyaaz", "प्याज"],
-  chilli: ["chilli", "chili", "green chilli", "mirch", "mirchi", "मिर्च"],
-  turmeric: ["turmeric", "haldi", "हल्दी"],
-  ginger: ["ginger", "adrak", "अदरक"],
-  garlic: ["garlic", "lehsun", "lahsun", "लहसुन"],
-  sugarcane: ["sugarcane", "sugar cane", "ganna", "गन्ना"],
-  cotton: ["cotton", "kapas", "कपास"],
+import commodityMaster from "../../backend/app/data/commodity_master.json"
+
+export type CommodityKind = "crop" | "raw_material" | "processed_product" | "non_commodity" | "group" | "unknown" | "ambiguous"
+export type CommodityResolution = {
+  raw: string
+  id: string | null
+  name: string
+  group: string | null
+  kind: CommodityKind
+  status: "matched" | "ambiguous" | "unknown" | "empty"
+  candidates: string[]
 }
+
+export const commodityGroups = commodityMaster.groups
+export const commodityItems = commodityMaster.items
+const ambiguousAliases = commodityMaster.ambiguous_aliases as Record<string, string[]>
+const itemById = new Map(commodityItems.map(item => [item.id, item]))
 
 function commodityKey(value: string): string {
-  return value
-    .normalize("NFKD")
-    .toLocaleLowerCase()
-    .replace(/\p{M}/gu, "")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim()
-    .replace(/\s+/g, " ")
+  return value.normalize("NFKD").toLocaleLowerCase().replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/\s+/g, " ")
 }
 
-const aliasToCanonical = new Map<string, string>()
-for (const [canonical, aliases] of Object.entries(commodityAliases)) {
-  aliasToCanonical.set(commodityKey(canonical.replace(/_/g, " ")), canonical)
-  for (const alias of aliases) aliasToCanonical.set(commodityKey(alias), canonical)
+const groupAliasToId = new Map<string, string>()
+for (const group of commodityGroups) {
+  groupAliasToId.set(commodityKey(group.id.replace(/_/g, " ")), group.id)
+  groupAliasToId.set(commodityKey(group.name), group.id)
 }
 
-function editDistance(a: string, b: string): number {
-  const previous = Array.from({ length: b.length + 1 }, (_, index) => index)
+const aliasToId = new Map<string, string | null>()
+for (const item of commodityItems) {
+  for (const alias of [item.id.replace(/_/g, " "), item.name, ...item.aliases]) {
+    const key = commodityKey(alias)
+    if (aliasToId.has(key) && aliasToId.get(key) !== item.id) aliasToId.set(key, null)
+    else aliasToId.set(key, item.id)
+  }
+}
+for (const alias of Object.keys(commodityMaster.ambiguous_aliases)) aliasToId.set(commodityKey(alias), null)
+
+function distanceOne(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1) return false
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i)
   for (let row = 1; row <= a.length; row += 1) {
-    let diagonal = previous[0]
-    previous[0] = row
-    for (let col = 1; col <= b.length; col += 1) {
-      const above = previous[col]
-      previous[col] = Math.min(previous[col] + 1, previous[col - 1] + 1, diagonal + (a[row - 1] === b[col - 1] ? 0 : 1))
-      diagonal = above
-    }
+    const current = [row]
+    for (let col = 1; col <= b.length; col += 1) current.push(Math.min(current[col - 1] + 1, previous[col] + 1, previous[col - 1] + (a[row - 1] === b[col - 1] ? 0 : 1)))
+    previous = current
   }
-  return previous[b.length]
+  return previous[b.length] <= 1
 }
 
-export function normalizeCommodity(value: unknown): string {
-  const key = commodityKey(String(value ?? ""))
-  if (!key) return ""
-  const exact = aliasToCanonical.get(key)
-  if (exact) return exact
-
-  // Correct common one-character spelling variations for longer known aliases.
-  if (key.length >= 5) {
-    let best: { canonical: string; distance: number } | undefined
-    for (const [alias, canonical] of aliasToCanonical) {
-      if (alias.length < 5 || Math.abs(alias.length - key.length) > 1) continue
-      const distance = editDistance(key, alias)
-      if (distance <= 1 && (!best || distance < best.distance)) best = { canonical, distance }
-    }
-    if (best) return best.canonical
+export function resolveCommodity(value: unknown, context?: "crop" | "raw_material"): CommodityResolution {
+  const raw = String(value ?? "").trim()
+  const key = commodityKey(raw)
+  if (!key) return { raw, id: null, name: raw, group: null, kind: "unknown", status: "empty", candidates: [] }
+  const groupId = groupAliasToId.get(key)
+  if (groupId) return { raw, id: groupId, name: commodityGroups.find(group => group.id === groupId)!.name, group: groupId, kind: "group", status: "matched", candidates: [] }
+  const id = aliasToId.get(key)
+  if (id === null) return { raw, id: null, name: raw, group: null, kind: "ambiguous", status: "ambiguous", candidates: ambiguousAliases[key] || [] }
+  if (id === undefined) {
+    const candidates = [...new Set([...aliasToId.entries()].filter(([alias, value]) => value && alias.length >= 5 && distanceOne(key, alias)).map(([, value]) => value!))].sort()
+    return { raw, id: null, name: raw, group: null, kind: "unknown", status: candidates.length ? "ambiguous" : "unknown", candidates }
   }
-  return key.replace(/ /g, "_")
+  const item = itemById.get(id)!
+  const kind = (context === "raw_material" && item.kind === "crop" ? "raw_material" : item.kind) as CommodityKind
+  return { raw, id, name: item.name, group: item.group, kind, status: "matched", candidates: [] }
+}
+
+export function normalizeCommodity(value: unknown, context?: "crop" | "raw_material"): string {
+  const result = resolveCommodity(value, context)
+  if (result.status === "matched") return result.kind === "crop" || result.kind === "raw_material" ? result.id! : `${result.kind}:${result.id}`
+  return commodityKey(String(value ?? "")).replace(/ /g, "_")
 }
 
 export function commodityLabel(value: string): string {
-  return normalizeCommodity(value).replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toLocaleUpperCase())
+  const id = value.includes(":") ? value.split(":").at(-1)! : normalizeCommodity(value)
+  const item = itemById.get(id)
+  return item?.name || value.replace(/_/g, " ").replace(/\b\w/g, letter => letter.toLocaleUpperCase())
+}
+
+export function commodityGroup(value: string): string | null {
+  const key = commodityKey(value)
+  return groupAliasToId.get(key) ?? itemById.get(normalizeCommodity(value))?.group ?? null
+}
+
+export function commodityGroupLabel(groupId: string): string {
+  return commodityGroups.find(group => group.id === groupId)?.name || groupId
+}
+
+export function isMatchableCommodity(value: unknown, context: "crop" | "raw_material" = "crop"): boolean {
+  const result = resolveCommodity(value, context)
+  return result.status === "matched" && (result.kind === "crop" || result.kind === "raw_material")
 }

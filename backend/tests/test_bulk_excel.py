@@ -218,23 +218,27 @@ class TransactionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.db.execute(select(func.count(FPO.id)))).scalar(), 1)
         self.assertEqual((await self.db.execute(select(func.count(MasterImport.checksum)))).scalar(), 0)
 
-    async def test_apu_preview_approval_and_nonblank_updates(self):
+    async def test_apu_preview_approval_and_workbook_snapshot_updates(self):
         self.db.add(APU(id="apu1", apu_name="Mill", district="Raipur", state="Chhattisgarh", phone="9999999999", latitude=21.2, longitude=81.6))
         await self.db.commit()
-        content = b"apu_name,district,phone,processing_capacity,processing_capacity_unit\nMill,Raipur,N/A,2,tonne\nNew Mill,Balod,,10,kg\n"
+        content = b'apu_name,district,phone,processing_capacity,processing_capacity_unit,source_data,major_crops\nMill,Raipur,N/A,1.25,tonne,"{""Raw Material (MoU)"": ""Rice"", ""Annual Production Quantity"": ""12.75""}",Finished snack\nNew Mill,Balod,,10,kg,,\n'
         async def post(data): return await self.client.post("/api/bulk/apus", data=data, files={"file": ("apus.csv", content)})
-        preview = await post({"mode": "update", "dry_run": "true"})
+        preview = await post({"mode": "insert", "dry_run": "true"})
         self.assertEqual(preview.status_code, 200, preview.text[:1000])
         plan = preview.json()
         self.assertEqual((await self.db.execute(select(func.count(APU.id)))).scalar(), 1)
-        denied = await post({"mode": "update"})
+        denied = await post({"mode": "insert"})
         self.assertEqual(denied.status_code, 403)
-        applied = await post({"mode": "update", "approved": "true", "preview_token": plan["approval_token"]})
+        applied = await post({"mode": "insert", "approved": "true", "preview_token": plan["approval_token"]})
         self.assertEqual(applied.status_code, 200, applied.text[:1000])
         apu = await self.db.get(APU, "apu1")
-        self.assertEqual(apu.phone, "9999999999")
+        # A blank marker in a supplied workbook column is the latest value and
+        # clears the old phone; omitted columns (such as coordinates here) stay intact.
+        self.assertIsNone(apu.phone)
         self.assertEqual(apu.latitude, 21.2)
-        self.assertEqual(apu.processing_capacity_kg, 2000)
+        self.assertEqual(float(apu.processing_capacity_kg), 1250)
+        self.assertEqual(apu.major_crops, "Rice")
+        self.assertEqual(apu.source_data["Annual Production Quantity"], "12.75")
         self.assertEqual((await self.db.execute(select(func.count(APU.id)))).scalar(), 2)
 
     async def test_child_updates_keep_blank_values_and_district_identity(self):

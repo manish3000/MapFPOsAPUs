@@ -431,7 +431,7 @@ export default function ProfileDrawer({
                   <div className="crop-card__header">
                     <div className="crop-card__icon"><CropIcon crop={crop} size={17} /></div>
                     <div className="crop-card__title">
-                      <strong>{crop}</strong>
+                      <strong>{commodityLabel(crop)}</strong>
                       <small>{isFpo ? "FPO crop" : "Raw Commodity Demanded"}</small>
                     </div>
                   </div>

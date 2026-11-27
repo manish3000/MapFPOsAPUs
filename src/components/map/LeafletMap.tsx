@@ -17,6 +17,7 @@ import {
 import { formatKm } from "../../utils/distance"
 import { resolveMarkerCoordinates } from "../../utils/geolocation"
 import { formatOrganizationLocation } from "../../utils/organizationLocation"
+import { normalizeCommodity } from "../../utils/commodities"
 import type { RoadRoute } from "../../utils/roadRouting"
 
 const cropIconMarkupCache = new Map<string, string>()
@@ -163,6 +164,17 @@ export function getMarkerColor(type: "fpo" | "apu"): string {
   return type === "fpo" ? "#16a34a" : "#ea580c"
 }
 
+export interface SupplyMatchMapLine {
+  fromId: number
+  toId: number
+  crop: string
+  distanceKm: number
+  matchedQtl: number
+  fpoSurplusLeftQtl: number
+  pilotWilling: boolean
+  quantityData?: "confirmed" | "estimated" | "missing"
+}
+
 // ── Rich Popup HTML ──────────────────────────────────────────────────
 function buildPopupHtml(m: MarkerItem): string {
   const isFpo = m.type === "fpo"
@@ -236,18 +248,20 @@ function buildMarkerIcon(
   m: MarkerItem,
   state: "default" | "selected" | "partner" | "dimmed",
   highlightedCrop: string | null = null,
+  statusColor?: string,
+  alwaysShowSymbol = false,
 ): L.DivIcon {
   const isFpo = m.type === "fpo"
-  const targetCrop = highlightedCrop?.trim().toLocaleLowerCase()
+  const targetCrop = highlightedCrop ? normalizeCommodity(highlightedCrop) : ""
   const cropMatch = Boolean(targetCrop && [
     ...(m.crops || []),
     ...(m.commodities || []),
     m.cropName || "",
     ...(m.cropDetails || []).map((row) => row.crop || ""),
-  ].some((crop) => crop.split(/[;,/|]/).some((value) => value.trim().toLocaleLowerCase() === targetCrop)))
-  const isHighlighted = state === "selected" || state === "partner" || cropMatch
+  ].some((crop) => crop.split(/[;,/|]/).some((value) => normalizeCommodity(value.trim()) === targetCrop)))
+  const isHighlighted = state === "selected" || state === "partner" || cropMatch || alwaysShowSymbol
   const isDimmed = state === "dimmed"
-  const color = getMarkerColor(m.type)
+  const color = statusColor || getMarkerColor(m.type)
   const glyph = cropMatch && highlightedCrop
     ? getCropIconMarkup(highlightedCrop, 16)
     : isFpo
@@ -255,8 +269,8 @@ function buildMarkerIcon(
     : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21V10l6 3V9l6 4V5h6v16H3Z"/></svg>'
   const html = `
     <div class="cg-marker-target" style="opacity:${isDimmed ? 0.45 : 1};">
-      <div class="cg-marker-dot ${isFpo ? "cg-marker-dot--fpo" : "cg-marker-dot--apu"} ${isHighlighted ? "cg-marker-dot--highlighted" : ""} ${cropMatch ? "cg-marker-dot--crop-highlighted" : ""}" style="background:${color};">
-        ${isHighlighted ? glyph : ""}
+      <div class="cg-marker-dot ${isFpo ? "cg-marker-dot--fpo" : "cg-marker-dot--apu"} ${isHighlighted ? "cg-marker-dot--highlighted" : ""} ${cropMatch ? "cg-marker-dot--crop-highlighted" : ""}" style="background:${color};--marker-ring-color:${color};">
+        ${isHighlighted || alwaysShowSymbol ? glyph : ""}
       </div>
     </div>
   `
@@ -282,6 +296,9 @@ interface LeafletMapProps {
   highlightCommodity?: string | null
   osmScope?: "cg" | "india"
   layers?: Array<{ name: string; active: boolean; available?: boolean }>
+  matchMode?: boolean
+  matchMarkerStatus?: Record<number, "red" | "amber" | "green">
+  matchLines?: SupplyMatchMapLine[]
   onSelect: (id: number) => void
   onSelectDistrict?: (districtName: string) => void
   onBoundaryLevelChange?: (level: "state" | "blocks" | "tehsils") => void
@@ -301,6 +318,9 @@ export default function LeafletMap({
   highlightCommodity = null,
   osmScope = "cg",
   layers,
+  matchMode = false,
+  matchMarkerStatus,
+  matchLines = [],
   onSelect,
   onSelectDistrict,
   onBoundaryLevelChange,
@@ -312,6 +332,7 @@ export default function LeafletMap({
   const tileLayerRef = useRef<L.TileLayer | null>(null)
   const markerLayerRef = useRef<L.LayerGroup | null>(null)
   const routeLayerRef = useRef<L.LayerGroup | null>(null)
+  const matchLayerRef = useRef<L.LayerGroup | null>(null)
   const districtsLayerRef = useRef<L.GeoJSON | null>(null)
   const addedBoundaryLayersRef = useRef<Record<string, L.GeoJSON | null>>({})
   const boundaryBundleRef = useRef<BoundaryBundle | null>(null)
@@ -389,7 +410,7 @@ export default function LeafletMap({
       if (m.id === selectedId) iconState = "selected"
       else if (m.id === partnerId) iconState = "partner"
       else if (highlightCommodity) {
-        const targetCrop = highlightCommodity.trim().toLocaleLowerCase()
+        const targetCrop = normalizeCommodity(highlightCommodity)
         const crops = [
           ...(m.crops || []),
           ...(m.commodities || []),
@@ -397,12 +418,13 @@ export default function LeafletMap({
           ...(m.cropDetails || []).map((row) => row.crop || ""),
         ]
         const matchesCrop = crops.some((crop) =>
-          crop.split(/[;,/|]/).some((value) => value.trim().toLocaleLowerCase() === targetCrop),
+          crop.split(/[;,/|]/).some((value) => normalizeCommodity(value.trim()) === targetCrop),
         )
         if (!matchesCrop) iconState = "dimmed"
       }
 
-      const icon = buildMarkerIcon(m, iconState, highlightCommodity)
+      const statusColor = matchMarkerStatus?.[m.id] === "red" ? "#dc2626" : matchMarkerStatus?.[m.id] === "amber" ? "#d97706" : matchMarkerStatus?.[m.id] === "green" ? "#15803d" : undefined
+      const icon = buildMarkerIcon(m, iconState, highlightCommodity, statusColor, matchMode)
       const marker = L.marker([lat as number, lng as number], {
         icon,
         pane: "markersPane", // Ensures markers are strictly on top of all boundary lines
@@ -411,7 +433,7 @@ export default function LeafletMap({
 
       // Compact hover tooltip (Clean Google Maps style)
       const isFpo = m.type === "fpo"
-      const markerColor = getMarkerColor(m.type)
+      const markerColor = statusColor || getMarkerColor(m.type)
       const locationText = formatOrganizationLocation(m)
 
       marker.bindTooltip(
@@ -441,7 +463,7 @@ export default function LeafletMap({
 
     })
 
-  }, [allMarkers, selectedId, partnerId, highlightCommodity])
+  }, [allMarkers, selectedId, partnerId, highlightCommodity, matchMarkerStatus, matchMode])
   const renderMapEntitiesRef = useRef(renderMapEntities)
   renderMapEntitiesRef.current = renderMapEntities
 
@@ -559,6 +581,8 @@ export default function LeafletMap({
 
     const rLayer = L.layerGroup([], { pane: "routesPane" }).addTo(map)
     routeLayerRef.current = rLayer
+    const matchLayer = L.layerGroup([], { pane: "routesPane" }).addTo(map)
+    matchLayerRef.current = matchLayer
 
     mapRef.current = map
 
@@ -607,6 +631,7 @@ export default function LeafletMap({
       mapRef.current = null
       markerLayerRef.current = null
       routeLayerRef.current = null
+      matchLayerRef.current = null
       districtsLayerRef.current = null
       addedBoundaryLayersRef.current = {}
       selectedBlockOutlineRef.current = null
@@ -714,6 +739,32 @@ export default function LeafletMap({
       })
     }
   }, [showRoute, selectedId, partnerId, allMarkers, roadRoute])
+
+  useEffect(() => {
+    const layer = matchLayerRef.current
+    if (!layer) return
+    layer.clearLayers()
+    if (!matchMode || !matchLines.length) return
+    const markersById = new Map(allMarkers.map((marker) => [marker.id, marker]))
+    const escape = (value: string) => value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!)
+    matchLines.forEach((line) => {
+      const from = markersById.get(line.fromId)
+      const to = markersById.get(line.toId)
+      if (!from || !to) return
+      const start = resolveMarkerCoordinates(from)
+      const end = resolveMarkerCoordinates(to)
+      if (start.lat === null || start.lng === null || end.lat === null || end.lng === null) return
+      const polyline = L.polyline([[start.lat, start.lng], [end.lat, end.lng]], {
+        color: line.matchedQtl > 0 ? "#15803d" : "#d97706",
+        weight: 2.5,
+        opacity: 0.86,
+        dashArray: "6 7",
+        pane: "routesPane",
+      }).addTo(layer)
+      const quantityNote = line.quantityData === "missing" ? " (some source quantities missing)" : line.quantityData === "estimated" ? " (estimated)" : ""
+      polyline.bindPopup(`<div class="supply-match-popup"><strong>${escape(line.crop)}</strong><span>Approx. straight-line distance: ${line.distanceKm.toLocaleString("en-IN", { maximumFractionDigits: 1 })} km</span><span>Matched qty: ${line.matchedQtl.toLocaleString("en-IN", { maximumFractionDigits: 6 })} qtl${quantityNote}</span><span>FPO surplus left: ${line.fpoSurplusLeftQtl.toLocaleString("en-IN", { maximumFractionDigits: 6 })} qtl</span><span>Pilot willing: ${line.pilotWilling ? "Yes" : "No"}</span></div>`)
+    })
+  }, [matchMode, matchLines, allMarkers])
 
   // ── 5. State & District Selection + Dynamic Zooming ───────────────
   useEffect(() => {

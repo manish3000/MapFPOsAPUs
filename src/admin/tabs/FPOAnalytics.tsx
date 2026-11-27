@@ -6,6 +6,8 @@ import { weightKg } from "../../utils/weight"
 import { useState, useMemo } from "react"
 import { useAdminStore } from "../adminStore"
 import CropIcon from "../../components/common/CropIcon"
+import { normalizeAgency } from "../../utils/agencyMaster"
+import { commodityLabel, normalizeCommodity, commodityGroup, commodityGroupLabel, commodityGroups, isMatchableCommodity } from "../../utils/commodities"
 
 export default function FPOAnalytics() {
   const { fpos } = useAdminStore()
@@ -14,13 +16,22 @@ export default function FPOAnalytics() {
 
   // Filter records according to dataset mode (Exclude sample by default)
   const activeFPOs = useMemo(() => {
-    let list = fpos
+    const aliases = new Set(fpos.flatMap((f) => f.mergedFpoIds || []))
+    const seenMasters = new Set<string>()
+    let list = fpos.filter((f) => {
+      if (aliases.has(f.id)) return false
+      const masterKey = f.externalFpoId?.trim().toLowerCase()
+      if (!masterKey) return true
+      if (seenMasters.has(masterKey)) return false
+      seenMasters.add(masterKey)
+      return true
+    })
     if (datasetMode === "master") {
-      list = fpos.filter((f) => Boolean(f.externalFpoId))
+      list = list.filter((f) => Boolean(f.externalFpoId))
     } else if (datasetMode === "official") {
-      list = fpos.filter((f) => !f.isSample)
+      list = list.filter((f) => !f.isSample)
     } else if (datasetMode === "sample") {
-      list = fpos.filter((f) => Boolean(f.isSample))
+      list = list.filter((f) => Boolean(f.isSample))
     }
 
     if (selectedDistrict !== "all") {
@@ -134,26 +145,34 @@ export default function FPOAnalytics() {
 
   // ── Crop Distribution ───────────────────────────────────────────────
   const cropDistribution = useMemo(() => {
-    const counts: Record<string, number> = {}
+    const fpoIds: Record<string, Set<string>> = {}
     activeFPOs.forEach((f) => {
-      const crops = f.majorCrops && f.majorCrops.length > 0 ? f.majorCrops : (f.cropName || "").split(/[;,]/)
-      crops.forEach((raw) => {
-        const c = raw.trim()
-        if (c) {
-          counts[c] = (counts[c] || 0) + 1
-        }
+      const crops = f.cropDetails?.length
+        ? f.cropDetails.filter(row => row.isActive !== false).map(row => row.crop || "").filter(Boolean)
+        : f.majorCrops && f.majorCrops.length > 0 ? f.majorCrops : (f.cropName || "").split(/[;,]/)
+      new Set(crops.map((raw) => isMatchableCommodity(raw) ? normalizeCommodity(raw) : raw.trim()).filter(Boolean)).forEach((crop) => {
+        fpoIds[crop] ||= new Set()
+        fpoIds[crop].add(f.externalFpoId || f.id)
       })
     })
-    return Object.entries(counts)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 10)
+    return Object.entries(fpoIds).map(([crop, ids]) => [crop, ids.size] as [string, number]).sort((a, b) => b[1] - a[1])
   }, [activeFPOs])
+
+  const groupDistribution = useMemo(() => commodityGroups.map((group) => {
+    const ids = new Set(activeFPOs.filter((f) => {
+      const crops = f.cropDetails?.length
+        ? f.cropDetails.filter(row => row.isActive !== false && row.reviewStatus === "confirmed" && !row.cropReview).map(row => row.crop || "")
+        : f.majorCrops?.length ? f.majorCrops : (f.cropName || "").split(/[;,]/)
+      return crops.some((crop) => commodityGroup(normalizeCommodity(crop)) === group.id)
+    }).map((f) => f.externalFpoId || f.id))
+    return [group.id, ids.size] as [string, number]
+  }).filter(([, count]) => count > 0).sort((a, b) => b[1] - a[1]), [activeFPOs])
 
   // ── Promoting Agency Distribution ───────────────────────────────────
   const agencyDistribution = useMemo(() => {
     const counts: Record<string, number> = {}
     activeFPOs.forEach((f) => {
-      const a = f.promotingAgency || "NABARD"
+      const a = normalizeAgency(f.promotingAgency, f.otherPromotingAgency)
       counts[a] = (counts[a] || 0) + 1
     })
     return Object.entries(counts).sort((a, b) => b[1] - a[1])
@@ -498,7 +517,7 @@ export default function FPOAnalytics() {
 
         {/* Chart 3: Top Commodity Distribution */}
         <div className="admin-details-card">
-          <h4>🌾 Top Commodities & Crop Specializations</h4>
+          <h4>🌾 All Commodities & Crop Specializations</h4>
           <p style={{ fontSize: 12, color: "var(--muted)", margin: "0 0 12px 0" }}>
             Leading crops cultivated and marketed by collectives.
           </p>
@@ -509,7 +528,7 @@ export default function FPOAnalytics() {
               return (
                 <div key={crop} style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <span style={{ width: 110, fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}>
-                    <CropIcon crop={crop} size={14} /> {crop}
+                    <CropIcon crop={crop} size={14} /> {commodityLabel(crop)}
                   </span>
                   <div style={{ flex: 1, height: 10, background: "#f1f5f9", borderRadius: 5, overflow: "hidden" }}>
                     <div style={{ width: `${Math.min(100, count * 3)}%`, height: "100%", background: "#15803d" }} />
@@ -520,6 +539,24 @@ export default function FPOAnalytics() {
                 </div>
               )
             })}
+          </div>
+        </div>
+
+        <div className="admin-details-card">
+          <h4>Commodity Groups</h4>
+          <p style={{ fontSize: 12, color: "var(--muted)", margin: "0 0 12px 0" }}>
+            Unique FPOs represented in each parent category.
+          </p>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {groupDistribution.map(([group, count]) => (
+              <div key={group} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ width: 140, fontSize: 12, fontWeight: 600 }}>{commodityGroupLabel(group)}</span>
+                <div style={{ flex: 1, height: 10, background: "#f1f5f9", borderRadius: 5, overflow: "hidden" }}>
+                  <div style={{ width: `${kpis.total ? Math.min(100, count / kpis.total * 100) : 0}%`, height: "100%", background: "#15803d" }} />
+                </div>
+                <span style={{ fontSize: 11, width: 60, textAlign: "right", color: "var(--muted)" }}>{count} FPOs</span>
+              </div>
+            ))}
           </div>
         </div>
 

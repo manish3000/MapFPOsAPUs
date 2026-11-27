@@ -4,6 +4,7 @@ import Tag from "../common/Tag"
 import type { MarkerItem } from "../../types"
 import CropIcon from "../common/CropIcon"
 import { formatOrganizationLocation } from "../../utils/organizationLocation"
+import { commodityLabel, normalizeCommodity } from "../../utils/commodities"
 
 interface DistrictUnitsDrawerProps {
   districtName: string
@@ -59,7 +60,7 @@ export default function DistrictUnitsDrawer({
   const filteredMarkers = useMemo(() => {
     return scopedMarkers.filter((m) => {
       if (entityType === "all" && typeFilter !== "all" && m.type !== typeFilter) return false
-      if (selectedCrop !== "all" && !m.crops.includes(selectedCrop)) return false
+      if (selectedCrop !== "all" && !m.crops.some(crop => normalizeCommodity(crop) === normalizeCommodity(selectedCrop))) return false
       if (search.trim()) {
         const q = search.toLowerCase()
         const matchesName = m.name.toLowerCase().includes(q)
@@ -305,7 +306,7 @@ export default function DistrictUnitsDrawer({
                   {m.crops.map((c) => (
                     <span key={c} className="district-unit-crop-pill">
                       <CropIcon crop={c} size={13} />
-                      {c}
+                      {commodityLabel(c)}
                     </span>
                   ))}
                 </div>

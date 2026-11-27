@@ -9,6 +9,7 @@ import { matchDistrictName } from "../data/districtNames"
 import { ALL_DISTRICTS } from "../data/markers"
 import { fpoIdentityKey } from "../utils/fpoIdentity"
 import { APU_SOURCE_COLUMNS } from "./apuImportColumns"
+import { normalizeCommodity } from "../utils/commodities"
 
 // ── 38 Authoritative CSV Headers (Bilingual English + Hindi) ────────
 export const BILINGUAL_FPO_HEADERS = [
@@ -307,7 +308,8 @@ const APU_FIELD_PATTERNS: { field: string; pattern: RegExp }[] = [
   { field: "emailAddress", pattern: /^email(?:\s*id|\s*address)?$/i },
   { field: "members", pattern: /no\.?\s*of\s*members|number\s*of\s*members/i },
   { field: "womenMembers", pattern: /women\s*members|female\s*members/i },
-  { field: "majorCrops", pattern: /products?\s*being\s*produced|products?\s*produced/i },
+  { field: "commodities", pattern: /products?\s*being\s*produced|products?\s*produced/i },
+  { field: "majorCrops", pattern: /^raw\s*material\s*\(\s*mou\s*\)$/i },
   // Industry lifecycle and project status are source classifications, not the
   // Active/Inactive company status accepted by the API; keep them in sourceData.
   { field: "companyStatus", pattern: /^company\s*status$/i },
@@ -583,8 +585,15 @@ export function detectDuplicatesAPU(
 ): { isDuplicate: boolean; duplicateOf?: string; matchedId?: string; isMultiCropVariation?: boolean }[] {
   return rows.map((row) => {
     const name = (row.apuName || "").toLowerCase().trim()
+    const registration = String(row.registrationNumber || row.cin || "").trim().toLocaleLowerCase()
+    const sourceData = (() => { try { return JSON.parse(String(row.sourceData || "{}")) as Record<string, unknown> } catch { return {} } })()
+    const sourceFile = String(sourceData["Source File"] || "").trim().toLocaleLowerCase()
+    const sourceRow = String(sourceData["Source Row No."] || "").trim().toLocaleLowerCase()
 
     const existingMatch = existing.find((a) => {
+      const existingSource = typeof a.sourceData === "string" ? (() => { try { return JSON.parse(a.sourceData) as Record<string, unknown> } catch { return {} } })() : a.sourceData || {}
+      if (registration && String(a.registrationNumber || a.cin || "").trim().toLocaleLowerCase() === registration) return true
+      if (sourceFile && sourceRow && String(existingSource["Source File"] || "").trim().toLocaleLowerCase() === sourceFile && String(existingSource["Source Row No."] || "").trim().toLocaleLowerCase() === sourceRow) return true
       if (name && a.apuName.toLowerCase().trim() === name && a.district.toLowerCase().trim() === (row.district || "").toLowerCase().trim()) return true
       return false
     })
@@ -628,11 +637,16 @@ export function processUploadData(
     const mapped: Record<string, string> = {}
     const sourceData: Record<string, string> = {}
     columnMappings.forEach((cm, colIdx) => {
+      if (type === "apu" && row[colIdx] !== undefined) sourceData[cm.sourceColumn] = row[colIdx]
       if (cm.targetField && row[colIdx] !== undefined) {
         if (type === "apu" && (cm.targetField === "sourceData" || cm.targetField.startsWith("source"))) {
-          sourceData[cm.sourceColumn] = row[colIdx]
           const relevantField = APU_FIELD_PATTERNS.find(({ field, pattern }) => !field.startsWith("source") && pattern.test(cm.sourceColumn.trim()))?.field
-          if (relevantField && mapped[relevantField] === undefined) mapped[relevantField] = row[colIdx]
+          const isRawMaterialMou = /^raw\s*material\s*\(\s*mou\s*\)$/i.test(cm.sourceColumn.trim())
+          if (relevantField && (mapped[relevantField] === undefined || (relevantField === "majorCrops" && isRawMaterialMou))) {
+            mapped[relevantField] = row[colIdx]
+            const sourceUnit = massUnitFromHeader(cm.sourceColumn)
+            if (sourceUnit) mapped[`${relevantField}Unit`] = sourceUnit
+          }
           if (/^quantity\s*unit$/i.test(cm.sourceColumn.trim())) {
             mapped.produceQuantityUnit = row[colIdx]
             mapped.processingCapacityUnit = row[colIdx]
@@ -721,12 +735,6 @@ export function processUploadData(
       ...(type === "apu" ? apuWarnings[i] : []),
     ]
     const dup = duplicates[i]
-    if (type === "apu" && dup.matchedId && data.remarks) {
-      const existing = existingAPUs.find((record) => record.id === dup.matchedId)
-      if (existing?.remarks?.trim()) {
-        data.remarks = [...new Set([...existing.remarks.split(/\r?\n/).map((item) => item.trim()), ...data.remarks.split(/\r?\n/).map((item) => item.trim())].filter(Boolean))].join("\n")
-      }
-    }
     if (type === "fpo" && dup.matchedId) {
       const existing = existingFPOs.find((record) => record.id === dup.matchedId)
       if (existing) {
@@ -1033,7 +1041,16 @@ export function rowsToAPURecords(
         address: r.data.address || "",
         contactDetails: r.data.contactDetails || "",
         industryType: r.data.industryType || "Agro Processing",
-        majorCrops: (r.data.majorCrops || "").split(/[;,]/).map((c) => c.trim()).filter(Boolean),
+        majorCrops: (() => {
+          try {
+            const source = JSON.parse(String(r.data.sourceData || "{}")) as Record<string, string>
+            const commodity = source["Raw Material (MoU)"] || r.data.majorCrops || ""
+            return [...new Map(String(commodity).split(/[;,/|]/).map((c) => c.trim()).filter(Boolean).map((c) => [normalizeCommodity(c), c] as const)).values()]
+          } catch {
+          return [...new Map((r.data.majorCrops || "").split(/[;,/|]/).map((c) => c.trim()).filter(Boolean).map((c) => [normalizeCommodity(c), c] as const)).values()]
+          }
+        })(),
+        commodities: [...new Set(String(r.data.commodities || "").split(/[;,/|]/).map((value) => value.trim()).filter(Boolean).map(normalizeCommodity))],
         rawMaterialRequirements: r.data.rawMaterialRequirements || "",
         processingCapacity: r.data.processingCapacity || "",
         procurementQuantity: r.data.procurementQuantity || "",
@@ -1047,6 +1064,7 @@ export function rowsToAPURecords(
         healthScore: r.data.healthScore ? parseInt(r.data.healthScore) : 60,
         lifecycle: r.data.lifecycle || "Active",
         availability: r.data.availability || "Available",
+        sourceData: (() => { try { return JSON.parse(String(r.data.sourceData || "{}")) as Record<string, string> } catch { return {} } })(),
         officer: r.data.officer || undefined,
         phone: r.data.phone || undefined,
       }

@@ -1,5 +1,6 @@
 import Icon from "../common/Icon"
 import type { MarkerItem } from "../../types"
+import { commodityLabel } from "../../utils/commodities"
 
 interface MarkerProps {
   marker: MarkerItem
@@ -21,7 +22,7 @@ export default function Marker({ marker, selected, onClick }: MarkerProps) {
       <Icon name={marker.type === "fpo" ? "leaf" : "factory"} size={15} />
       <span className="marker-tooltip">
         <strong>{marker.name}</strong>
-        <small>{marker.crops.join(", ")}</small>
+        <small>{marker.crops.map(commodityLabel).join(", ")}</small>
         <em>{marker.score} · Strong</em>
       </span>
     </button>

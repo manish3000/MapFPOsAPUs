@@ -391,12 +391,14 @@ APU_COLUMN_MAP = {
     "contact": "contact_details", "contact details": "contact_details",
     "industry type": "industry_type", "industry type (new/existing)": "company_status", "type": "industry_type",
     "product category": "industry_type", "industry classification": "other_business_activities",
-    "major crops": "major_crops", "crops": "major_crops", "products being produced": "major_crops",
+    "major crops": "major_crops", "crops": "major_crops", "raw material": "major_crops",
+    "raw material (mou)": "major_crops",
     "raw material requirements": "raw_material_requirements",
     "yearly need of raw material for production": "raw_material_requirements",
     "annual production quantity": "produce_quantity", "produce quantity": "produce_quantity",
     "production capacity": "processing_capacity", "production capacity as given": "processing_capacity",
     "apu category": "activity_or_product_focus",
+    "products being produced": "commodities", "products produced": "commodities",
     "raw material procurred from c.g": "procurement_quantity",
     "raw material procured from c.g": "procurement_quantity",
     "procurement quantity": "procurement_quantity",
@@ -535,6 +537,38 @@ def _resolve_duplicate_apu(matches: list[APU], incoming: dict) -> APU | None:
     if best_score >= 2 and len(best) == 1:
         return best[0]
     return None
+
+
+def _find_existing_apu(registry: list[APU], incoming: dict) -> APU | None:
+    """Prefer durable workbook identifiers, then fall back to name/district evidence."""
+    registration = normalize_identity(incoming.get("registration_number") or incoming.get("cin"))
+    if registration:
+        matches = [item for item in registry if registration in {
+            normalize_identity(item.registration_number), normalize_identity(item.cin)
+        }]
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            resolved = _resolve_duplicate_apu(matches, incoming)
+            if resolved:
+                return resolved
+
+    source = _apu_source_data(incoming.get("source_data"))
+    source_file = normalize_identity(source.get("Source File"))
+    source_row = normalize_identity(source.get("Source Row No."))
+    if source_file and source_row:
+        matches = [item for item in registry
+                   if normalize_identity(_apu_source_data(item.source_data).get("Source File")) == source_file
+                   and normalize_identity(_apu_source_data(item.source_data).get("Source Row No.")) == source_row]
+        if len(matches) == 1:
+            return matches[0]
+
+    name = normalize_identity(incoming.get("apu_name"))
+    district = normalize_identity(incoming.get("district"))
+    matches = [item for item in registry if normalize_identity(item.apu_name) == name and normalize_identity(item.district) == district]
+    if len(matches) == 1:
+        return matches[0]
+    return _resolve_duplicate_apu(matches, incoming) if matches else None
 
 
 def _normalise_yes_no_value(value):
@@ -767,6 +801,8 @@ async def bulk_import_fpos(
             "record_source": "imported",
             "created_by": current_user.username,
         })
+        from app.utils.categories import normalize_record_categories
+        fpo_data = normalize_record_categories("fpo", fpo_data)
         try:
             fpo_data = _coerce_model_values(FPO, fpo_data, idx + 2)
         except HTTPException as exc:
@@ -808,6 +844,9 @@ async def bulk_import_fpos(
                     db.add(target)
                 await db.flush()
                 children = await import_crop_rows(db, target, fpo_data["import_source_data"], current_user.username)
+                from app.services.commodity_review import record_commodity_issues
+                import_reviews = fpo_data["import_source_data"].get("__commodity_review__", []) if isinstance(fpo_data.get("import_source_data"), dict) else []
+                await record_commodity_issues(db, fpo_id=target.id, issues=import_reviews, source=fpo_data["import_source_data"])
             if existing:
                 if target.id not in inserted_ids:
                     updated_ids.add(target.id)
@@ -886,21 +925,26 @@ async def bulk_import_apus(
             errors.append({"row": idx + 2, "error": "apu_name and district are required"})
             continue
 
-        matches = [item for item in apu_registry if normalize_identity(item.apu_name) == normalize_identity(apu_name) and normalize_identity(item.district) == normalize_identity(district)]
-        if len(matches) > 1:
-            incoming = row.to_dict()
-            existing = _resolve_duplicate_apu(matches, incoming)
-            if existing is None:
-                errors.append({"row": int(idx) + 2, "error": "Multiple APUs match this name and district, and the source row has no unique location or source-file match. Add a PIN, address, block, village, or source-row identifier."})
-                continue
-        else:
-            existing = matches[0] if matches else None
+        incoming = row.to_dict()
+        existing = _find_existing_apu(apu_registry, incoming)
+        name_district_matches = [item for item in apu_registry if normalize_identity(item.apu_name) == normalize_identity(apu_name) and normalize_identity(item.district) == normalize_identity(district)]
+        if existing is None and len(name_district_matches) > 1:
+            errors.append({"row": int(idx) + 2, "error": "Multiple APUs match this name and district, and no registration or source-row identifier disambiguates them. Add a CIN/registration number or Source File and Source Row No."})
+            continue
 
-        apu_data = {column.name: row.get(column.name) for column in APU.__table__.columns if not column.computed and column.name in df.columns and pd.notna(row.get(column.name))}
+        apu_data = {column.name: row.get(column.name) for column in APU.__table__.columns if not column.computed and column.name in df.columns}
+        source_values = _apu_source_data(apu_data.get("source_data"))
+        raw_material = next((value for key, value in source_values.items()
+                             if re.sub(r"[^a-z0-9]+", " ", str(key).casefold()).strip() in {"raw material mou", "raw material mou crop"}), None)
+        if raw_material is not None:
+            # Commodity matching uses the MoU input material, never finished products.
+            apu_data["major_crops"] = _cell_text(raw_material)
         latitude, longitude, location_source, location_verified = _resolve_import_coordinates(
             row.get("latitude"), row.get("longitude"), row.get("location_source"), row.get("location_verified")
         )
         apu_data.update({"apu_name": apu_name, "district": district, "state": _cell_text(row.get("state")) or "Chhattisgarh", "latitude": latitude, "longitude": longitude, "location_source": location_source, "location_verified": location_verified, "members": row.get("members"), "women_members": row.get("women_members"), "record_source": "imported", "created_by": current_user.username})
+        from app.utils.categories import normalize_record_categories
+        apu_data = normalize_record_categories("apu", apu_data)
         try:
             apu_data = _coerce_model_values(APU, apu_data, idx + 2)
         except HTTPException as exc:
@@ -920,14 +964,20 @@ async def bulk_import_apus(
             errors.append({"row": int(idx) + 2, "error": "; ".join(invalid)})
             continue
         warnings.extend({"row": int(idx) + 2, **warning} for warning in weight_warnings)
-        if existing and mode in ("update", "upsert"):
+        # APUs are imported as a synchronized workbook snapshot. Any matching
+        # identity must be refreshed regardless of the UI's insert/skip mode;
+        # otherwise a re-upload can silently leave the old row untouched.
+        if existing:
             try:
                 async with db.begin_nested():
                     fields_changed = {}
                     for k, v in apu_data.items():
-                        if k in ("latitude", "longitude", "location_source", "location_verified", "members", "women_members", "state") and missing(row.get(k)):
-                            continue
-                        if k not in {"id", "created_by", "verified", "is_sample"} and not missing(v):
+                        if k not in {"id", "created_at", "updated_at", "created_by", "verified", "is_sample"}:
+                            # Synthetic/default fields absent from the workbook
+                            # must not erase data. If a source column exists but
+                            # its latest cell is blank, the null value is applied.
+                            if k in {"latitude", "longitude", "location_source", "location_verified", "members", "women_members", "state"} and k not in df.columns:
+                                continue
                             if getattr(existing, k) != v:
                                 fields_changed[k] = {"existing": getattr(existing, k), "incoming": v}
                             setattr(existing, k, v)
@@ -937,6 +987,9 @@ async def bulk_import_apus(
                     if fields_changed:
                         changes.append({"entity": "APU", "id": existing.id, "fields": fields_changed})
                     await db.flush()
+                    from app.services.commodity_review import record_commodity_issues
+                    source = apu_data.get("source_data") if isinstance(apu_data.get("source_data"), dict) else {}
+                    await record_commodity_issues(db, apu_id=existing.id, issues=source.get("__commodity_review__", []), source=source)
                 updated += 1
             except IntegrityError as exc:
                 if not dry_run:
@@ -948,6 +1001,9 @@ async def bulk_import_apus(
                     created = APU(**apu_data)
                     db.add(created)
                     await db.flush()
+                    from app.services.commodity_review import record_commodity_issues
+                    source = apu_data.get("source_data") if isinstance(apu_data.get("source_data"), dict) else {}
+                    await record_commodity_issues(db, apu_id=created.id, issues=source.get("__commodity_review__", []), source=source)
                 apu_registry.append(created)
                 inserted += 1
             except IntegrityError as exc:

@@ -1,5 +1,6 @@
 import { weightKg, recordWeightKg } from "../utils/weight"
 import { projectFpoDetails } from "../utils/cropDetails"
+import { normalizeCommodity, isMatchableCommodity } from "../utils/commodities"
 // ── Admin Data Store ─────────────────────────────────────────────────
 // Client state is hydrated from the FastAPI database APIs.
 
@@ -893,20 +894,37 @@ export function bulkImportFPOs(
 
 export function bulkImportAPUs(records: Omit<APURecord, "id" | "createdAt" | "updatedAt" | "createdBy">[]): number {
   requireAdminAuth("bulkImportAPUs")
-  const newRecords = records.map((r) => ({
-    ...r,
-    isSample: r.isSample ?? false,
-    recordSource: r.recordSource || (r.isSample ? "sample" : "imported"),
-    id: generateId(),
-    createdAt: now(),
-    updatedAt: now(),
-    createdBy: state.currentUser,
-  }))
-  state = { ...state, apus: [...state.apus, ...newRecords] }
-  addAuditLog("BULK_IMPORT", "APU", undefined, undefined, `Bulk imported ${newRecords.length} APU records`)
+  const apus = [...state.apus]
+  let inserted = 0
+  let updated = 0
+  const sourceIdentity = (value: unknown) => {
+    if (typeof value === "string") { try { return JSON.parse(value) as Record<string, unknown> } catch { return {} } }
+    return value && typeof value === "object" ? value as Record<string, unknown> : {}
+  }
+  for (const record of records) {
+    const incomingSource = sourceIdentity(record.sourceData)
+    const registration = String(record.registrationNumber || record.cin || "").trim().toLowerCase()
+    const sourceFile = String(incomingSource["Source File"] || "").trim().toLowerCase()
+    const sourceRow = String(incomingSource["Source Row No."] || "").trim().toLowerCase()
+    let index = registration ? apus.findIndex((item) => String(item.registrationNumber || item.cin || "").trim().toLowerCase() === registration) : -1
+    if (index < 0 && sourceFile && sourceRow) index = apus.findIndex((item) => {
+      const previous = sourceIdentity(item.sourceData)
+      return String(previous["Source File"] || "").trim().toLowerCase() === sourceFile && String(previous["Source Row No."] || "").trim().toLowerCase() === sourceRow
+    })
+    if (index < 0) index = apus.findIndex((item) => item.apuName.trim().toLowerCase() === record.apuName.trim().toLowerCase() && item.district.trim().toLowerCase() === record.district.trim().toLowerCase())
+    if (index >= 0) {
+      apus[index] = { ...apus[index], ...record, id: apus[index].id, createdAt: apus[index].createdAt, updatedAt: now(), createdBy: apus[index].createdBy }
+      updated += 1
+    } else {
+      apus.push({ ...record, isSample: record.isSample ?? false, recordSource: record.recordSource || (record.isSample ? "sample" : "imported"), id: generateId(), createdAt: now(), updatedAt: now(), createdBy: state.currentUser })
+      inserted += 1
+    }
+  }
+  state = { ...state, apus }
+  addAuditLog("BULK_IMPORT", "APU", undefined, undefined, `Bulk imported ${inserted} APUs and updated ${updated}`)
   persist()
   emit()
-  return newRecords.length
+  return inserted + updated
 }
 
 // ── User CRUD ───────────────────────────────────────────────────────
@@ -1061,9 +1079,12 @@ export function getIntegratedMarkers(): MarkerItem[] {
   const fromFpos: MarkerItem[] = state.fpos.map((f, i) => {
 
     const cropName = f.cropName?.trim() || ""
-    const cropValues = cropName
+    const rawCropValues = f.cropDetails?.length
+      ? f.cropDetails.filter(row => row.isActive !== false && row.reviewStatus === "confirmed" && !row.cropReview).map(row => row.crop || "").filter(Boolean)
+      : cropName
       ? cropName.split(/[;,/|]/).map((crop) => crop.trim()).filter(Boolean)
       : (f.commodities?.length ? f.commodities : f.majorCrops || [])
+    const cropValues = [...new Set(rawCropValues.map(crop => isMatchableCommodity(crop) ? normalizeCommodity(crop) : crop.trim()).filter(Boolean))]
     const extractedPin = f.pincode || extractPincode(f.fpoAddress) || extractPincode(f.registeredAddress) || undefined
     const fullAddress = f.fpoAddress || f.registeredAddress || f.fpoRegisteredAddress || ""
     const geocodingAddress = fullAddress || [f.village, f.block, f.district].filter(Boolean).join(", ")
@@ -1175,13 +1196,25 @@ export function getIntegratedMarkers(): MarkerItem[] {
     }
   })
 
-  const fromApus: MarkerItem[] = state.apus.map((a, i) => {
+  const seenApuKeys = new Set<string>()
+  const uniqueApus = state.apus.filter((a) => {
+    const source = a.sourceData || {}
+    const registration = String(a.cin || a.registrationNumber || "").trim().toLocaleLowerCase()
+    const sourceFile = String(source["Source File"] || "").trim().toLocaleLowerCase()
+    const sourceRow = String(source["Source Row No."] || "").trim().toLocaleLowerCase()
+    const key = registration ? `registration:${registration}` : sourceFile && sourceRow ? `source:${sourceFile}:${sourceRow}` : `id:${a.id}`
+    if (seenApuKeys.has(key)) return false
+    seenApuKeys.add(key)
+    return true
+  })
+  const fromApus: MarkerItem[] = uniqueApus.map((a, i) => {
     const sourceVillage = a.sourceData?.Village == null ? undefined : String(a.sourceData.Village)
     const sourceBlock = a.sourceData?.Block == null ? undefined : String(a.sourceData.Block)
-    const rawMaterialCommodities = Object.entries(a.sourceData || {})
-      .filter(([label, value]) => /raw\s*material|input\s*commodity/i.test(label) && !/need|requirement|quantity|procured|procurred|quintal|tonne|\bkg\b/i.test(label) && typeof value === "string")
-      .flatMap(([, value]) => String(value).split(/[;,/|]/).map(item => item.trim()).filter(Boolean))
-    const apuMatchCommodities = rawMaterialCommodities.length ? rawMaterialCommodities : a.majorCrops || a.commodities || []
+    const rawMaterialMou = Object.entries(a.sourceData || {}).find(([label]) => /^raw\s*material\s*\(\s*mou\s*\)$/i.test(label))?.[1]
+    const rawApuCommodities = String(rawMaterialMou ?? (a.majorCrops || a.commodities || []).join("; ")).split(/[;,/|]/).map(item => item.trim()).filter(Boolean)
+    const apuMatchCommodities = rawApuCommodities.some(item => !isMatchableCommodity(item, "raw_material"))
+      ? []
+      : [...new Set(rawApuCommodities.map(item => normalizeCommodity(item, "raw_material")).filter(Boolean))]
     const turnLakhs = a.lastYearTurnoverLakhs || (a.turnover ? (a.turnover.includes("Cr") ? `₹${Math.round(parseFloat(a.turnover.replace(/[^0-9.]/g, "") || "1") * 100)} Lakhs` : a.turnover) : undefined)
     const extractedPin = a.pincode || extractPincode(a.address) || undefined
     const coords = resolveMarkerCoordinates({
@@ -1253,7 +1286,7 @@ export function getIntegratedMarkers(): MarkerItem[] {
       otherBusinessActivities: a.otherBusinessActivities,
       supportingAgencies: a.supportingAgencies,
       totalLandCoverage: a.totalLandCoverage,
-      commodities: a.commodities && a.commodities.length > 0 ? a.commodities : a.majorCrops,
+      commodities: apuMatchCommodities,
       sourceData: a.sourceData,
     }
   })

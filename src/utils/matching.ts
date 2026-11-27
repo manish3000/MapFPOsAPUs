@@ -1,12 +1,12 @@
 import { haversineKm } from "./distance"
 import type { CommodityBalance, MarkerItem, MatchResult } from "../types"
 import { confirmedDetailKg } from "./cropDetails"
-import { normalizeCommodity } from "./commodities"
+import { isMatchableCommodity, normalizeCommodity } from "./commodities"
 import { weightKg } from "./weight"
 
 export function sharedCrops(a: MarkerItem, b: MarkerItem): string[] {
-  const left = new Set(a.crops.map(normalizeCommodity).filter(Boolean))
-  const right = new Set(b.crops.map(normalizeCommodity).filter(Boolean))
+  const left = new Set(a.crops.filter(crop => isMatchableCommodity(crop)).map(normalizeCommodity).filter(Boolean))
+  const right = new Set(b.crops.filter(crop => isMatchableCommodity(crop, "raw_material")).map(crop => normalizeCommodity(crop, "raw_material")).filter(Boolean))
   return Array.from(left).filter((commodity) => right.has(commodity))
 }
 
@@ -27,6 +27,9 @@ function fpoSupply(fpo: MarkerItem, commodity: string): { value: number | null; 
     return { value: null, status: "missing" }
   }
 
+  const listedCrops = new Set(fpo.crops.filter(value => isMatchableCommodity(value)).map(normalizeCommodity))
+  if (commodity && listedCrops.size !== 1) return { value: null, status: "missing" }
+
   const value = weightKg(fpo.availableQuantityForSale, (fpo as any).availableQuantityForSaleUnit)
     ?? weightKg(fpo.produceQuantity, (fpo as any).produceQuantityUnit)
   return value === null ? { value: null, status: "missing" } : { value, status: "estimated" }
@@ -44,21 +47,24 @@ function apuDemand(apu: MarkerItem): { value: number | null; status: CommodityBa
 export function commodityBalances(fpo: MarkerItem, apu: MarkerItem, commodities = sharedCrops(fpo, apu)): CommodityBalance[] {
   const supply = fpoSupply(fpo, "")
   const demand = apuDemand(apu)
-  const demandStatus = commodities.length > 1 && demand.value !== null ? "estimated" : demand.status
+  const fpoCrops = new Set(fpo.crops.filter(crop => isMatchableCommodity(crop)).map(normalizeCommodity))
+  const apuCrops = new Set(apu.crops.filter(crop => isMatchableCommodity(crop, "raw_material")).map(crop => normalizeCommodity(crop, "raw_material")))
+  const demandAmount = demand.value === null ? null : demand.value / Math.max(apuCrops.size, 1)
+  const demandStatus = apuCrops.size > 1 && demand.value !== null ? "estimated" : demand.status
   return commodities.map((commodity) => {
     const perCommoditySupply = fpoSupply(fpo, commodity)
     const hasCommodityDetails = Boolean(fpo.cropDetails?.length || (fpo as any).externalFpoId)
-    const supplyValue = perCommoditySupply.value ?? (hasCommodityDetails ? null : supply.value)
+    const supplyValue = perCommoditySupply.value ?? (hasCommodityDetails || fpoCrops.size !== 1 ? null : supply.value)
     const supplyStatus = perCommoditySupply.value === null
-      ? hasCommodityDetails ? "missing" : supply.status
+      ? hasCommodityDetails || fpoCrops.size !== 1 ? "missing" : supply.status
       : perCommoditySupply.status
     return {
       commodity,
       supplyKg: supplyValue,
       supplyStatus,
-      demandKg: demand.value,
+      demandKg: demandAmount,
       demandStatus,
-      gapKg: supplyValue === null || demand.value === null ? null : demand.value - supplyValue,
+      gapKg: supplyValue === null || demandAmount === null ? null : demandAmount - supplyValue,
     }
   })
 }

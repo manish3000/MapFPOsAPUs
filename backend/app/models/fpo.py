@@ -145,5 +145,18 @@ class FPO(Base):
 
 from sqlalchemy import event
 from app.utils.weights import weight_columns_for_model
+
+
+def normalize_fpo_categories(mapper, connection, target):
+    from app.utils.categories import FIELDS, normalize_record_categories
+    data = {field: getattr(target, field) for field in FIELDS["fpo"]}
+    data["import_source_data"] = target.import_source_data
+    normalize_record_categories("fpo", data)
+    for field in (*FIELDS["fpo"].keys(), "import_source_data"):
+        setattr(target, field, data.get(field))
+
+
 event.listen(FPO, "before_insert", weight_columns_for_model)
 event.listen(FPO, "before_update", weight_columns_for_model)
+event.listen(FPO, "before_insert", normalize_fpo_categories)
+event.listen(FPO, "before_update", normalize_fpo_categories)

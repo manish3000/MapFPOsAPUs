@@ -6,6 +6,8 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from app.models.crop_detail import CropProductDetail, DataQualityIssue
 from app.schemas.crop_detail import CropDetailInput, confirmed_quantity
+from app.utils.commodities import resolve_commodity, commodity_review_items
+from app.services.commodity_review import record_commodity_issues
 
 
 async def save_crop_details(db, fpo, details, actor, *, admin=False):
@@ -23,6 +25,27 @@ async def save_crop_details(db, fpo, details, actor, *, admin=False):
             data = CropDetailInput.model_validate(raw).model_dump()
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
+        commodity_issue = []
+        if data.get("crop"):
+            original_crop = data["crop"]
+            resolution = resolve_commodity(original_crop, "crop")
+            if resolution["status"] == "matched":
+                data["crop"] = resolution["name"]
+                if resolution["kind"] != "crop":
+                    data["crop_review"] = f"{resolution['kind']} belongs in a product/activity field, not crop"
+                    data["review_status"] = "pending"
+                    commodity_issue = [{"field":"crop", "raw":original_crop, "status":"wrong_class", "kind":resolution["kind"], "canonical":resolution["name"]}]
+                elif original_crop != resolution["name"]:
+                    source = dict(data.get("source_data") or {})
+                    originals = source.get("__normalization_originals__")
+                    originals = dict(originals) if isinstance(originals, dict) else {}
+                    originals.setdefault("crop", original_crop)
+                    source["__normalization_originals__"] = originals
+                    data["source_data"] = source
+            else:
+                data["crop_review"] = "Commodity name is ambiguous or absent from the commodity master; admin mapping required"
+                data["review_status"] = "pending"
+                commodity_issue = commodity_review_items(original_crop, "crop", "crop") or [{"field":"crop", "raw":original_crop, "status":"unknown", "candidates":[]}]
         previous = existing.get(data["detail_row_id"])
         before = {key: getattr(previous, key) for key in data} if previous else None
         # Approval, source evidence, and review notes cannot be self-certified.
@@ -69,13 +92,15 @@ async def save_crop_details(db, fpo, details, actor, *, admin=False):
         else:
             for key, value in data.items():
                 setattr(previous, key, value)
-        if data["review_status"] == "pending" and changed:
+        if data["review_status"] == "pending" and changed and (reasons or not commodity_issue):
             payload = {"detail_row_id": previous.detail_row_id, "before": json.loads(json.dumps(before, default=str)), "changes": data, "actor": actor}
             issue_id = hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
             if not await db.get(DataQualityIssue, issue_id):
                 await db.flush()
                 db.add(DataQualityIssue(id=issue_id, category="quantity_change", fpo_id=fpo.id,
                     detail_row_id=previous.detail_row_id, message="; ".join(reasons) or "Organization crop/product changes require admin review", payload=payload))
+        if commodity_issue:
+            await record_commodity_issues(db, fpo_id=fpo.id, detail_row_id=previous.detail_row_id, issues=commodity_issue, source=data.get("source_data"))
         if changed:
             from app.models.audit import AuditLog
             db.add(AuditLog(user=actor, action="UPDATE" if before else "CREATE", entity_type="FPO", entity_id=fpo.id,

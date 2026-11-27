@@ -10,6 +10,9 @@ from app.models.apu import APU
 from app.models.audit import AuditLog
 from app.models.user import User
 from app.schemas.apu import APUCreate, APUUpdate, APUOut, APUListResponse
+from app.utils.commodities import commodity_review_items, normalize_commodity_list
+from app.services.commodity_review import record_commodity_issues
+from app.utils.commodities import resolve_commodity
 
 router = APIRouter()
 
@@ -22,6 +25,30 @@ def _log(db, user, action, entity_id, entity_name, details):
     log = AuditLog(user=user.username, action=action, entity_type="APU",
                    entity_id=entity_id, entity_name=entity_name, details=details)
     db.add(log)
+
+
+async def _normalize_apu_commodities(db, apu):
+    source = dict(apu.source_data or {})
+    originals = source.get("__normalization_originals__")
+    originals = dict(originals) if isinstance(originals, dict) else {}
+    reviews = []
+    for field in ("major_crops", "commodities"):
+        value = getattr(apu, field)
+        if not value:
+            continue
+        normalized = normalize_commodity_list(value, "raw_material")
+        if normalized != value:
+            originals.setdefault(field, value)
+            setattr(apu, field, normalized)
+        reviews.extend(commodity_review_items(value, field, "raw_material"))
+    raw_material = next((value for label, value in source.items() if "raw material" in str(label).casefold() and "mou" in str(label).casefold() and value not in (None, "")), None)
+    if raw_material is not None:
+        reviews.extend(commodity_review_items(raw_material, "Raw Material (MoU)", "raw_material"))
+    if originals:
+        source["__normalization_originals__"] = originals
+    source["__commodity_review__"] = reviews
+    apu.source_data = source
+    await record_commodity_issues(db, apu_id=apu.id, issues=reviews, source=source)
 
 
 @router.get("", response_model=APUListResponse)
@@ -44,7 +71,9 @@ async def list_apus(
     if district:
         q = q.where(APU.district.ilike(f"%{district}%"))
     if crop:
-        q = q.where(APU.major_crops.ilike(f"%{crop}%"))
+        resolved = resolve_commodity(crop, "raw_material")
+        needle = resolved["name"] if resolved["status"] == "matched" and resolved["kind"] == "raw_material" else crop
+        q = q.where(APU.major_crops.ilike(f"%{needle}%"))
     if search:
         q = q.where(or_(
             APU.apu_name.ilike(f"%{search}%"),
@@ -84,6 +113,7 @@ async def create_apu(
     apu = APU(**data.model_dump(), created_by=current_user.username)
     db.add(apu)
     await db.flush()
+    await _normalize_apu_commodities(db, apu)
     _log(db, current_user, "CREATE", apu.id, apu.apu_name, f"Created APU: {apu.apu_name}")
     await db.commit()
     await db.refresh(apu)
@@ -103,6 +133,8 @@ async def update_apu(
 
     for key, val in data.model_dump(exclude_unset=True).items():
         setattr(apu, key, val)
+
+    await _normalize_apu_commodities(db, apu)
 
     _log(db, current_user, "UPDATE", apu.id, apu.apu_name, f"Updated APU: {apu.apu_name}")
     await db.commit()

@@ -107,5 +107,18 @@ class APU(Base):
 
 from sqlalchemy import event
 from app.utils.weights import weight_columns_for_model
+
+
+def normalize_apu_categories(mapper, connection, target):
+    from app.utils.categories import FIELDS, normalize_record_categories
+    data = {field: getattr(target, field) for field in FIELDS["apu"]}
+    data["source_data"] = target.source_data
+    normalize_record_categories("apu", data)
+    for field in (*FIELDS["apu"].keys(), "source_data"):
+        setattr(target, field, data.get(field))
+
+
 event.listen(APU, "before_insert", weight_columns_for_model)
 event.listen(APU, "before_update", weight_columns_for_model)
+event.listen(APU, "before_insert", normalize_apu_categories)
+event.listen(APU, "before_update", normalize_apu_categories)

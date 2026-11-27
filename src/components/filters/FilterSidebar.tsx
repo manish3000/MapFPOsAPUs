@@ -5,6 +5,7 @@ import type { AppFilters, MarkerItem } from "../../types"
 import { ALL_CROPS, ALL_DISTRICTS, ALL_STATES, CG_DIVISIONS, CG_DIVISION_NAMES } from "../../data/markers"
 import { getBlocksForDistrict, PROMOTING_AGENCIES } from "../../admin/components/geoData"
 import CropIcon from "../common/CropIcon"
+import { commodityGroup, commodityGroupLabel, commodityGroups, commodityItems, commodityLabel, normalizeCommodity, resolveCommodity, isMatchableCommodity } from "../../utils/commodities"
 
 const BORDER_DISTRICT_COUNTS: Record<string, number> = {
   Odisha: 2,
@@ -50,15 +51,28 @@ export default function FilterSidebar({
   onHighlightCommodity,
 }: FilterSidebarProps) {
   const [showMoreFilters, setShowMoreFilters] = useState(false)
+  const [selectedCommodityGroup, setSelectedCommodityGroup] = useState("all")
 
   const cropOptions = useMemo(() => {
     const crops = new Map<string, string>()
-    for (const crop of [...ALL_CROPS, ...(allMarkers || []).flatMap((marker) => marker.crops || []), ...(highlightedCommodity ? [highlightedCommodity] : [])]) {
+    for (const crop of [...commodityItems.filter(item => item.kind === "crop").map(item => item.id), ...ALL_CROPS, ...(allMarkers || []).flatMap((marker) => marker.crops || []), ...(highlightedCommodity ? [highlightedCommodity] : [])]) {
       const value = crop.trim()
-      if (value && !crops.has(value.toLocaleLowerCase())) crops.set(value.toLocaleLowerCase(), value)
+      if (resolveCommodity(value).kind === "group") continue
+      const canonical = isMatchableCommodity(value) ? normalizeCommodity(value) : value
+      if (canonical && !crops.has(canonical)) crops.set(canonical, canonical)
     }
     return Array.from(crops.values())
   }, [allMarkers, highlightedCommodity])
+
+  const groupedCropOptions = useMemo(() => {
+    const grouped = new Map<string, string[]>()
+    for (const crop of cropOptions) {
+      const group = commodityGroup(crop) || "other_crops"
+      grouped.set(group, [...(grouped.get(group) || []), crop])
+    }
+    return commodityGroups.map(group => ({ ...group, crops: grouped.get(group.id) || [] }))
+  }, [cropOptions])
+  const visibleCropOptions = selectedCommodityGroup === "all" ? cropOptions : groupedCropOptions.find(group => group.id === selectedCommodityGroup)?.crops || []
 
   const availableBlocks = useMemo(() => {
     if (!filters.district || filters.district === "all") return []
@@ -91,7 +105,14 @@ export default function FilterSidebar({
   }
 
   const selectAllCrops = () => {
-    setFilters((prev) => ({ ...prev, crops: [...cropOptions] }))
+    setFilters((prev) => ({ ...prev, crops: [...new Set([...prev.crops, ...visibleCropOptions])] }))
+  }
+
+  const toggleCropGroup = (crops: string[]) => {
+    setFilters((prev) => {
+      const allSelected = crops.every((crop) => prev.crops.includes(crop))
+      return { ...prev, crops: allSelected ? prev.crops.filter((crop) => !crops.includes(crop)) : [...new Set([...prev.crops, ...crops])] }
+    })
   }
 
   return (
@@ -396,11 +417,16 @@ export default function FilterSidebar({
                   Select All
                 </button>
               )}
+                <select aria-label="Filter crops by commodity group" value={selectedCommodityGroup} onChange={event => setSelectedCommodityGroup(event.target.value)}>
+                  <option value="all">All groups</option>
+                  {groupedCropOptions.map(group => <option key={group.id} value={group.id}>{commodityGroupLabel(group.id)}</option>)}
+                </select>
+                {selectedCommodityGroup !== "all" && <button type="button" className="clear-link-sm" onClick={() => toggleCropGroup(visibleCropOptions)}>{visibleCropOptions.every(crop => filters.crops.includes(crop)) ? "Clear group" : "Select group"}</button>}
             </div>
           </div>
           <div className="crops-chips-container">
-            {cropOptions.map((crop) => {
-              const cropHighlighted = highlightedCommodity?.toLocaleLowerCase() === crop.toLocaleLowerCase()
+            {visibleCropOptions.map((crop) => {
+              const cropHighlighted = Boolean(highlightedCommodity && normalizeCommodity(highlightedCommodity) === crop)
               const active = filters.crops.includes(crop) || cropHighlighted
               return (
                 <button
@@ -408,12 +434,12 @@ export default function FilterSidebar({
                   type="button"
                   onClick={() => cropHighlighted ? onHighlightCommodity?.(null) : toggleCrop(crop)}
                   className={`crop-chip ${filters.crops.includes(crop) ? "crop-chip--active" : ""} ${cropHighlighted ? "crop-chip--highlighted" : ""}`}
-                  title={cropHighlighted ? `${crop} highlighted on map` : crop}
-                  aria-label={`${crop}${active ? ", selected" : ""}`}
+                  title={cropHighlighted ? `${commodityLabel(crop)} highlighted on map` : commodityLabel(crop)}
+                  aria-label={`${commodityLabel(crop)}${active ? ", selected" : ""}`}
                   aria-pressed={active}
                 >
                   <CropIcon crop={crop} className="crop-chip-symbol" />
-                  <span>{crop}</span>
+                  <span>{commodityLabel(crop)}</span>
                   {active && <span aria-hidden="true">✓</span>}
                 </button>
               )

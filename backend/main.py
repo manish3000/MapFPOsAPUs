@@ -78,6 +78,69 @@ async def lifespan(app: FastAPI):
         await conn.execute(text("UPDATE admin_users SET role='admin' WHERE role='super_admin'"))
         await conn.execute(text("UPDATE admin_users SET account_status='deactivated', is_active=FALSE WHERE role NOT IN ('admin','fpo_user','apu_user')"))
         await conn.execute(text("UPDATE admin_users SET verification_status='verified' WHERE role='admin' AND verification_status='pending'"))
+    # Canonicalize legacy categorical values once at startup. Keep each
+    # pre-normalized value alongside the original imported row for audit.
+    from sqlalchemy import select
+    from app.core.database import AsyncSessionLocal
+    from app.models.fpo import FPO
+    from app.models.apu import APU
+    from app.utils.categories import FIELDS, normalize_record_categories
+    from app.utils.commodities import resolve_commodity, commodity_review_items
+    from app.services.commodity_review import record_commodity_issues
+    async with AsyncSessionLocal() as session:
+        for model, entity in ((FPO, "fpo"), (APU, "apu")):
+            rows = (await session.execute(select(model))).scalars().all()
+            for item in rows:
+                data = {field: getattr(item, field) for field in FIELDS[entity]}
+                source_key = "import_source_data" if entity == "fpo" else "source_data"
+                data[source_key] = getattr(item, source_key)
+                normalize_record_categories(entity, data)
+                for field in (*FIELDS[entity].keys(), source_key):
+                    if getattr(item, field) != data.get(field):
+                        setattr(item, field, data.get(field))
+                source = data.get(source_key) if isinstance(data.get(source_key), dict) else {}
+                if entity == "apu":
+                    raw_material = next((value for label, value in source.items() if "raw material" in str(label).casefold() and "mou" in str(label).casefold() and value not in (None, "")), None)
+                    if raw_material is not None:
+                        previous_reviews = source.get("__commodity_review__")
+                        previous_reviews = previous_reviews if isinstance(previous_reviews, list) else []
+                        combined = [*previous_reviews, *commodity_review_items(raw_material, "Raw Material (MoU)", "raw_material")]
+                        source["__commodity_review__"] = list({json.dumps(issue, sort_keys=True): issue for issue in combined}.values())
+                        item.source_data = source
+                await record_commodity_issues(session, fpo_id=item.id if entity == "fpo" else None,
+                    apu_id=item.id if entity == "apu" else None, issues=source.get("__commodity_review__", []), source=source)
+                if entity == "fpo":
+                    for detail in item.crop_details:
+                        if not detail.crop:
+                            continue
+                        resolution = resolve_commodity(detail.crop, "crop")
+                        if resolution["status"] == "matched" and resolution["kind"] == "crop":
+                            if detail.crop != resolution["name"]:
+                                source = dict(detail.source_data or {})
+                                originals = source.get("__normalization_originals__")
+                                originals = dict(originals) if isinstance(originals, dict) else {}
+                                originals.setdefault("crop", detail.crop)
+                                source["__normalization_originals__"] = originals
+                                detail.source_data = source
+                            detail.crop = resolution["name"]
+                            continue
+                        issues = commodity_review_items(detail.crop, "crop", "crop")
+                        if resolution["status"] == "matched":
+                            issues = [{"field": "crop", "raw": detail.crop, "status": "wrong_class", "kind": resolution["kind"], "canonical": resolution["name"]}]
+                        original = detail.crop
+                        if resolution["status"] == "matched":
+                            detail.crop = resolution["name"]
+                        detail.crop_review = "Commodity is ambiguous, unknown, or belongs to a product/activity class; admin mapping required"
+                        detail.review_status = "pending"
+                        source = dict(detail.source_data or {})
+                        originals = source.get("__normalization_originals__")
+                        originals = dict(originals) if isinstance(originals, dict) else {}
+                        originals.setdefault("crop", original)
+                        source["__normalization_originals__"] = originals
+                        detail.source_data = source
+                        await record_commodity_issues(session, fpo_id=item.id, detail_row_id=detail.detail_row_id,
+                            issues=issues or [{"field":"crop", "raw":original, "status":"unknown", "candidates":[]}], source=detail.source_data)
+        await session.commit()
     await seed_super_admin()
     yield
 

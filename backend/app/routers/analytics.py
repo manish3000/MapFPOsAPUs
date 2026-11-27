@@ -5,6 +5,7 @@ from sqlalchemy import select, func, text, cast
 from geoalchemy2 import Geography
 from math import radians, cos, sin, asin, sqrt
 import re
+from collections import Counter
 
 from app.core.database import get_db
 from app.models.fpo import FPO
@@ -12,14 +13,14 @@ from app.models.crop_detail import FPOIdentityAlias
 from app.models.apu import APU
 from app.models.user import User
 from app.core.deps import get_optional_user
-from app.utils.commodities import canonical_commodities, canonical_commodity
+from app.utils.commodities import canonical_commodities, canonical_commodity, resolve_commodity
 
 router = APIRouter()
 
 
 def crop_names(record):
     if isinstance(record, FPO) and (record.crop_details or record.external_fpo_id):
-        return canonical_commodities(row.crop for row in record.crop_details if row.is_active and row.crop)
+        return canonical_commodities(row.crop for row in record.crop_details if row.is_active and row.crop and row.review_status == "confirmed" and not row.crop_review)
     if isinstance(record, APU) and isinstance(record.source_data, dict):
         raw_materials = [
             value for label, value in record.source_data.items()
@@ -28,8 +29,21 @@ def crop_names(record):
             and isinstance(value, str)
         ]
         if raw_materials:
-            return canonical_commodities(raw_materials)
-    return canonical_commodities((record.major_crops or "").replace(",", ";").split(";"))
+            parts = [part.strip() for value in raw_materials for part in re.split(r"[;,/|]+", value) if part.strip()]
+            resolutions = [resolve_commodity(part, "raw_material") for part in parts]
+            if any(result["status"] != "matched" or result["kind"] != "raw_material" for result in resolutions):
+                return []
+            return list(dict.fromkeys(result["id"] for result in resolutions))
+    context = "raw_material" if isinstance(record, APU) else "crop"
+    raw_values = record.major_crops or ""
+    if not raw_values and isinstance(record, FPO):
+        raw_values = record.crop_name or ""
+    values = [part.strip() for part in re.split(r"[;,/|]+", raw_values) if part.strip()]
+    resolutions = [resolve_commodity(part, context) for part in values]
+    expected_kind = "raw_material" if isinstance(record, APU) else "crop"
+    if any(result["status"] != "matched" or result["kind"] != expected_kind for result in resolutions):
+        return []
+    return list(dict.fromkeys(result["id"] for result in resolutions))
 
 
 
@@ -52,9 +66,19 @@ async def get_kpi(current_user: User | None = Depends(get_optional_user), db: As
         org = (await db.execute(select(APU).where(APU.id == current_user.organization_id, APU.is_active == True))).scalar_one_or_none()
         return {"fpo_total": 0, "apu_total": int(org is not None), "fpo_verified": 0, "apu_verified": int(bool(org and org.verified)), "total_entities": int(org is not None), "organization_name": org.apu_name if org else None}
     fpo_total = (await db.execute(select(func.count(FPO.id)).where(FPO.is_active == True, ~FPO.id.in_(select(FPOIdentityAlias.existing_id))))).scalar_one()
-    apu_total = (await db.execute(select(func.count(APU.id)).where(APU.is_active == True))).scalar_one()
+    apu_rows = (await db.execute(select(APU).where(APU.is_active == True))).scalars().all()
+    unique_apus = {}
+    for apu in apu_rows:
+        source_data = apu.source_data if isinstance(apu.source_data, dict) else {}
+        registration = str(apu.cin or apu.registration_number or "").strip().casefold()
+        source_file = str(source_data.get("Source File") or "").strip().casefold()
+        source_row = str(source_data.get("Source Row No.") or "").strip().casefold()
+        key = f"registration:{registration}" if registration else f"source:{source_file}:{source_row}" if source_file and source_row else f"id:{apu.id}"
+        unique_apus.setdefault(key, apu)
+    apu_rows = list(unique_apus.values())
+    apu_total = len(apu_rows)
     fpo_verified = (await db.execute(select(func.count(FPO.id)).where(FPO.is_active == True, ~FPO.id.in_(select(FPOIdentityAlias.existing_id)), FPO.verified == True))).scalar_one()
-    apu_verified = (await db.execute(select(func.count(APU.id)).where(APU.is_active == True, APU.verified == True))).scalar_one()
+    apu_verified = sum(apu.verified for apu in apu_rows)
 
     # District breakdown
     fpo_by_district = (await db.execute(
@@ -64,12 +88,7 @@ async def get_kpi(current_user: User | None = Depends(get_optional_user), db: As
         .order_by(func.count(FPO.id).desc())
     )).all()
 
-    apu_by_district = (await db.execute(
-        select(APU.district, func.count(APU.id).label("count"))
-        .where(APU.is_active == True)
-        .group_by(APU.district)
-        .order_by(func.count(APU.id).desc())
-    )).all()
+    apu_by_district = Counter(apu.district for apu in apu_rows if apu.district)
 
     return {
         "fpo_total": fpo_total,
@@ -78,7 +97,7 @@ async def get_kpi(current_user: User | None = Depends(get_optional_user), db: As
         "apu_verified": apu_verified,
         "total_entities": fpo_total + apu_total,
         "fpo_by_district": [{"district": r.district, "count": r.count} for r in fpo_by_district],
-        "apu_by_district": [{"district": r.district, "count": r.count} for r in apu_by_district],
+        "apu_by_district": [{"district": district, "count": count} for district, count in apu_by_district.most_common()],
     }
 
 
@@ -182,6 +201,19 @@ async def get_matching(
     else:
         targets = (await db.execute(query)).scalars().all()
         candidates = [(candidate, _haversine(source.latitude, source.longitude, candidate.latitude, candidate.longitude)) for candidate in targets]
+    if target is APU:
+        seen_apus = set()
+        unique_candidates = []
+        for candidate, distance in candidates:
+            source_data = candidate.source_data if isinstance(candidate.source_data, dict) else {}
+            registration = str(candidate.cin or candidate.registration_number or "").strip().casefold()
+            source_file = str(source_data.get("Source File") or "").strip().casefold()
+            source_row = str(source_data.get("Source Row No.") or "").strip().casefold()
+            key = f"registration:{registration}" if registration else f"source:{source_file}:{source_row}" if source_file and source_row else f"id:{candidate.id}"
+            if key not in seen_apus:
+                seen_apus.add(key)
+                unique_candidates.append((candidate, distance))
+        candidates = unique_candidates
 
     matches = []
     from app.utils.weights import parse_weight
@@ -221,8 +253,9 @@ async def get_matching(
             demand_status = "estimated"
         demand_value = demand_measure["kg"]
         demand = demand_value if demand_value is not None else 0.0
-        commodity_demand = demand_value / len(common) if demand_value is not None and len(common) > 1 else demand_value
-        balance_demand_status = "missing" if demand_value is None else ("estimated" if len(common) > 1 else demand_status)
+        buyer_commodities = crop_names(buyer)
+        commodity_demand = demand_value / len(buyer_commodities) if demand_value is not None and buyer_commodities else demand_value
+        balance_demand_status = "missing" if demand_value is None else ("estimated" if len(buyer_commodities) > 1 else demand_status)
         balances = []
         for commodity in common:
             rows = [row for row in getattr(supplier, "crop_details", []) if row.is_active and canonical_commodity(row.crop) == commodity]
@@ -245,7 +278,8 @@ async def get_matching(
                 commodity_supply = None
                 commodity_status = "missing"
             else:
-                commodity_supply = supply if len(common) == 1 else None
+                supplier_commodities = crop_names(supplier)
+                commodity_supply = supply if len(supplier_commodities) == 1 and supplier_commodities[0] == commodity else None
                 commodity_status = "estimated" if commodity_supply is not None else "missing"
             balances.append({"commodity": commodity, "supply_kg": commodity_supply, "supply_status": commodity_status,
                              "demand_kg": commodity_demand, "demand_status": balance_demand_status,

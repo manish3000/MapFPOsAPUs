@@ -14,6 +14,8 @@ from app.services.crop_details import save_crop_details
 from app.services.fpo_validation import validate_fpo_fields
 from app.services.fpo_identity import canonical_fpo_id, attach_merged_ids, find_registered_fpo
 from app.models.crop_detail import CropProductDetail, FPOIdentityAlias
+from app.services.commodity_review import record_commodity_issues
+from app.utils.commodities import resolve_commodity
 
 router = APIRouter()
 
@@ -32,6 +34,11 @@ def _log(db, user, action, entity_id, entity_name, details):
     log = AuditLog(user=user.username, action=action, entity_type="FPO",
                    entity_id=entity_id, entity_name=entity_name, details=details)
     db.add(log)
+
+
+async def _record_parent_commodity_issues(db, fpo):
+    source = fpo.import_source_data if isinstance(fpo.import_source_data, dict) else {}
+    await record_commodity_issues(db, fpo_id=fpo.id, issues=source.get("__commodity_review__", []), source=source)
 
 
 @router.get("", response_model=FPOListResponse)
@@ -60,7 +67,9 @@ async def list_fpos(
     if block:
         q = q.where(FPO.block.ilike(f"%{block}%"))
     if crop:
-        q = q.where(or_(FPO.crop_details.any(CropProductDetail.crop.ilike(f"%{crop}%")), FPO.major_crops.ilike(f"%{crop}%")))
+        resolved = resolve_commodity(crop, "crop")
+        needle = resolved["name"] if resolved["status"] == "matched" and resolved["kind"] == "crop" else crop
+        q = q.where(or_(FPO.crop_details.any(CropProductDetail.crop.ilike(f"%{needle}%")), FPO.major_crops.ilike(f"%{needle}%")))
     if search:
         matching_id = await canonical_fpo_id(db, search.strip())
         q = q.where(or_(
@@ -118,6 +127,8 @@ async def create_fpo(
     db.add(fpo)
     await db.flush()
     await save_crop_details(db, fpo, [row.model_dump() for row in data.crop_details] if data.crop_details is not None else None, current_user.username, admin=True)
+    await db.flush()
+    await _record_parent_commodity_issues(db, fpo)
     _log(db, current_user, "CREATE", fpo.id, fpo.fpo_name, f"Created FPO: {fpo.fpo_name}")
     await db.commit()
     await db.refresh(fpo)
@@ -147,6 +158,8 @@ async def update_fpo(
     for key, val in update_data.items():
         setattr(fpo, key, val)
     await save_crop_details(db, fpo, details, current_user.username, admin=True)
+    await db.flush()
+    await _record_parent_commodity_issues(db, fpo)
 
     _log(db, current_user, "UPDATE", fpo.id, fpo.fpo_name, f"Updated FPO: {fpo.fpo_name}")
     await db.commit()

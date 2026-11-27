@@ -8,6 +8,8 @@ from app.models.crop_detail import CropProductDetail, DataQualityIssue
 from app.services.crop_details import save_crop_details
 from app.services.fpo_identity import normalize_identity
 from app.utils.weights import parse_weight
+from app.utils.commodities import resolve_commodity, commodity_review_items
+from app.services.commodity_review import record_commodity_issues
 
 
 def value(row, snake, camel):
@@ -38,9 +40,20 @@ async def import_crop_rows(db, fpo, source, actor):
         weights = {"available": parse_weight(available, value(row, "available_quantity_for_sale_unit", "availableQuantityForSaleUnit")),
             "produce": parse_weight(production, value(row, "produce_quantity_unit", "produceQuantityUnit"))}
         for name in names:
-            data = {"crop": name, "working_product_name": product, "brand_name": brand,
+            resolution = resolve_commodity(name, "crop")
+            canonical_name = resolution["name"] if resolution["status"] == "matched" else name
+            review_items = commodity_review_items(name, "crop", "crop")
+            wrong_kind = resolution["status"] == "matched" and resolution["kind"] not in {"crop", "raw_material"}
+            crop_review = None
+            if review_items:
+                crop_review = "Commodity name is ambiguous or absent from the commodity master; admin mapping required"
+            elif wrong_kind:
+                crop_review = f"{resolution['kind']} belongs in a product/activity field, not crop"
+                review_items = [{"field": "crop", "raw": name, "status": "wrong_class", "kind": resolution["kind"], "canonical": resolution["name"]}]
+            data = {"crop": canonical_name, "working_product_name": product, "brand_name": brand,
                 "available_quantity_original": available, "produce_quantity_original": production,
-                "review_status": "confirmed", "source_data": row, "is_active": True}
+                "review_status": "pending" if crop_review else "confirmed", "crop_review": crop_review,
+                "source_data": row, "is_active": True}
             for field, original in (("available", available), ("produce", production)):
                 kg = weights[field]["kg"]
                 data[field + "_quantity_kg"] = kg if len(names) == 1 else None
@@ -74,6 +87,8 @@ async def import_crop_rows(db, fpo, source, actor):
                 data["relationship_review"] = "One source quantity covers multiple crops; allocation requires admin review"
             await save_crop_details(db, fpo, [data], actor, admin=True)
             await db.flush()
+            if review_items:
+                await record_commodity_issues(db, fpo_id=fpo.id, detail_row_id=detail_id, issues=review_items, source=row)
             if any(original and weights[field]["kg"] is None for field, original in (("available", available), ("produce", production))) or len(names) > 1:
                 issue_id = hashlib.sha256((detail_id + ":quantity-review").encode()).hexdigest()
                 if not await db.get(DataQualityIssue, issue_id):
