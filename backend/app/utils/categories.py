@@ -65,7 +65,7 @@ def normalize_agency(value):
     return " ".join(word.capitalize() for word in raw.split())
 
 
-def _canonical(value, kind):
+def _canonical(value, kind, entity):
     if value is None:
         return None
     raw = str(value).strip()
@@ -110,7 +110,7 @@ def normalize_record_categories(entity, values, preserve=True):
         value = values[field]
         if kind == "agency" and field == "promoting_agency" and category_key(value) in {"other", "others"}:
             value = values.get("other_promoting_agency")
-        normalized = _canonical(value, kind)
+        normalized = _canonical(value, kind, entity)
         if normalized is not None and normalized != values[field]:
             originals[field] = values[field]
             values[field] = normalized
