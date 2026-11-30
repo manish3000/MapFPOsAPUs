@@ -1,5 +1,5 @@
 import booleanPointInPolygon from "@turf/boolean-point-in-polygon"
-import pointOnFeature from "@turf/point-on-feature"
+import { pointOnFeature } from "@turf/turf"
 
 export type AdminLevel = "state" | "district" | "block" | "tehsil"
 

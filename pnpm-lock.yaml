@@ -20,9 +20,6 @@ importers:
       '@turf/helpers':
         specifier: ^7.4.0
         version: 7.4.0
-      '@turf/point-on-feature':
-        specifier: 7.4.0
-        version: 7.4.0
       '@turf/turf':
         specifier: ^7.4.0
         version: 7.4.0
